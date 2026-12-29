@@ -12,6 +12,7 @@
 .cabin-paper { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 1rem; background: #0b0806b3; cursor: pointer; }
 .cabin-paper[hidden] { display: none; }
 .cabin-paper > div { max-width: min(30rem, 92%); padding: 2.2rem 2.4rem; background: #f1e7cf; color: #2b2f45; font: 600 clamp(1.3rem, 5cqw, 1.9rem)/1.25 Caveat, 'Segoe Print', cursive; box-shadow: 0 20px 60px #000a; transform: rotate(-1deg); border-radius: 2px; }
+.cabin-page { display: block; max-width: min(34rem, 94%); max-height: min(92vh, 52rem); width: auto; height: auto; filter: drop-shadow(0 20px 40px #000a); transform: rotate(-.6deg); }
 .cabin-paper p { margin: 0 0 1rem; }
 .cabin-paper p:last-child { margin: 0; }
 .cabin-paper .fridge { background: #f3d977; }
@@ -24,8 +25,14 @@
 .cabin-loading.off { opacity: 0; }
 .cabin { container-type: inline-size; }
 @media (prefers-reduced-motion: reduce) { .cabin * { transition: none !important; } }
-.cabin-settings { position: absolute; z-index: 7; top: 1rem; right: 1rem; padding: .5rem .9rem; border-radius: 10px; background: #15120fd9; font-size: .9rem; transition: opacity .25s; }
-.cabin:not(.idle) .cabin-settings { opacity: 0; pointer-events: none; }
+.cabin-corner { position: absolute; z-index: 7; top: 1rem; right: 1rem; display: flex; align-items: flex-start; gap: .5rem; transition: opacity .25s; }
+.cabin-full { width: 2.2rem; height: 2.2rem; padding: .55rem; border: 0; border-radius: 10px; background: #15120fd9; }
+.cabin-full[hidden] { display: none; }
+.cabin-full svg { display: block; width: 100%; height: 100%; fill: none; stroke: #f3ece2; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cabin-full .shrink, .full .cabin-full .grow { display: none; }
+.full .cabin-full .shrink { display: inline; }
+.cabin-settings { padding: .5rem .9rem; border-radius: 10px; background: #15120fd9; font-size: .9rem; }
+.cabin:not(.idle) .cabin-corner { opacity: 0; pointer-events: none; }
 .cabin-settings summary { cursor: pointer; list-style: none; }
 .cabin-settings summary::-webkit-details-marker { display: none; }
 .cabin-settings label { display: grid; gap: .25rem; margin: .8rem 0 .3rem; width: 12rem; }
@@ -40,7 +47,9 @@
 .touch .cabin.idle:not(.reading) .cabin-dot { opacity: 1; }
 .touch .cabin-ring { width: 120px; height: 120px; margin: -60px; mask: radial-gradient(circle, #0000 51px, #000 52px); }
 .touch .cabin-label { top: 22%; }
-.touch .cabin-settings { top: calc(.6rem + env(safe-area-inset-top)); right: calc(.6rem + env(safe-area-inset-right)); padding: 0; background: #15120f80; }
+.touch .cabin-corner { top: calc(.6rem + env(safe-area-inset-top)); right: calc(.6rem + env(safe-area-inset-right)); }
+.touch .cabin-full { width: 2.8rem; height: 2.8rem; padding: .8rem; background: #15120f80; }
+.touch .cabin-settings { padding: 0; background: #15120f80; }
 .touch .cabin-settings summary { padding: .75rem 1rem; }
 .touch .cabin-settings[open] { padding: 0 1rem .6rem; background: #15120fe6; }
 .touch .cabin-settings[open] summary { padding-inline: 0; }
@@ -51,3 +60,5 @@
 .cabin-closer { display: none; }
 .touch .cabin-closer { display: block; position: absolute; z-index: 4; right: calc(1rem + env(safe-area-inset-right)); bottom: calc(5rem + env(safe-area-inset-bottom)); min-height: 44px; border: 0; border-radius: 99px; background: #15120fb0; font-size: .9rem; opacity: 0; transition: opacity .3s; pointer-events: none; }
 .touch .cabin-closer.on { opacity: 1; pointer-events: auto; }
+/* Apple puts its own close button in the top left corner while the page fills the screen. */
+.full-apple .radio { top: calc(4.4rem + env(safe-area-inset-top)) !important; }
