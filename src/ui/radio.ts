@@ -6,6 +6,7 @@ import { canTalk } from '../puzzles/opening';
 import { onTouchChange, usingTouch } from '../scene/touch';
 import { onSettings, settings } from '../scene/settings';
 import { createSpeaker } from '../voice/speaker';
+import { glow, leave, whisper } from './glow';
 
 const CAPTION_MS = 9000;
 const MUTED = 'muted';
@@ -16,35 +17,39 @@ const wasMuted = () => {
     return false;
   }
 };
-/** A walkie-talkie with a lamp, sound waves that follow your voice, and a bar through it when muted. */
-const MIC = `<svg viewBox="0 0 48 48" aria-hidden="true">
-  <path class="body" d="M16 14V5.5a1.5 1.5 0 0 1 3 0V14h11a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H16a3 3 0 0 1-3-3V17a3 3 0 0 1 3-3z"/>
-  <path class="grille" d="M18 28h10M18 32.5h10M18 37h10"/>
-  <circle class="lamp" cx="23" cy="21" r="3.4"/>
-  <path class="wave one" d="M37 22a9 9 0 0 1 0 13"/><path class="wave two" d="M41 18a15 15 0 0 1 0 21"/>
-  <path class="bar" d="M6 8 42 43"/>
+/** A walkie-talkie with sound waves that follow your voice, and a bar through it when muted. */
+const MIC = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M6.5 7V2.8M5.5 7h7A1.5 1.5 0 0 1 14 8.5v11.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 4 20V8.5A1.5 1.5 0 0 1 5.5 7zM7 15h4M7 18h4"/>
+  <circle cx="9" cy="11" r="1.3" fill="currentColor"/>
+  <path class="wave one" d="M17 11.5a4 4 0 0 1 0 5"/><path class="wave two" d="M19.5 9a8 8 0 0 1 0 10"/>
+  <path class="bar" pathLength="1" d="M2.5 3.5 20 21.5"/>
 </svg>`;
+const KEYBOARD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h17v11h-17zM7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M8.5 14h7"/></svg>';
 
 /**
  * The walkie-talkie. Asks for the microphone when this player opens their tin,
  * and goes live when both tins are open. Anyone can type instead, so a player
  * without a microphone is never stuck.
  */
-export function createRadio(root: HTMLElement, session: () => Session | null, solo: boolean, onMuted: (muted: boolean) => void) {
-  const panel = Object.assign(document.createElement('div'), { className: 'radio', hidden: true });
+export function createRadio(root: HTMLElement, hud: HTMLElement, session: () => Session | null, solo: boolean, onMuted: (muted: boolean) => void) {
+  const line = whisper('radio');
+  const panel = line.root;
+  panel.hidden = true;
   panel.setAttribute('role', 'status');
-  const text = document.createElement('span');
   const mute = Object.assign(document.createElement('button'), { type: 'button', className: 'mic', hidden: true });
   mute.innerHTML = MIC; // our own drawing, never anyone's words
-  const retry = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Try the microphone again', hidden: true });
-  const type = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Type', hidden: true });
+  const retry = Object.assign(document.createElement('button'), { type: 'button', className: 'act', textContent: 'Try the microphone again', hidden: true });
+  const type = Object.assign(document.createElement('button'), { type: 'button', className: 'type', hidden: true });
+  type.innerHTML = KEYBOARD;
+  type.setAttribute('aria-label', 'Type');
   const form = Object.assign(document.createElement('form'), { className: 'radio-say', hidden: true });
-  const input = Object.assign(document.createElement('input'), { maxLength: SAY_MAX, placeholder: 'Say something, then Enter', autocomplete: 'off', enterKeyHint: 'send' });
+  const input = Object.assign(document.createElement('input'), { className: 'line', maxLength: SAY_MAX, placeholder: 'Say something', autocomplete: 'off', enterKeyHint: 'send' });
   input.setAttribute('aria-label', 'Say something over the radio');
   form.append(input);
   const captions = Object.assign(document.createElement('div'), { className: 'radio-captions' });
   captions.setAttribute('aria-live', 'polite');
-  panel.append(text, mute, type, retry);
+  panel.append(retry);
+  hud.append(mute, type);
   root.append(captions, panel, form);
 
   const speaker = createSpeaker(settings.volume, (running) => void (root.dataset.voiceEffect = String(running)));
@@ -64,8 +69,8 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
 
   const show = (message: string, briefly = false) => {
     clearTimeout(quiet);
-    text.textContent = message;
-    if (briefly) quiet = window.setTimeout(() => (text.textContent = ''), CAPTION_MS);
+    line.set(message);
+    if (briefly) quiet = window.setTimeout(() => line.set(''), CAPTION_MS);
   };
   const draw = () => {
     panel.hidden = !mine || !connected; // the status bar already says the other player is missing
@@ -77,12 +82,12 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     type.hidden = !linked || solo || !usingTouch();
     retry.hidden = !problem;
     if (!mine) return;
-    if (solo) return show(linked ? 'Both walkie-talkies work. With two players, your voices start here.' : 'Static. The other tin is still shut.', linked);
+    if (solo) return show(linked ? 'Both walkie-talkies work. With two players, your voices start here.' : 'Static. The other tin is still shut.', true);
     if (asked && !mic && !problem) return show('Your browser is asking to use your microphone, so you can talk over the walkie-talkie.');
-    if (!linked) return show('Static. Nobody has picked up the other one yet.');
-    if (problem) return show(`${problem === 'refused' ? 'The microphone is blocked.' : 'No microphone found.'} ${usingTouch() ? 'Tap Type to write' : 'Press Enter to type'} instead.`);
+    if (!linked) return show('Static. Nobody has picked up the other one yet.', true);
+    if (problem) return show(`${problem === 'refused' ? 'The microphone is blocked.' : 'No microphone found.'} ${usingTouch() ? 'Tap the keyboard to write' : 'Press [Enter] to type'} instead.`);
     if (muted) return show('');
-    show('The walkie-talkies work. Just talk.' + (usingTouch() ? '' : ' M mutes, Enter types.'), true);
+    show('The walkie-talkies work. Just talk.' + (usingTouch() ? '' : ' [M] mutes, [Enter] types.'), true);
   };
   const ask = async () => {
     asked = true;
@@ -158,10 +163,11 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     speaker.play();
   };
   const caption = (who: string, words: string) => {
-    const line = Object.assign(document.createElement('p'), { textContent: `${who}: ${words}` });
-    captions.append(line);
+    const said = glow(document.createElement('p'), `${who}: ${words}`, { keys: false });
+    said.classList.add('shaded');
+    captions.append(said);
     while (captions.children.length > 4) captions.firstChild!.remove();
-    setTimeout(() => line.remove(), CAPTION_MS + words.length * 60);
+    setTimeout(() => leave(said), CAPTION_MS + words.length * 60);
   };
   const closeForm = () => {
     input.value = '';

@@ -4,39 +4,21 @@
 .cabin-dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff6e4b0; box-shadow: 0 0 3px #000a; transition: transform .15s, background .15s; pointer-events: none; }
 .cabin.idle .cabin-dot, .cabin.reading .cabin-dot { opacity: 0; }
 .cabin-dot.on { transform: scale(2.6); background: #ffcf8acc; }
-.cabin-ring { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; pointer-events: none; background: conic-gradient(#ffcf8a calc(var(--p, 0) * 1turn), #0006 0); mask: radial-gradient(circle, #0000 17px, #000 18px); opacity: 0; }
-.cabin-name { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); padding: .3rem .8rem; border-radius: 99px; background: #15120fb0; font-size: .9rem; white-space: nowrap; opacity: 0; transition: opacity .35s; pointer-events: none; }
-.cabin-name.on { opacity: 1; }
-.cabin-help { position: absolute; left: 50%; bottom: 1.4rem; transform: translateX(-50%); max-width: calc(100% - 2rem); padding: .6rem 1rem; border-radius: 10px; background: #15120fd9; font-size: .95rem; line-height: 1.45; text-align: center; transition: opacity .5s; pointer-events: none; }
-.cabin-help.off { opacity: 0; }
-.cabin-paper { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 1rem; background: #0b0806b3; cursor: pointer; }
+.cabin-ring { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--ember) calc(var(--p, 0) * 1turn), #0006 0); mask: radial-gradient(circle, #0000 19.5px, #000 20.5px 22.5px, #0000 23px); opacity: 0; }
+.cabin-paper { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 1rem; background: #0d0705c0; cursor: pointer; animation: fade .35s both; }
 .cabin-paper[hidden] { display: none; }
-.cabin-paper > div { max-width: min(30rem, 92%); padding: 2.2rem 2.4rem; background: #f1e7cf; color: #2b2f45; font: 600 clamp(1.3rem, 5cqw, 1.9rem)/1.25 Caveat, 'Segoe Print', cursive; box-shadow: 0 20px 60px #000a; transform: rotate(-1deg); border-radius: 2px; }
-.cabin-page { display: block; object-fit: contain; max-width: min(34rem, 94%); max-height: min(92vh, 52rem); width: auto; height: auto; filter: drop-shadow(0 20px 40px #000a); transform: rotate(-.6deg); }
+@supports (transition-behavior: allow-discrete) { .cabin-paper { transition: display .3s allow-discrete, opacity .3s; } .cabin-paper[hidden] { opacity: 0; pointer-events: none; } }
+@keyframes lift { from { opacity: 0; transform: translateY(1.6rem) rotate(1deg); } }
+.cabin-paper > div { max-width: min(30rem, 92%); padding: 2.2rem 2.4rem; background: #f1e7cf; color: #2b2f45; font: 600 clamp(1.3rem, 5cqw, 1.9rem)/1.25 Caveat, 'Segoe Print', cursive; box-shadow: 0 20px 60px #000a; transform: rotate(-1deg); border-radius: 2px; animation: lift .5s var(--ease) both; }
+.cabin-page { display: block; max-width: min(34rem, 94%); max-height: min(92vh, 52rem); width: auto; height: auto; object-fit: contain; filter: drop-shadow(0 20px 40px #000a); transform: rotate(-.6deg); animation: lift .5s var(--ease) both; }
 .cabin-paper p { margin: 0 0 1rem; }
 .cabin-paper p:last-child { margin: 0; }
 .cabin-paper .fridge { background: #f3d977; }
 .cabin-paper .plate { transform: none; font-family: Copperplate, 'Copperplate Gothic Light', Georgia, serif; text-align: center; font-size: clamp(1.05rem, 4cqw, 1.45rem); }
 .cabin-paper .hood { background: #ecd9a0; font-size: clamp(1.6rem, 7cqw, 2.4rem); }
 .cabin-paper .plate { background: #b8955c; color: #2a1d0c; }
-.cabin-label { position: absolute; z-index: 6; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; gap: .5rem; padding: 1.1rem 1.3rem; background: #1b1713f2; border-radius: 10px; }
-.cabin-label input { width: 13rem; background: #efe4c8; color: #26304f; font: 700 1.7rem Caveat, 'Segoe Print', cursive; text-align: center; }
-.cabin-loading { position: absolute; inset: 0; display: grid; place-items: center; background: #0d0b09; color: #cdbfa8; transition: opacity 1s; pointer-events: none; }
-.cabin-loading.off { opacity: 0; }
-.cabin { container-type: inline-size; }
+.cabin { container-type: size; }
 @media (prefers-reduced-motion: reduce) { .cabin * { transition: none !important; } }
-.cabin-corner { position: absolute; z-index: 7; top: 1rem; right: 1rem; display: flex; align-items: flex-start; gap: .5rem; transition: opacity .25s; }
-.cabin-full { width: 2.2rem; height: 2.2rem; padding: .55rem; border: 0; border-radius: 10px; background: #15120fd9; }
-.cabin-full[hidden] { display: none; }
-.cabin-full svg { display: block; width: 100%; height: 100%; fill: none; stroke: #f3ece2; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.cabin-full .shrink, .full .cabin-full .grow { display: none; }
-.full .cabin-full .shrink { display: inline; }
-.cabin-settings { padding: .5rem .9rem; border-radius: 10px; background: #15120fd9; font-size: .9rem; }
-.cabin:not(.idle) .cabin-corner { opacity: 0; pointer-events: none; }
-.cabin-settings summary { cursor: pointer; list-style: none; }
-.cabin-settings summary::-webkit-details-marker { display: none; }
-.cabin-settings label { display: grid; gap: .25rem; margin: .8rem 0 .3rem; width: 12rem; }
-.cabin-settings input { padding: 0; width: 100%; accent-color: #e8b45a; }
 
 /* Fingers instead of a mouse. */
 .cabin-stick { display: none; }
@@ -45,20 +27,50 @@
 .touch .new .cabin-stick, .touch .new.cabin .cabin-stick { opacity: .8; }
 .touch .cabin-stick.on { opacity: .55; transition: none; }
 .touch .cabin.idle:not(.reading) .cabin-dot { opacity: 1; }
-.touch .cabin-ring { width: 120px; height: 120px; margin: -60px; mask: radial-gradient(circle, #0000 51px, #000 52px); }
-.touch .cabin-label { top: 22%; }
-.touch .cabin-corner { top: calc(.6rem + env(safe-area-inset-top)); right: calc(.6rem + env(safe-area-inset-right)); }
-.touch .cabin-full { width: 2.8rem; height: 2.8rem; padding: .8rem; background: #15120f80; }
-.touch .cabin-settings { padding: 0; background: #15120f80; }
-.touch .cabin-settings summary { padding: .75rem 1rem; }
-.touch .cabin-settings[open] { padding: 0 1rem .6rem; background: #15120fe6; }
-.touch .cabin-settings[open] summary { padding-inline: 0; }
-.touch .cabin-settings input { height: 2.5rem; }
+.touch .cabin-ring { width: 120px; height: 120px; margin: -60px; mask: radial-gradient(circle, #0000 55.5px, #000 56.5px 59.5px, #0000 60px); }
 .cabin { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-.touch .cabin-help { width: max-content; bottom: calc(1.4rem + env(safe-area-inset-bottom)); }
-@media (max-width: 760px) { .touch .cabin-help { bottom: calc(12.5rem + env(safe-area-inset-bottom)); } }
+
+/* Words and controls over the room, in the look of src/ui/style.css. */
+.whisper.cabin-help { bottom: calc(8cqh + env(safe-area-inset-bottom)); }
+.whisper.cabin-name { bottom: calc(17cqh + env(safe-area-inset-bottom)); }
+.cabin-loading { position: absolute; z-index: 5; inset: 0; display: grid; place-content: center; grid-auto-flow: column; gap: .3em; padding: 1.5rem; background: var(--night); font-size: 1.2rem; transition: opacity 1s; pointer-events: none; }
+.cabin-loading.off { opacity: 0; }
+.cabin-settings { position: absolute; z-index: 7; inset: 0; overflow: auto; display: grid; place-content: safe center; justify-items: center; gap: clamp(.1rem, 2cqh, 1.1rem); padding: 1rem; background: #0d0705eb; animation: fade .6s both; }
+.cabin-settings[hidden] { display: none; pointer-events: none; }
+@supports (transition-behavior: allow-discrete) { .cabin-settings { transition: display .6s allow-discrete, opacity .6s; } .cabin-settings[hidden] { opacity: 0; } }
+.cabin-settings label { display: block; width: min(27rem, calc(100cqw - 9rem)); font-size: clamp(1.12rem, 3cqmin, 1.4rem); }
+.cabin-settings input { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; cursor: pointer; background: linear-gradient(90deg, var(--ember) calc(var(--p) * 1%), #fbeeda3a 0) center / 100% 1.5px no-repeat; }
+.cabin-settings input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #ffe2b5; box-shadow: 0 0 16px 5px #ff9a4aa0; transition: box-shadow .3s; }
+.cabin-settings input:active::-webkit-slider-thumb { box-shadow: 0 0 26px 10px #ff9a4ac0; }
+.cabin-settings input::-moz-range-thumb { border: 0; width: 16px; height: 16px; background: #ffe2b5; box-shadow: 0 0 16px 5px #ff9a4aa0; }
+.cabin-settings .keys { max-width: min(34rem, calc(100cqw - 9rem)); margin-top: 1.2rem; color: var(--soft); text-align: center; line-height: 1.9; }
+.touch .cabin-settings .keys { display: none; }
+.corner { display: flex; flex-direction: column; gap: .3rem; transition: opacity .4s, visibility 0s; }
+.corner.off { opacity: 0; visibility: hidden; transition: opacity .4s, visibility 0s .4s; }
+.cabin-full .shrink, .full .cabin-full .grow { display: none; }
+.full .cabin-full .shrink { display: inline; }
+.cabin-label { position: absolute; z-index: 6; inset: 0; display: grid; place-content: center; justify-items: center; gap: .9rem; background: #0d0705b0; font-size: 1.15rem; animation: fade .35s both; }
+.cabin-label input { width: 14rem; padding: .35rem; border: 0; border-radius: 2px; background: #f1e7cf; color: #2b2f45; font: 700 1.8rem Caveat, 'Segoe Print', cursive; text-align: center; box-shadow: 0 12px 34px #000a; }
+.touch .cabin-label { place-content: start center; padding-top: 22cqh; }
 .cabin-closer { display: none; }
-.touch .cabin-closer { display: block; position: absolute; z-index: 4; right: calc(1rem + env(safe-area-inset-right)); bottom: calc(5rem + env(safe-area-inset-bottom)); min-height: 44px; border: 0; border-radius: 99px; background: #15120fb0; font-size: .9rem; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.touch .cabin-closer { display: inline-flex; position: absolute; z-index: 4; right: calc(clamp(.6rem, 2.2cqw, 1.6rem) + 66px + env(safe-area-inset-right)); bottom: calc(1.1rem + env(safe-area-inset-bottom)); text-shadow: 0 1px 6px #0d0705, 0 0 18px #0d0705; opacity: 0; transition: opacity .4s; pointer-events: none; }
 .touch .cabin-closer.on { opacity: 1; pointer-events: auto; }
-/* Apple puts its own close button in the top left corner while the page fills the screen. */
-.full-apple .radio { top: calc(4.4rem + env(safe-area-inset-top)) !important; }
+/* Below this the walking thumb needs the bottom of the screen. */
+@container (max-width: 760px) { .touch .whisper.cabin-help { bottom: calc(12.5rem + env(safe-area-inset-bottom)); } }
+/* Nothing covers what is being read. */
+.whisper, .hud { transition: opacity .3s; }
+.cabin.reading .whisper { opacity: 0; }
+@container (max-width: 760px) { .game:has(.cabin.reading) .hud { opacity: 0; } .game:has(.cabin.reading) .hud button { pointer-events: none; } }
+/* An open hint has its answers where "Look closer" sits. */
+.touch .game:has(.hint-card:not([hidden])) .cabin-closer.on { opacity: 0; pointer-events: none; }
+/* Holding together: the left half is you, the right half your partner. Both fill from the bottom and meet at the top. */
+@property --mine { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --theirs { syntax: '<number>'; inherits: false; initial-value: 0; }
+.cabin-ring { transition: --mine .7s var(--ease), --theirs .7s var(--ease), opacity .3s, filter .4s; }
+.cabin-ring[data-shared] {
+  --mine: 1; width: 96px; height: 96px; margin: -48px; mask: radial-gradient(circle, #0000 43.5px, #000 44.5px 47px, #0000 48px);
+  background: conic-gradient(from 180deg, #0000 .012turn, var(--ember) 0 calc(.012turn + var(--mine) * .476turn), #fbeeda55 0 .488turn, #0000 0 .512turn, #fbeeda55 0 calc(.988turn - var(--theirs) * .476turn), #ffe2b5 0 .988turn, #0000 0);
+}
+.cabin-ring[data-partner='true'] { --theirs: 1; }
+.cabin-ring[data-shared][data-partner='true'] { filter: drop-shadow(0 0 7px #ff9a4a); }
+.touch .cabin-ring[data-shared] { width: 132px; height: 132px; margin: -66px; mask: radial-gradient(circle, #0000 61px, #000 62px 65px, #0000 66px); }

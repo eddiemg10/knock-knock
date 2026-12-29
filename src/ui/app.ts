@@ -6,6 +6,7 @@ import { openMicrophone } from '../net/microphone';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
 import { createScene } from '../scene';
 import type { Scene } from '../scene/api';
+import { glow } from './glow';
 import { createHints } from './hints';
 import { createRadio } from './radio';
 
@@ -39,6 +40,14 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
   return node;
 }
 
+const words = (tag: 'p' | 'h1' | 'h2', className: string, text: string) => glow(el(tag, { className }), text);
+const act = (text: string, onclick?: (this: HTMLButtonElement) => void) => el('button', { type: 'button', className: 'act soft', onclick }, text);
+const hearth = () => {
+  const node = el('div', { className: 'hearth' });
+  node.setAttribute('aria-hidden', 'true');
+  return node;
+};
+
 export function startApp(app: HTMLElement) {
   const solo = new URLSearchParams(location.search).has('solo');
   const code = cleanCode(location.hash);
@@ -63,7 +72,7 @@ function showLobby(app: HTMLElement) {
     store.set(`host:${code}`, newHostSave(role, chosenSeed(), skipping()));
     location.hash = code; // the hashchange reload starts the game
   };
-  const input = el('input', { name: 'code', placeholder: 'Code or link', autocomplete: 'off', required: true });
+  const input = el('input', { name: 'code', className: 'line', placeholder: 'Join with a code', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, required: true });
   input.setAttribute('aria-label', 'Room code or link');
   const join = el('form', {}, input, el('button', { type: 'submit' }, 'Join'));
   join.onsubmit = (event) => {
@@ -71,83 +80,116 @@ function showLobby(app: HTMLElement) {
     const code = cleanCode(input.value);
     if (code) location.hash = code;
   };
+  const room = (name: string, role: Role) => {
+    const button = act(`The ${name}`, () => create(role));
+    button.setAttribute('aria-label', `Start in the ${name}`);
+    return button;
+  };
   app.replaceChildren(
     el(
-      'main',
+      'div',
       { className: 'lobby' },
-      el('h1', {}, 'Knock Knock'),
-      el('p', {}, "Two players, two rooms, one cabin. Don't call each other. You'll find a way to talk once you're inside."),
-      el('button', { type: 'button', onclick: () => create('kitchen') }, 'Start in the kitchen'),
-      el('button', { type: 'button', onclick: () => create('living') }, 'Start in the living room'),
-      join,
-      el('a', { href: '?solo' }, 'Play both rooms by yourself'),
-      skipping() ? el('a', { href: './' }, 'Start from the beginning') : el('a', { href: '?skip' }, 'Start at the breakers instead'),
+      hearth(),
+      el(
+        'main',
+        {},
+        el(
+          'div',
+          {},
+          words('h1', '', 'Knock Knock'),
+          words('p', 'lede', "Two rooms, one cabin. Don't call each other. You'll find a way to talk once you're inside."),
+          el('div', { className: 'rooms' }, room('kitchen', 'kitchen'), room('living room', 'living')),
+        ),
+        el(
+          'div',
+          { className: 'foot soft' },
+          join,
+          el('div', {}, skipping() ? el('a', { href: './' }, 'Start from the beginning') : el('a', { href: '?skip' }, 'Start at the breakers'), el('a', { href: '?solo' }, 'Play both rooms alone')),
+        ),
+      ),
     ),
   );
 }
+
+/** The cake rises, or the paper falls, before any words come over it. */
+const MOMENT_MS = 8000;
 
 /** One player's screen: a scene, a status bar and the session joining them. */
 function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const stage = el('div', { className: 'stage' });
   const bar = el('div', { className: 'status', hidden: true });
   bar.setAttribute('role', 'status');
-  const game = el('div', { className: 'game' }, stage, bar);
+  const hud = el('div', { className: 'hud' });
+  const game = el('div', { className: 'game' }, stage, hud, hearth(), el('div', { className: 'dusk' }), bar);
   parent.append(game);
-  const radio = createRadio(game, () => session, roomCode === null, (muted) => scene?.setMuted?.(muted));
-  const hints = createHints(game, (type) => session?.dispatch({ type }));
+  const radio = createRadio(game, hud, () => session, roomCode === null, (muted) => scene?.setMuted?.(muted));
+  const hints = createHints(game, hud, (type) => session?.dispatch({ type }));
 
   let scene: Scene | null = null;
   let session: Session | null = null;
 
+  /** A message over the dark, or none. The old words stay in place while they drift off. */
   const say = (...content: (Node | string)[]) => {
-    bar.replaceChildren(...content);
+    if (content.length) bar.replaceChildren(...content.map((part) => (typeof part === 'string' ? words('p', '', part) : part)));
     bar.hidden = content.length === 0;
+    game.classList.toggle('away', content.length > 0);
+    game.classList.remove('over');
   };
-  const invite = () => {
-    const copy = el('button', { type: 'button' }, 'Copy invite link');
-    copy.onclick = async () => {
+  const copying = (label: string, text: () => string, failed: (button: HTMLButtonElement, text: string) => void) =>
+    act(label, async function () {
       try {
-        await navigator.clipboard.writeText(location.href);
-        copy.textContent = 'Copied';
+        await navigator.clipboard.writeText(text());
+        this.textContent = 'Copied';
       } catch {
-        prompt('Copy this link', location.href);
+        failed(this, text());
       }
-    };
-    return copy;
-  };
+    });
+  const invite = () => copying('Copy invite link', () => location.href, (_, link) => void prompt('Copy this link', link));
+  const code = () => words('p', 'big', (roomCode ?? '').replace(/(.{4})(?=.)/, '$1 '));
   /** Only the host has the log, so only the host is offered it. */
   let save: HostSave | null = null;
-  const showSolved = () => {
+  /** When this player first saw both of them here, for the one who has no log. */
+  const beganKey = `began:${roomCode}`;
+  let closed = false;
+  const showEnding = () => {
     const first = save?.log[0];
     const won = save?.log.at(-1); // called the moment it is won
-    if (!first || !won) return;
-    const seconds = Math.round((won.at - first.at) / 1000);
-    const copy = el('button', { type: 'button' }, 'Copy play log');
-    copy.onclick = async () => {
-      const text = [
+    const began = store.get<number>(beganKey);
+    const minutes = Math.round((first && won ? won.at - first.at : began ? Date.now() - began : 0) / 60_000);
+    const log = () =>
+      [
         `game ${save!.state.seed}`,
-        ...save!.log.map((e) => `${((e.at - first.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`),
+        ...save!.log.map((e) => `${((e.at - first!.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`),
       ].join('\n');
-      try {
-        await navigator.clipboard.writeText(text);
-        copy.textContent = 'Copied';
-      } catch {
-        console.log(text);
-        copy.textContent = 'See the browser console';
-      }
+    const actions = el('div', { className: 'acts' }, act('Play again', () => (location.href = roomCode === null ? './?solo' : './')));
+    if (first)
+      actions.append(
+        copying('Copy play log', log, (button, text) => {
+          console.log(text);
+          button.textContent = 'See the browser console';
+        }),
+      );
+    actions.append(act('Stay in the cabin', () => say()));
+    const time = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+    const reveal = () => {
+      if (closed) return;
+      if (stage.querySelector('.reading')) return void setTimeout(reveal, 1000); // let them look at the photo
+      if (document.pointerLockElement) document.exitPointerLock();
+      say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes ? ` in ${time}` : ''}`, actions);
+      game.classList.replace('away', 'over'); // the room itself goes dark, not the start page's fire
     };
-    const close = el('button', { type: 'button' }, 'Close');
-    close.onclick = () => say();
-    say(`Solved in ${Math.floor(seconds / 60)} min ${seconds % 60} s.`, copy, close);
+    setTimeout(reveal, MOMENT_MS);
   };
   let playing = false;
   const show = (status: Status) => {
     playing = status === 'playing';
     radio.setConnected(status === 'playing');
-    if (status === 'playing') say();
-    else if (status === 'waiting') say(`Waiting for the other player. Room ${roomCode}`, invite());
-    else if (status === 'partner-left') say('The other player lost connection. They can rejoin with the same link.', invite());
-    else if (status === 'full') say('This room already has two players.', el('a', { href: './' }, 'Start a new one'));
+    if (status === 'playing') {
+      say();
+      if (!store.get(beganKey)) store.set(beganKey, Date.now());
+    } else if (status === 'waiting') say('Waiting for the other player', code(), invite());
+    else if (status === 'partner-left') say('The other player lost connection. They can rejoin with the same link.', code(), invite());
+    else if (status === 'full') say('This room already has two players.', el('a', { href: './', className: 'act soft' }, 'Start a new one'));
     else say('The two of you have different versions of the game. Both of you, please reload.');
   };
 
@@ -156,11 +198,11 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     onState(state: GameState, initial: boolean) {
       const role = session?.role ?? pendingRole;
       if (!role) return;
-      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute() });
+      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute(), controls: hud });
       scene.applyState(state, { initial });
       hints.apply(state.hints, role, initial);
       radio.apply(state.opening, role);
-      if (finished(state) && !wasSolved && !initial) showSolved();
+      if (finished(state) && !wasSolved && !initial) showEnding();
       wasSolved = finished(state);
     },
     onPose: (pose) => scene?.setRemotePlayer(pose),
@@ -172,6 +214,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
 
   // Nobody sends poses yet: the players can't see each other, and a relay's free allowance is small.
   window.addEventListener('pagehide', () => {
+    closed = true;
     radio.close();
     hints.close();
     session?.close();
@@ -203,7 +246,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
 async function playOnline(app: HTMLElement, code: string) {
   app.replaceChildren();
   const player = mountPlayer(app, code);
-  player.say('Connecting...');
+  player.say('Connecting');
   const { trysteroTransport } = await import('../net/trystero');
 
   const hostKey = `host:${code}`;
@@ -232,7 +275,7 @@ async function playOnline(app: HTMLElement, code: string) {
   /** With `microphone`, browsers stop hiding this device's local address, which gets past many home routers. */
   const retry = async (microphone: boolean) => {
     const mic = microphone ? await openMicrophone() : null;
-    player.say('Trying again...');
+    player.say('Trying again');
     await player.disconnect();
     connect();
     if (!(mic instanceof MediaStream)) return;
@@ -248,24 +291,23 @@ async function playOnline(app: HTMLElement, code: string) {
 
 /** What went wrong and what to do about it, most useful step first. */
 function explainNoRoute({ network, details }: TransportError, retry: (microphone: boolean) => Promise<void>): (Node | string)[] {
-  const button = (text: string, microphone: boolean) => {
-    const node = el('button', { type: 'button' }, text);
-    node.onclick = () => {
-      node.disabled = true;
+  const button = (text: string, microphone: boolean) =>
+    act(text, function () {
+      this.disabled = true;
       void retry(microphone);
-    };
-    return node;
-  };
-  const why = el('p', {});
-  why.textContent =
+    });
+  const why =
     network === 'same'
-      ? "Found the other player, and you seem to be on the same Wi-Fi, but your devices can't reach each other. If either one uses a VPN, turn it off. If not, allowing the microphone often fixes it. The game asks for it later anyway."
-      : network === 'different'
-        ? 'Found the other player, but your two networks block a direct connection. If either device uses a VPN, turn it off. If not, put both on the same Wi-Fi or phone hotspot.'
-        : 'Found the other player, but a direct connection was blocked. If either device uses a VPN, turn it off. If not, put both on the same Wi-Fi or phone hotspot.';
-  const also = el('p', { className: 'small' }, 'Also worth trying: turn off iCloud Private Relay, and avoid guest Wi-Fi, which often keeps devices apart.');
-  const more = el('details', { className: 'small' }, el('summary', {}, 'Details for a bug report'), details ?? 'none');
-  return [why, ...(network === 'different' ? [button('Try again', false)] : [button('Allow microphone and try again', true), button('Just try again', false)]), also, more];
+      ? "You seem to be on the same Wi-Fi, but your devices can't reach each other. If either one uses a VPN, turn it off. If not, allowing the microphone often fixes it. The game asks for it later anyway."
+      : `Your ${network === 'different' ? 'two networks block' : 'network may block'} a direct connection. If either device uses a VPN, turn it off. If not, put both on the same Wi-Fi or phone hotspot.`;
+  const actions = network === 'different' ? [button('Try again', false)] : [button('Allow microphone and try again', true), button('Just try again', false)];
+  return [
+    words('h2', 'title', "You found each other, but can't connect"),
+    why,
+    el('div', { className: 'acts' }, ...actions),
+    el('p', { className: 'small soft' }, 'Also worth trying: turn off iCloud Private Relay, and avoid guest Wi-Fi, which often keeps devices apart.'),
+    el('details', { className: 'small soft' }, el('summary', {}, 'Details for a bug report'), details ?? 'none'),
+  ];
 }
 
 function playSolo(app: HTMLElement) {

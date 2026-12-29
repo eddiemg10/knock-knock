@@ -48,7 +48,7 @@ export async function toggleFull() {
 /** `explain` tells the player what to do where the browser cannot. */
 export function fullButton(explain: () => void) {
   const button = Object.assign(document.createElement('button'), { type: 'button', className: 'cabin-full' });
-  button.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path class="grow" d="M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5"/><path class="shrink" d="M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17"/></svg>';
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="grow" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="shrink" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
   const name = () => {
     button.title = isFull() ? 'Leave full screen (F)' : 'Full screen (F)';
     button.setAttribute('aria-label', isFull() ? 'Leave full screen' : 'Full screen');

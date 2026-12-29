@@ -226,7 +226,7 @@ async function hints(browser, base) {
   const a = await newPlayer(browser, 'A4');
   const b = await newPlayer(browser, 'B4');
   const icon = (page) => page.locator('.hint:visible');
-  const card = (page, text) => page.locator('.hint-card:visible', { hasText: text });
+  const card = (page, text) => page.locator('.hint-card:not([hidden])', { hasText: text }); // a closed one is still fading for a moment
   const h = (page) => page.keyboard.press('h');
   const y = (page) => page.keyboard.press('y');
   const n = (page) => page.keyboard.press('n');
@@ -469,7 +469,11 @@ async function level(browser, base) {
     assert.ok(await bar(living).isHidden(), 'not over yet');
     await press(kitchen, 'blow');
     await Promise.all([living, kitchen].map((page) => page.locator('.debug-scene[data-won="true"]').waitFor()));
-    await says(living, 'Solved in');
+    for (const page of [living, kitchen]) {
+      await says(page, 'Baked together');
+      await page.getByRole('button', { name: 'Stay in the cabin' }).click();
+      await playing(page); // the words take a moment to fade
+    }
   });
   await Promise.all([a.context.close(), b.context.close()]);
 }

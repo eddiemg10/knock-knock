@@ -1,3 +1,5 @@
+import { glow } from '../ui/glow';
+
 /** Player preferences, shared by every scene on the page and remembered in this browser. */
 export interface Settings {
   /** Everything, 0 to 1. */
@@ -44,24 +46,62 @@ function change(key: keyof Settings, value: number) {
   for (const listener of listeners) listener();
 }
 
-/** A small button that opens three sliders. Shown while the mouse is free, so Escape leads here. */
-export function settingsPanel(): HTMLDetailsElement {
-  const panel = document.createElement('details');
-  panel.className = 'cabin-settings';
-  panel.append(Object.assign(document.createElement('summary'), { textContent: 'Settings' }));
-  const names: Record<keyof Settings, string> = { volume: 'Volume', ambience: 'Wind, fire and clock', sensitivity: 'Look sensitivity' };
+const SLIDERS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>';
+
+/** The button, and what it opens: three sliders over the darkened room. Shown while the mouse is free, so Escape leads here. */
+export function settingsPanel() {
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'gear', title: 'Settings' });
+  button.innerHTML = SLIDERS; // our own drawing
+  button.setAttribute('aria-label', 'Settings');
+  const panel = Object.assign(document.createElement('div'), { className: 'cabin-settings', hidden: true });
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'Settings');
+  const names: Record<keyof Settings, string> = { volume: 'Volume', ambience: 'Cabin sounds', sensitivity: 'Look speed' };
+  const show = (input: HTMLInputElement, key: keyof Settings) => {
+    const [min, max] = LIMITS[key];
+    input.value = String(settings[key]);
+    input.style.setProperty('--p', String(((settings[key] - min) / (max - min)) * 100));
+  };
   const inputs = (Object.keys(names) as (keyof Settings)[]).map((key) => {
     const [min, max] = LIMITS[key];
-    const input = Object.assign(document.createElement('input'), { type: 'range', min: String(min), max: String(max), step: '0.05', value: String(settings[key]) });
+    const input = Object.assign(document.createElement('input'), { type: 'range', min: String(min), max: String(max), step: '0.05' });
     input.name = key;
-    input.oninput = () => change(key, Number(input.value));
+    input.oninput = () => {
+      change(key, Number(input.value));
+      show(input, key);
+    };
     const label = document.createElement('label');
-    label.append(names[key], input);
+    label.append(glow(document.createElement('span'), names[key]), input);
     panel.append(label);
     return { key, input };
   });
-  panel.addEventListener('toggle', () => inputs.forEach(({ key, input }) => (input.value = String(settings[key]))));
+  const keys = glow(Object.assign(document.createElement('p'), { className: 'keys' }), '[W][A][S][D] walk, [H] hint, [M] mute, [Enter] type, [F] full screen');
+  const back = Object.assign(document.createElement('button'), { type: 'button', className: 'act', textContent: 'Back to the cabin' });
+  panel.append(back, keys);
+  const set = (open: boolean) => {
+    if (open === !panel.hidden) return;
+    if (open) inputs.forEach(({ key, input }) => show(input, key));
+    panel.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  };
+  button.onclick = () => {
+    set(panel.hidden);
+    button.blur(); // so Enter and Space play again instead of pressing this
+  };
+  back.onclick = () => set(false);
+  // A press beside the sliders goes back too.
+  panel.onclick = (event) => event.target === panel && set(false);
   // Arrow keys on a slider must not walk the player.
-  panel.addEventListener('keydown', (event) => event.stopPropagation());
-  return panel;
+  panel.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Escape') set(false);
+  });
+  return {
+    button,
+    panel,
+    get open() {
+      return !panel.hidden;
+    },
+    close: () => set(false),
+  };
 }
