@@ -30,7 +30,7 @@ export const NOTE = [
   '4. One switch has a burn mark. Have it OFF when you light her. I learned that the hard way.',
 ] as const;
 export const PLATE = [
-  'STREAM TURBINE',
+  'WATER TURBINE',
   'Stove lights only with the needle in the green.',
   "Too little, she won't catch. Too much, the main drops.",
 ] as const;
@@ -38,14 +38,15 @@ export const PLATE = [
 /** Everything visible that follows from the handle, the switches and the stove. */
 function settle(state: BreakersState): BreakersState {
   const powered = {} as Record<DeviceId, boolean>;
-  let load = state.main && state.solved ? STOVE_DRAW : 0;
+  let load = 0;
   CIRCUITS.forEach(({ feeds, draw }, i) => {
     const live = state.main && state.switches[i] === true;
     if (feeds !== 'stove') powered[feeds] = live;
     if (live) load += draw;
   });
   if (load > GREEN && !state.solved) return trip(state);
-  return { ...state, powered, load };
+  // After the win the needle stays in the green, whatever the living room gives back.
+  return { ...state, powered, load: state.solved ? GREEN : load };
 }
 
 /** The main drops. Switches stay where they are, so nothing learned is lost. */

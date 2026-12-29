@@ -58,7 +58,7 @@ test('after the win the stove stays on, its switches lock, and nothing trips', (
     expect(isLocked(won, i)).toBe(true);
     expect(toggle(won, i)).toBe(won);
   }
-  expect(flip(won, 2, 3, 7)).toMatchObject({ main: true, solved: true, trips: 0 });
+  expect(flip(won, 2, 3, 7)).toMatchObject({ main: true, solved: true, trips: 0, load: 16 });
 });
 
 test('labels are trimmed and capped, and bad input is ignored', () => {

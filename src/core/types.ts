@@ -34,7 +34,7 @@ export interface BreakersState {
   labels: string[];
   /** Kitchen devices running right now. Never draw these in the living room. */
   powered: Record<DeviceId, boolean>;
-  /** Where the needle rests. Can pass 20 after the win. Never draw this in the kitchen. */
+  /** Where the needle rests.. Never draw this in the kitchen. */
   load: number;
   /** Goes up by one each time the main drops. */
   trips: number;
