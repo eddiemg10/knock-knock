@@ -35,8 +35,8 @@ export const HINTS: Record<PuzzleId, PuzzleHints> = {
   oven: { together: true, lines: oven.HINTS },
 };
 
-/** Where the published game ends. The rules go on to the candles; this moves there when the ending is drawn. */
-export const ENDS_AFTER: 'oven' | 'ending' = 'oven';
+/** Where the published game ends: 'ending' is the candles, 'oven' stops when the cake goes in. */
+export const ENDS_AFTER: 'oven' | 'ending' = 'ending';
 export const finished = ({ oven: { baking }, ending }: Pick<GameState, 'oven' | 'ending'>, after: 'oven' | 'ending' = ENDS_AFTER): boolean =>
   after === 'oven' ? baking : ending.won;
 
