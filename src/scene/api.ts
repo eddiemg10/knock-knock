@@ -23,6 +23,9 @@ export interface Scene {
   setRemotePlayer(pose: Pose | null): void;
   setMuted?(muted: boolean): void;
   getPose(): Pose;
+  /** What only this screen knows (in hand, open page, chosen cup). A new object whenever it changes. */
+  view?(): Record<string, unknown>;
+  setView?(view: Record<string, unknown>): void;
   dispose(): void;
 }
 

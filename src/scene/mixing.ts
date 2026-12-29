@@ -3,7 +3,7 @@ import type { GameState, Intent, MixingPuzzle, Role, Stain } from '../core/types
 import type { CabinAudio } from './audio';
 import { paper } from './ink';
 import { flat } from './level';
-import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
+import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * Puzzle 5 in 3D: seven stained pages on a string in the kitchen, and the
@@ -20,7 +20,7 @@ interface Deps {
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
   onIntent(intent: Intent): void;
-  show(page: HTMLCanvasElement): void;
+  reads: Reads;
 }
 type C = CanvasRenderingContext2D;
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -334,7 +334,7 @@ const slotAt = (i: number) => {
   return vec(x, -0.055 * (1 - (x / LINE.half) ** 2), 0.012);
 };
 
-export function createMixing({ role, puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, show }: Deps) {
+export function createMixing({ role, puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, reads }: Deps) {
   const live = (hit: THREE.Object3D, on: boolean) => hit.layers.set(on ? 0 : 1);
   let state: GameState | null = null;
 
@@ -352,7 +352,7 @@ export function createMixing({ role, puzzle, scene, room, audio, puff, addTarget
       face.position.z = 0.006;
       group.add(cast, new THREE.Mesh(frame(0.186, 0.24, 0.016, 0.012, 0.004), oak), face);
       scene.add(group);
-      addTarget(at, [0.19, 0.245, 0.05], 'Look at the photo', () => show(map.image as HTMLCanvasElement));
+      addTarget(at, [0.19, 0.245, 0.05], 'Look at the photo', reads(`mixing${i}`, map));
       addSpot(at, 0.24, 0.29, 'north');
     });
     return { apply() {}, update() {} };
@@ -476,6 +476,11 @@ export function createMixing({ role, puzzle, scene, room, audio, puff, addTarget
   };
 
   return {
+    view: () => ({ leaf: picked }),
+    setView(v: Record<string, unknown>) {
+      picked = state?.mixing.string.find((page) => page === v.leaf) ?? null;
+      settle();
+    },
     apply(next: GameState, initial: boolean) {
       const last = initial ? null : state;
       state = next;

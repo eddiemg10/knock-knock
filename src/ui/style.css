@@ -80,7 +80,7 @@ h1 { font: 400 clamp(3.1rem, 10.5cqmin, 7rem)/1 var(--display); }
 .stage { position: absolute; inset: 0; }
 .game > .hearth { z-index: 12; opacity: 0; visibility: hidden; transition: opacity 1.1s, visibility 0s 1.1s; }
 .game.away > .hearth { opacity: 1; visibility: visible; transition: opacity 1.1s, visibility 0s; }
-.game.over > .dusk { opacity: .9; visibility: visible; transition: opacity 3s .8s, visibility 0s .8s; }
+.game.over > .dusk { opacity: .9; visibility: visible; transition: opacity 3s, visibility 0s; }
 .dusk { position: absolute; z-index: 12; inset: 0; background: var(--night); opacity: 0; visibility: hidden; transition: opacity 1s, visibility 0s 1s; }
 .solo { display: grid; grid-template-columns: 1fr 1fr; height: 100%; gap: 2px; }
 @media (max-width: 700px) { .solo { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
@@ -95,8 +95,8 @@ h1 { font: 400 clamp(3.1rem, 10.5cqmin, 7rem)/1 var(--display); }
 .status .small { max-width: 33rem; font-size: 1rem; color: var(--soft); }
 .status summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }
 .status details { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.over .status { justify-content: safe center; padding-top: 1.4rem; --after: 3.2s; }
-.over .status .soft { animation-delay: 5s; }
+.over .status { justify-content: safe center; padding-top: 1.4rem; --after: 2s; }
+.over .status .soft { animation-delay: 3.4s; }
 
 /* --- the column of small buttons ---------------------------------------- */
 .hud { position: absolute; z-index: 9; right: calc(clamp(.6rem, 2.2cqw, 1.6rem) + env(safe-area-inset-right)); bottom: calc(clamp(.6rem, 2.2cqw, 1.6rem) + env(safe-area-inset-bottom)); display: flex; flex-direction: column-reverse; gap: .3rem; pointer-events: none; }

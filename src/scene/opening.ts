@@ -24,6 +24,8 @@ export interface Spot {
   /** Set while there is nothing to see. */
   off?: boolean;
 }
+/** Registers a drawn page under a name of its own, and gives back what opens it. */
+export type Reads = (name: string, map: THREE.Texture) => () => void;
 export type AddTarget = (at: THREE.Vector3, size: [number, number, number], name: string | (() => string), press: () => void) => THREE.Object3D;
 interface Deps {
   role: Role;

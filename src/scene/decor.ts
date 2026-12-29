@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import type { OvenPuzzle, Role } from '../core/types';
-import { crayonFellow, paper, seesaw } from './ink';
+import type { OvenPuzzle, PhotosPuzzle, Role } from '../core/types';
+import { CHART, crayonFellow, paper, seesaw } from './ink';
 import { chartPage, flat } from './level';
 import { dishesPage } from './oven';
-import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
+import { box, frame, lit, oakFrom, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * Things that make the rooms lived in, each a quiet hint at a step to come.
@@ -17,18 +17,18 @@ interface Deps {
   room: THREE.Object3D;
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
-  show(page: HTMLCanvasElement): void;
-  /** Keep the player from walking through: west, north, east, south. */
-  block(rect: [number, number, number, number]): void;
+  reads: Reads;
+  /** Whose birthday reached how high, and when. Kitchen only. */
+  marks: PhotosPuzzle['marks'];
 }
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const TURN = { south: 0, north: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 } as const;
 
-export function decorate({ role, oven, scene, room, addTarget, addSpot, show, block }: Deps) {
+export function decorate({ role, oven, scene, room, addTarget, addSpot, reads, marks }: Deps) {
+  let leaves = 0;
   const oak = oakFrom(room);
   const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, roughness: 0.6 });
-  const green = warm(0x2f4238, 0.18, 0.4);
   const china = warm(0xe9e2d2, role === 'kitchen' ? 0.035 : 0.12, 0.3);
 
   /** A sheet or board flat on a wall, with its shadow. Clicking it holds it up. */
@@ -48,43 +48,23 @@ export function decorate({ role, oven, scene, room, addTarget, addSpot, show, bl
     }
     scene.add(group);
     const [x, z] = facing === 'south' || facing === 'north' ? [w, 0.05] : [0.05, w];
-    addTarget(at, [x + 0.012, h + 0.012, z + (z === 0.05 ? 0 : 0.012)], name, () => show(map.image as HTMLCanvasElement));
+    addTarget(at, [x + 0.012, h + 0.012, z + (z === 0.05 ? 0 : 0.012)], name, reads(`decor${leaves++}`, map));
     addSpot(at, w * 1.25, h * 1.2, facing);
     return group;
   };
 
   if (role === 'kitchen') {
-    hang(chartPage(), 0.21, 1.493, vec(2.374, 0.86, -1.075), 'west', 'Look at the chart', { depth: 0.016, glow: 0.12 });
-
-    // Hooks for cups of every size, and no cups.
-    const rail = new THREE.Group();
-    rail.position.set(1.12, 1.47, -1.955);
-    const bar = rod(0.0055, 0.0055, 0.78, brass);
-    bar.rotation.z = Math.PI / 2;
-    rail.add(bar);
-    for (const x of [-0.36, 0.36]) {
-      const arm = rod(0.0045, 0.0045, 0.045, brass, x, 0, -0.022);
-      arm.rotation.x = Math.PI / 2;
-      const foot = rod(0.013, 0.013, 0.005, brass, x, 0, -0.042);
-      foot.rotation.x = Math.PI / 2;
-      rail.add(arm, foot);
-    }
-    [0.02, 0.013, 0.026, 0.016].forEach((r, i) => {
-      const hook = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0026, 8, 24, Math.PI * 1.35), brass);
-      hook.rotation.z = Math.PI * 0.95;
-      hook.position.set(-0.24 + i * 0.16, -0.036 - r, 0);
-      rail.add(hook, rod(0.0026, 0.0026, 0.04, brass, -0.24 + i * 0.16 - r * 0.98, -0.02 - r * 0.5, 0));
-    });
-    const railCast = shadow(0.76, 0.012, 0.012, 0.35);
-    railCast.position.set(0.01, -0.03, -0.0435);
-    rail.add(railCast);
-    scene.add(rail);
+    hang(chartPage(marks), 0.25, CHART.height, vec(2.374, CHART.foot + CHART.height / 2, -1.078), 'west', 'Look at the chart', { depth: 0.016, glow: 0.12 });
 
     hang(dishesPage(oven), 0.2, 0.25, vec(1.9, 1.44, -1.292), 'south', 'Look at the drawing', { tilt: -0.04, pin: true });
 
     // A stand with nothing on it, and two plates.
     const stand = new THREE.Group();
-    stand.position.set(1.4, 0.902, -1.6);
+    stand.name = 'cakestand'; // ending.ts puts the cake on it
+    const cover = new THREE.Group();
+    cover.name = 'cakedome';
+    stand.add(cover);
+    stand.position.set(1.535, 0.902, -1.79);
     stand.scale.setScalar(0.86);
     const lathe = (points: [number, number][], m: THREE.Material) => new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 56), m);
     stand.add(lathe([[0, 0], [0.062, 0], [0.066, 0.005], [0.03, 0.016], [0.015, 0.04], [0.018, 0.078], [0.05, 0.088], [0.142, 0.09], [0.15, 0.1], [0.147, 0.104], [0.138, 0.097], [0, 0.096]], china));
@@ -92,16 +72,17 @@ export function decorate({ role, oven, scene, room, addTarget, addSpot, show, bl
     glass.envMapIntensity = 3;
     const dome = lathe([[0.126, 0.099], [0.128, 0.16], [0.118, 0.205], [0.088, 0.24], [0.045, 0.257], [0, 0.261]], glass);
     const lip = new THREE.Mesh(new THREE.TorusGeometry(0.127, 0.0022, 8, 64), new THREE.MeshStandardMaterial({ color: 0xdfe8f0, roughness: 0.05, transparent: true, opacity: 0.4 }));
-    stand.add(dome, flat(lip, 0, 0.1, 0));
+    cover.add(dome, flat(lip, 0, 0.1, 0));
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.013, 24, 16), brass);
     knob.position.y = 0.272;
-    stand.add(knob, flat(shadow(0.1, 0.1, 0.02, 0.6), 0, 0.001, 0));
+    cover.add(knob);
+    stand.add(flat(shadow(0.1, 0.1, 0.02, 0.6), 0, 0.001, 0));
     for (const y of [0, 0.011]) {
       const plate = lathe([[0, 0.004], [0.048, 0.004], [0.052, 0], [0.056, 0.005], [0.084, 0.014], [0.082, 0.017], [0.054, 0.009], [0, 0.008]], china);
-      plate.position.set(-0.26, y, 0.13);
+      plate.position.set(-0.235, y, 0.0);
       stand.add(plate);
     }
-    stand.add(flat(shadow(0.12, 0.12, 0.018, 0.55), -0.258, 0.001, 0.132));
+    stand.add(flat(shadow(0.12, 0.12, 0.018, 0.55), -0.233, 0.001, 0.002));
     scene.add(stand);
 
     // An earlier try at the same trick: paper, browned by heat.
@@ -128,82 +109,13 @@ export function decorate({ role, oven, scene, room, addTarget, addSpot, show, bl
     return;
   }
 
-  // --- living room: a small desk, still locked ---
-  const desk = new THREE.Group();
-  desk.position.set(1.12, 0, 2.27);
-  desk.rotation.y = Math.PI;
-  desk.add(planed(rounded(0.94, 0.026, 0.44, 0.005, oak, 0, 0.737, 0)), rounded(0.86, 0.11, 0.38, 0.004, green, 0, 0.669, 0), rounded(0.46, 0.082, 0.012, 0.004, warm(0x3a5145, 0.2, 0.4), 0, 0.668, 0.192));
-  for (const x of [-0.4, 0.4])
-    for (const z of [-0.165, 0.165]) {
-      const leg = rod(0.017, 0.0105, 0.61, green, x, 0.31, z);
-      const shoe = rod(0.0115, 0.0105, 0.045, brass, x, 0.0225, z);
-      desk.add(leg, shoe);
-    }
-  const rose = new THREE.Group();
-  rose.position.set(0, 0.668, 0.199);
-  for (let i = 0; i < 5; i++) {
-    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 20, 14), brass);
-    const a = (i / 5) * Math.PI * 2 + 0.3;
-    petal.scale.z = 0.3;
-    petal.position.set(Math.cos(a) * 0.0125, Math.sin(a) * 0.0125, 0);
-    rose.add(petal);
-  }
-  const middle = new THREE.Mesh(new THREE.CylinderGeometry(0.0078, 0.0085, 0.007, 28), brass);
-  middle.rotation.x = Math.PI / 2;
-  rose.add(middle, box(0.0026, 0.0085, 0.0084, dark, 0, -0.001, 0));
-  desk.add(rose, flat(shadow(0.84, 0.36, 0.07, 0.55), 0, 0.002, 0));
-  const behind = shadow(0.86, 0.12, 0.05, 0.35);
-  behind.position.set(0, 0.62, -0.2285);
-  desk.add(behind);
-  scene.add(desk);
-  block([0.65, 2.05, 1.59, 2.5]);
-  addSpot(vec(1.12, 0.668, 2.07), 0.5, 0.2, 'north', 0.12);
-
-  // The wireless. What is on it lies beside it: see oven.ts.
-  const set = new THREE.Group();
-  set.position.set(0.22, 0.75, -0.05);
-  set.rotation.y = 0.16;
-  const cloth = texture(256, 256, (c) => {
-    c.fillStyle = '#b79c6c';
-    c.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 64; i++) {
-      c.fillStyle = i % 2 ? 'rgba(70,45,20,.35)' : 'rgba(240,220,170,.18)';
-      c.fillRect(i * 4, 0, 2, 256);
-      c.fillRect(0, i * 4, 256, 2);
-    }
-  });
-  const dial = texture(320, 90, (c) => {
-    c.fillStyle = '#e9d3a0';
-    c.fillRect(0, 0, 320, 90);
-    c.fillStyle = '#3a2c22';
-    for (let i = 0; i <= 28; i++) c.fillRect(20 + i * 10, 24, 2, i % 4 ? 16 : 30);
-    c.fillStyle = '#a8321f';
-    c.fillRect(196, 8, 4, 72);
-  });
-  const speaker = new THREE.Mesh(new THREE.CircleGeometry(0.066, 48), lit(cloth, 0.1, 0.95));
-  speaker.position.set(-0.066, 0.099, 0.0628);
-  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.067, 0.0032, 10, 56), brass);
-  hoop.position.copy(speaker.position);
-  const window = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.028), lit(dial, 0.35, 0.5));
-  window.position.set(0.072, 0.135, 0.0628);
-  const windowRim = new THREE.Mesh(frame(0.106, 0.034, 0.003, 0.003, 0.003), brass);
-  windowRim.position.set(0.072, 0.135, 0.062);
-  set.add(planed(rounded(0.3, 0.19, 0.125, 0.016, oak, 0, 0.099, 0)), speaker, hoop, window, windowRim);
-  for (const x of [0.045, 0.1]) {
-    const turn = rod(0.0125, 0.014, 0.016, brass, x, 0.066, 0.069);
-    turn.rotation.x = Math.PI / 2;
-    set.add(turn);
-  }
-  desk.add(set);
-  const setCast = flat(shadow(0.29, 0.12, 0.018, 0.6), 0.223, 0.7512, -0.045, 0.16);
-  desk.add(setCast);
 
   hang(
     texture(640, 520, (c) => {
       paper(c, 640, 520);
       seesaw(c, 320, 480, 460);
     }),
-    0.26, 0.211, vec(1.12, 1.42, 2.496), 'north', 'Look at the sketch',
+    0.26, 0.211, vec(1.3, 1.36, 2.496), 'north', 'Look at the sketch',
   ).add(new THREE.Mesh(frame(0.3, 0.251, 0.02, 0.014, 0.004), oak));
 
   hang(

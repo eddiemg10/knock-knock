@@ -111,6 +111,9 @@ function showLobby(app: HTMLElement) {
   );
 }
 
+/** The cake rises, or the paper falls, before any words come over it. */
+const MOMENT_MS = 8000;
+
 /** One player's screen: a scene, a status bar and the session joining them. */
 function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const stage = el('div', { className: 'stage' });
@@ -147,6 +150,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   let save: HostSave | null = null;
   /** When this player first saw both of them here, for the one who has no log. */
   const beganKey = `began:${roomCode}`;
+  let closed = false;
   const showEnding = () => {
     const first = save?.log[0];
     const won = save?.log.at(-1); // called the moment it is won
@@ -166,10 +170,15 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
         }),
       );
     actions.append(act('Stay in the cabin', () => say()));
-    if (document.pointerLockElement) document.exitPointerLock();
     const time = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
-    say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes ? ` in ${time}` : ''}`, actions);
-    game.classList.replace('away', 'over'); // the room itself goes dark, not the start page's fire
+    const reveal = () => {
+      if (closed) return;
+      if (stage.querySelector('.reading')) return void setTimeout(reveal, 1000); // let them look at the photo
+      if (document.pointerLockElement) document.exitPointerLock();
+      say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes ? ` in ${time}` : ''}`, actions);
+      game.classList.replace('away', 'over'); // the room itself goes dark, not the start page's fire
+    };
+    setTimeout(reveal, MOMENT_MS);
   };
   let playing = false;
   const show = (status: Status) => {
@@ -205,6 +214,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
 
   // Nobody sends poses yet: the players can't see each other, and a relay's free allowance is small.
   window.addEventListener('pagehide', () => {
+    closed = true;
     radio.close();
     hints.close();
     session?.close();
