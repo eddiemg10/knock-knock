@@ -145,7 +145,6 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
         item.textContent = `${id}: ${on ? 'ON' : 'off'}`;
       }
       const feeds = state.puzzle.circuits.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
-      note.querySelector('.fridge-note')?.classList.toggle('highlight', state.fridgeHint);
       const clunk = stove === null || feeds === stove ? '' : feeds > stove ? 'A metal clunk inside the stove.' : 'A softer click inside the stove.';
       stove = feeds;
       event.textContent =

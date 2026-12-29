@@ -158,6 +158,7 @@ async function opening(browser, base) {
   await step('11 mute is silent, and voice comes back after either one reloads', async () => {
     await a.page.locator('body').press('m');
     await a.page.getByRole('button', { name: 'Microphone off' }).waitFor();
+    assert.ok(await a.page.locator('.mic.muted').isVisible(), 'muted shows without words');
     await b.page.waitForTimeout(700);
     assert.ok((await loudness(b.page)) < 0.005, 'muted');
     await a.page.getByRole('button', { name: 'Microphone off' }).click();
@@ -189,6 +190,49 @@ async function opening(browser, base) {
     await a.page.locator('.debug-scene[data-panel="true"]').waitFor();
     await a.page.locator('[data-switch="0"]').click();
     await a.page.locator('[data-switch="0"][aria-pressed="false"]').waitFor();
+  });
+  await Promise.all([a.context.close(), b.context.close()]);
+}
+
+async function hints(browser, base) {
+  const a = await newPlayer(browser, 'A4');
+  const b = await newPlayer(browser, 'B4');
+  const icon = (page) => page.locator('.hint:visible');
+  const card = (page, text) => page.locator('.hint-card:visible', { hasText: text });
+  const h = (page) => page.keyboard.press('h');
+  await step('14 opening hints: each player alone, only after the wait, and they can be put away', async () => {
+    await a.page.goto(`${base}?text`);
+    await a.page.getByRole('button', { name: 'Start in the living room' }).click();
+    await says(a.page, 'Waiting for the other player');
+    await b.page.goto(a.page.url());
+    await Promise.all([playing(a.page), playing(b.page)]);
+    await b.page.locator('[data-knock]').click();
+    await h(a.page);
+    assert.equal(await icon(a.page).count(), 0, 'nothing yet');
+    await Promise.all([icon(a.page).waitFor(), icon(b.page).waitFor()]);
+    await h(a.page);
+    await card(a.page, 'decorations').waitFor();
+    assert.equal(await card(b.page, '').count(), 0, 'the other player sees nothing');
+    await h(a.page);
+    assert.equal(await card(a.page, '').count(), 0, 'put away');
+  });
+  await step('15 breaker hints: both have to agree', async () => {
+    const [codeA, codeB] = [await codeFor(a.page, b.page), await codeFor(b.page, a.page)];
+    await openTin(a.page, codeA);
+    await openTin(b.page, codeB);
+    await a.page.waitForTimeout(300);
+    assert.equal(await icon(a.page).count(), 0, 'a new puzzle starts without hints');
+    await a.page.locator('[data-cover]').click();
+    await Promise.all([icon(a.page).waitFor(), icon(b.page).waitFor()]);
+    await h(a.page);
+    await b.page.locator('.hint.wanted').waitFor();
+    await h(a.page);
+    await b.page.locator('.hint:not(.wanted)').waitFor();
+    await h(a.page);
+    await b.page.locator('.hint.wanted').waitFor();
+    assert.equal(await card(a.page, '').count() + (await card(b.page, '').count()), 0, 'not until both agree');
+    await b.page.locator('.hint').click();
+    await Promise.all([a, b].map(({ page }) => card(page, 'Grandma never wrote a note').waitFor()));
   });
   await Promise.all([a.context.close(), b.context.close()]);
 }
@@ -288,6 +332,7 @@ async function main() {
   cleanups.push(() => rm(outDir, { recursive: true, force: true }));
 
   process.env.VITE_RELAY_URL = relay.url;
+  process.env.VITE_HINT_MINUTE_MS = '500';
   await build({ root, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
   const base = await serve(outDir);
 
@@ -302,6 +347,7 @@ async function main() {
   if (!only || only === 'blocked') await blocked(browser, base);
   if (only === 'blocked') return noErrors();
   if (only !== 'breakers') await opening(browser, base);
+  if (only !== 'breakers') await hints(browser, base);
   if (only === 'opening') return noErrors();
   const a = await newPlayer(browser, 'A');
   const b = await newPlayer(browser, 'B');
@@ -411,17 +457,7 @@ async function main() {
     await scene(solo.page, 'kitchen').waitFor();
     await liftFirstTime(solo.page, solo.page);
     const { ids } = await flip(solo.page, solo.page, 3);
-    // Needle in the green, then the knob: the kitchen is offered the hint, by key as well as by mouse.
-    await solo.page.locator('[data-switch="2"]').click();
-    for (const i of [0, 2, 3, 7]) await solo.page.locator(`[data-switch="${i}"]`).click();
-    await solo.page.locator('[data-load="17"]').waitFor();
-    assert.equal(await solo.page.locator('.hint:visible').count(), 0, 'no hint yet');
-    await solo.page.locator('[data-knob]').click();
-    await solo.page.locator('.hint:visible').waitFor();
-    await solo.page.keyboard.press('h');
-    await solo.page.locator('.hint:visible', { hasText: 'Grandma wrote down how much' }).waitFor();
     await solve(solo.page, solo.page);
-    assert.equal(await solo.page.locator('.hint:visible').count(), 0, 'the hint goes away after the win');
     await solo.context.close();
     return `changed: ${ids.join(', ')}`;
   });

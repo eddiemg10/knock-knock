@@ -19,6 +19,7 @@ export interface Scene {
   applyState(state: GameState, options: { initial: boolean }): void;
   /** The other player's position, or null when they are not connected. */
   setRemotePlayer(pose: Pose | null): void;
+  setMuted?(muted: boolean): void;
   getPose(): Pose;
   setMuted?(muted: boolean): void;
   dispose(): void;
