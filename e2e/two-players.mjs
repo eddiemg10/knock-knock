@@ -63,19 +63,42 @@ const loudness = (page) =>
     await ctx.close();
     return peak;
   });
-/** How loud this page's own sound is where it leaves for the speakers. The test pages play nothing but the voice this way. */
-const spoken = (page) =>
+/** How many voices can really be heard here. Each track by itself, because one that was taken back stays around in silence. */
+const voicesHeard = (page) =>
   page.evaluate(async () => {
-    let peak = 0;
+    const tracks = window.peerConnections.filter((c) => c.connectionState === 'connected').flatMap((c) => c.getReceivers()).map((r) => r.track).filter((t) => t.kind === 'audio' && t.readyState === 'live');
+    const ctx = new AudioContext();
+    await ctx.resume();
+    const meters = tracks.map((track) => {
+      const meter = ctx.createAnalyser();
+      ctx.createMediaStreamSource(new MediaStream([track])).connect(meter);
+      return { meter, data: new Float32Array(meter.fftSize), peak: 0 };
+    });
     for (let i = 0; i < 60; i++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
-      for (const meter of window.speakerMeters) {
-        const data = new Float32Array(meter.fftSize);
-        meter.getFloatTimeDomainData(data);
-        peak = Math.max(peak, ...data.map(Math.abs));
+      for (const m of meters) {
+        m.meter.getFloatTimeDomainData(m.data);
+        m.peak = Math.max(m.peak, ...m.data.map(Math.abs));
       }
     }
-    return peak;
+    await ctx.close();
+    return meters.map((m) => m.peak);
+  });
+/** How loud this page's own sound is where it leaves for the speakers. The test pages play nothing but the voice this way. */
+const spoken = async (page) => Math.max(0, ...(await speakers(page)));
+/** The same for each voice by itself. */
+const speakers = (page) =>
+  page.evaluate(async () => {
+    const peaks = window.speakerMeters.map(() => 0);
+    for (let i = 0; i < 60; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      window.speakerMeters.forEach((meter, i) => {
+        const data = new Float32Array(meter.fftSize);
+        meter.getFloatTimeDomainData(data);
+        peaks[i] = Math.max(peaks[i] ?? 0, ...data.map(Math.abs));
+      });
+    }
+    return peaks;
   });
 const radioEffect = ({ page }) => page.locator('.game[data-voice-effect="true"]').waitFor();
 const voiceTracks = (page) =>
@@ -515,8 +538,9 @@ async function watch(browser, base) {
   const sign = (page) => page.locator('.watched-by:visible');
   const twoVoices = async () => {
     await voices(c.page, 2);
-    const heard = await loudness(c.page);
-    assert.ok(heard > 0.01, `the spectator hears ${heard}`);
+    const [heard, out] = await Promise.all([voicesHeard(c.page), speakers(c.page)]);
+    assert.equal(out.filter((peak) => peak > 0.01).length, 2, `out of the spectator's speakers comes ${out}`);
+    assert.equal(heard.filter((peak) => peak > 0.01).length, 2, `the spectator hears ${heard}`);
   };
   /** The spectator's copy of one room moves when that player does. */
   const follows = async (player, role, to) => {
@@ -589,6 +613,7 @@ async function watch(browser, base) {
       await Promise.all([a, b].map((p) => sign(p.page).waitFor()));
       await twoVoices();
       await Promise.all([a, b].map((p) => p.page.locator('.game[data-voice="true"]').waitFor()));
+      assert.ok((await Promise.all([a, b].map((p) => spoken(p.page)))).every((peak) => peak > 0.01), 'the players hear each other');
       await follows(a, 'living', (n += 5));
       await follows(b, 'kitchen', (n += 5));
       assert.equal(await a.page.locator('.visitor:visible').count(), 0, 'nobody is asked again');
