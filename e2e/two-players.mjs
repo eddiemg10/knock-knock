@@ -205,6 +205,14 @@ async function opening(browser, base) {
     await b.page.locator('.radio-say input').fill('by touch');
     await b.page.keyboard.press('Enter');
     await a.page.locator('.radio-captions p', { hasText: 'Radio: by touch' }).waitFor();
+    // The key starts in the wrong room, and so does the card.
+    await a.page.locator('[data-cover]').click();
+    await b.page.locator('[data-slide="key"]').click();
+    await a.page.locator('.debug-scene[data-key="true"]').waitFor();
+    assert.equal(await scene(a.page, 'living').getAttribute('data-panel'), 'false', 'no key, no panel');
+    await a.page.locator('[data-slide="card"]').click();
+    await b.page.locator('[data-card]').filter({ hasText: 'Blank' }).waitFor();
+    assert.ok(await a.page.locator('[data-card]').isHidden(), 'the card has left the living room');
     await a.page.locator('[data-cover]').click();
     await a.page.locator('.debug-scene[data-panel="true"]').waitFor();
     await a.page.locator('[data-switch="0"]').click();
@@ -256,6 +264,8 @@ async function hints(browser, base) {
     await openTin(b.page, codeB);
     await a.page.waitForTimeout(300);
     assert.equal(await icon(a.page).count(), 0, 'a new puzzle starts without hints');
+    await b.page.locator('[data-slide="key"]').click();
+    await a.page.locator('.debug-scene[data-key="true"]').waitFor();
     await a.page.locator('[data-cover]').click();
     await Promise.all([icon(a.page).waitFor(), icon(b.page).waitFor()]);
     await h(a.page);
@@ -341,6 +351,15 @@ async function solve(living, kitchen) {
   await kitchen.locator('[data-knob]').click();
   for (const [page, role] of [[living, 'living'], [kitchen, 'kitchen']])
     await page.locator(`.debug-scene[data-role="${role}"][data-solved="true"]`).waitFor();
+}
+
+/** Work out the flames the way players do: the letter in one room, the heights of its animals in the other. */
+async function flamesFor(living, kitchen) {
+  const letter = (await living.locator('[data-letter]').textContent()).split('Drawn below: ')[1].split(' ');
+  const chart = (await kitchen.locator('[data-growth]').textContent()).split(': ')[1].split(' ');
+  const heights = [...new Set(letter)].sort((x, y) => chart.indexOf(x) - chart.indexOf(y));
+  assert.ok(letter.length === 4 && heights.length === 3 && heights.every((animal) => chart.includes(animal)), `${letter} on ${chart}`);
+  return letter.map((animal) => heights.indexOf(animal));
 }
 
 /** One person: their own browser context, so their own storage. */
@@ -517,9 +536,34 @@ async function main() {
     await c.context.close();
   });
 
-  await step('5c they solve it together and both see it', async () => {
+  await step('5c they light the stove together and both see it', async () => {
+    assert.equal(await b.page.locator('[data-flame]:visible').count(), 0, 'no flame before the stove is lit');
     await solve(a.page, b.page);
+  });
+
+  await step('5d they heat the card: a wrong go fades, a reload keeps the place, the right one reveals the recipe', async () => {
+    assert.equal(await b.page.locator('[data-letter]').count(), 0, 'the kitchen never sees the letter');
+    assert.equal(await a.page.locator('[data-growth]').count(), 0, 'the living room never sees the chart');
+    const flames = await flamesFor(a.page, b.page);
+    const heat = (order) => order.reduce((before, n) => before.then(() => b.page.locator(`[data-flame="${n}"]`).click()), Promise.resolve());
+    const ink = (text) => b.page.locator('[data-card]').filter({ hasText: text }).waitFor();
+    await b.page.locator('[data-place]').click();
+    await heat(flames.map((n) => (n + 1) % 3));
+    await a.page.locator('[data-smoke="1"]').waitFor();
+    await ink('Blank');
+    await heat(flames.slice(0, 2));
+    await ink('darkens (2)');
+    await b.page.reload();
+    await ink('darkens (2)');
+    await a.page.reload();
+    await Promise.all([playing(a.page), playing(b.page)]);
+    await ink('darkens (2)');
+    assert.ok(await bar(a.page).isHidden(), 'not over yet');
+    await heat(flames.slice(2));
+    await Promise.all([a, b].map(({ page }) => page.locator('.debug-scene[data-revealed="true"]').waitFor()));
+    await ink('Measure with my cups');
     await says(a.page, 'Solved in');
+    return `flames ${flames.map((n) => n + 1).join('')}`;
   });
 
   await step('6 B closes the tab and A is told', async () => {
