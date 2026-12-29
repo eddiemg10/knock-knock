@@ -28,7 +28,7 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, block }:
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, roughness: 0.6 });
   const green = warm(0x2f4238, 0.18, 0.4);
   const twine = warm(0x8a7350, 0.06, 0.95);
-  const china = warm(0xe9e2d2, 0.16, 0.3);
+  const china = warm(0xe9e2d2, role === 'kitchen' ? 0.035 : 0.12, 0.3);
 
   /** A sheet or board flat on a wall, with its shadow. Clicking it holds it up. */
   const hang = (map: THREE.CanvasTexture, w: number, h: number, at: THREE.Vector3, facing: keyof typeof TURN, name: string, more: { glow?: number; tilt?: number; pin?: boolean; depth?: number } = {}) => {
@@ -109,7 +109,7 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, block }:
       dish(c, 1, 450, 220, 220);
       dish(c, 2, 310, 440, 190);
     });
-    hang(dishes, 0.2, 0.15, vec(2.13, 1.44, -1.292), 'south', 'Look at the drawing', { tilt: -0.04, pin: true });
+    hang(dishes, 0.2, 0.15, vec(1.985, 1.44, -1.292), 'south', 'Look at the drawing', { tilt: -0.04, pin: true });
 
     // A stand with nothing on it, and two plates.
     const stand = new THREE.Group();
@@ -117,7 +117,7 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, block }:
     stand.scale.setScalar(0.86);
     const lathe = (points: [number, number][], m: THREE.Material) => new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 56), m);
     stand.add(lathe([[0, 0], [0.062, 0], [0.066, 0.005], [0.03, 0.016], [0.015, 0.04], [0.018, 0.078], [0.05, 0.088], [0.142, 0.09], [0.15, 0.1], [0.147, 0.104], [0.138, 0.097], [0, 0.096]], china));
-    const glass = new THREE.MeshStandardMaterial({ color: 0xdfe8f0, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false });
+    const glass = new THREE.MeshStandardMaterial({ color: 0xdfe8f0, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
     glass.envMapIntensity = 3;
     const dome = lathe([[0.126, 0.099], [0.128, 0.16], [0.118, 0.205], [0.088, 0.24], [0.045, 0.257], [0, 0.261]], glass);
     const lip = new THREE.Mesh(new THREE.TorusGeometry(0.127, 0.0022, 8, 64), new THREE.MeshStandardMaterial({ color: 0xdfe8f0, roughness: 0.05, transparent: true, opacity: 0.4 }));

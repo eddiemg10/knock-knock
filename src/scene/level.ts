@@ -204,7 +204,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   // --- things to carry ---
   const cardMap = texture(760, 1040, (c) => drawCard(c, 0, 0));
   const cream = warm(0xe9dcc0, 0.1, 0.9);
-  const cardFace = lit(cardMap, 0.16);
+  const cardFace = lit(cardMap, 0.28);
   const card = new THREE.Group();
   card.add(box(CARD_W, CARD_H, 0.0016, [cream, cream, cream, cream, cardFace, cream]));
   const key = new THREE.Group();
@@ -288,7 +288,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     IDS.map((id) => [id, addTarget(floorAt[id].clone().setY(0.03), id === 'card' ? [0.22, 0.06, 0.2] : [0.2, 0.06, 0.18], NAME[id], () => take(id))]),
   ) as Record<Id, THREE.Object3D>;
   // Held low in the corner. Only a fingertip can reach it there; the mouse has its right button.
-  const heldHit = addTarget(vec(0, 0, 0), [0.13, 0.17, 0.012], 'Read the card', readHand);
+  const heldHit = addTarget(vec(0, 0, 0), [0.13, 0.17, 0.012], 'Read the recipe', readHand);
   grip.add(heldHit);
   const gapHit = addTarget(vec(place.wall - 0.1, 0.09, place.door), [0.24, 0.18, 0.9], 'Slide it under the door', () => {
     if (!hand || !state) return;

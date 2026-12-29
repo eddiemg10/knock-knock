@@ -319,7 +319,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     before = { yaw, pitch };
     const tall = Math.tan(THREE.MathUtils.degToRad((camera.aspect < 1 ? 74 : 62) / 2));
     const far = Math.max(0.42, (to.h / 2 / tall) * 1.25, (to.w / 2 / (tall * camera.aspect)) * 1.12);
-    eyeAt.copy(to.at).addScaledVector(to.normal, far).setY(to.at.y + to.rise);
+    eyeAt.copy(to.at).addScaledVector(to.normal, far);
+    eyeAt.y += to.rise;
     const away = Math.hypot(eyeAt.x - to.at.x, eyeAt.z - to.at.z);
     face(Math.atan2(eyeAt.x - to.at.x, eyeAt.z - to.at.z), Math.atan2(to.at.y - eyeAt.y, away));
   };
@@ -1095,6 +1096,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
         info: () => renderer.info.render,
         scene,
         opening: () => opening,
+        breakers: () => shown,
         /** What could be pressed from here, by the size of its box: the browser test finds things that way. */
         targets: () => targets.map((t) => ({ size: Object.values((t.hit.geometry as THREE.BoxGeometry).parameters).slice(0, 3), at: t.hit.getWorldPosition(new THREE.Vector3()).toArray(), on: t.hit.layers.isEnabled(0), prompt: t.prompt() })),
       },
