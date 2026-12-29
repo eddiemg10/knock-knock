@@ -30,7 +30,7 @@ test.each<[string, BreakersState, KnobResult, boolean]>([
   ['no fan', live(1, 5), 'NO_FAN', true],
   ['the needle is right but the switch is burnt', live(1, 3, 5, 6), 'BURNT', false],
   ['too little', live(1, 5, 6), 'TOO_LITTLE', false],
-  ['too much', live(0, 1, 5, 6), 'TOO_MUCH', false],
+  ['too much', live(0, 1, 2, 5, 6), 'TOO_MUCH', false],
   ['the answer', live(...SOLUTION), 'LIT', true],
 ])('knob: %s', (_, state, result, mainAfter) => {
   const next = turn(state);
@@ -40,8 +40,8 @@ test.each<[string, BreakersState, KnobResult, boolean]>([
 });
 
 test('17 trips, 16 does not, and lifting an overloaded main trips again', () => {
-  expect(live(0, 3, 4, 7).load).toBe(16);
-  const tripped = flip(live(0, 3, 7), 6);
+  expect(live(0, 2, 3, 4).load).toBe(16);
+  const tripped = flip(live(0, 3, 7), 4);
   expect(tripped).toMatchObject({ main: false, load: 0, trips: 1 });
   expect(Object.values(tripped.powered).some(Boolean)).toBe(false);
   expect(tripped.switches[0]).toBe(true);
@@ -58,7 +58,7 @@ test('the first lift runs everything for a second, then trips', () => {
 
 test('switching enough off during the surge saves the main', () => {
   const saved = flip(liftMain(initial(), 0), 0);
-  expect(saved).toMatchObject({ main: true, load: 15, surgeUntil: null });
+  expect(saved).toMatchObject({ main: true, load: 16, surgeUntil: null });
   expect(tick(saved, 9999)).toBe(saved);
 });
 

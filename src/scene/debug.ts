@@ -84,7 +84,7 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
       note.append(line(`${place}: ${lines.join(' ')}`));
     list.before(note);
     list.after(knob);
-    let stove = '';
+    let stove: number | null = null;
     update = (state, { tripped, turned }) => {
       for (const [id, on] of Object.entries(state.powered)) {
         let item = items.get(id);
@@ -97,19 +97,15 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
         item.dataset.on = String(on);
         item.textContent = `${id}: ${on ? 'ON' : 'off'}`;
       }
-      const feeds = [state.switches[1], state.switches[5]].join();
-      const clunk = stove !== '' && feeds !== stove;
+      const feeds = CIRCUITS.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
+      const clunk = stove === null || feeds === stove ? '' : feeds > stove ? 'A metal clunk inside the stove.' : 'A softer click inside the stove.';
       stove = feeds;
       event.textContent =
         turned && state.knob.result
           ? KNOB_TEXT[state.knob.result]
           : tripped
             ? 'Everything stops. A dull clunk through the wall.'
-            : clunk
-              ? 'A metal clunk inside the stove.'
-              : state.solved
-                ? KNOB_TEXT.LIT
-                : '';
+            : clunk || (state.solved ? KNOB_TEXT.LIT : '');
     };
   }
 

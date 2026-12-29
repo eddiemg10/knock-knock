@@ -1,19 +1,19 @@
 import type { BreakersState, DeviceId, KnobResult } from '../core/types';
 
 /**
- * Puzzle 1, the breakers. Implements design/breakers.md v0.2.
+ * Puzzle 1, the breakers. Implements design/breakers.md v0.3.
  * CIRCUITS and the numbers under it are the likeliest things to change after
  * playtesting; tests/breakers.test.ts proves there is still exactly one answer.
  */
 export const CIRCUITS: readonly { feeds: DeviceId | 'stove'; draw: number; burnt?: true }[] = [
-  { feeds: 'kettle', draw: 6 },
+  { feeds: 'kettle', draw: 5 },
   { feeds: 'stove', draw: 0 },
-  { feeds: 'toaster', draw: 3 },
-  { feeds: 'pendant', draw: 5, burnt: true },
-  { feeds: 'radio', draw: 1 },
+  { feeds: 'fridge', draw: 3 },
+  { feeds: 'pendant', draw: 6, burnt: true },
+  { feeds: 'radio', draw: 2 },
   { feeds: 'stove', draw: 0 },
-  { feeds: 'fan', draw: 2 },
-  { feeds: 'fridge', draw: 4 },
+  { feeds: 'fan', draw: 1 },
+  { feeds: 'toaster', draw: 4 },
 ];
 export const STOVE_DRAW = 9;
 /** The needle must sit exactly here to light the stove. One more trips the main. */
@@ -32,7 +32,7 @@ export const WRITING = {
   ],
   fridge: ['Toast AND tea at once is as much as the whole stove.', 'One at a time, please, or we sit in the dark again.'],
   hood: ['NO FAN, NO FLAME.'],
-  plate: ['WATER TURBINE', 'Stove lights only with the needle in the green.', 'Too little or too much, and the main drops.'],
+  plate: ['WATER TURBINE', 'Stove lights only with the needle in the green.', 'Light her with too little or too much, and the main drops.'],
 } as const;
 
 /**
