@@ -23,7 +23,6 @@ export interface Scene {
   setRemotePlayer(pose: Pose | null): void;
   setMuted?(muted: boolean): void;
   getPose(): Pose;
-  setMuted?(muted: boolean): void;
   dispose(): void;
 }
 
