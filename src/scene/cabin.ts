@@ -766,7 +766,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     yaw = roomInfo.spawn.yaw;
     ambience();
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light) : makeLiving(gltf.scene, light);
-    opening = createOpening({ role, scene, audio, puff: puff(), addTarget, onIntent });
+    opening = createOpening({ role, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent });
     if (waiting) {
       opening.apply(waiting.opening, true);
       room.apply(waiting.breakers, null);
@@ -888,6 +888,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
         hovered: () => (hovered ? targets.indexOf(hovered) : -1),
         info: () => renderer.info.render,
         scene,
+        opening: () => opening,
       },
     });
 
