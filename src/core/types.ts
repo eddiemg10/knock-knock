@@ -38,6 +38,8 @@ export interface BreakersState {
   load: number;
   /** Set (host's clock) during the one second an overloaded panel runs before it trips. */
   surgeUntil: number | null;
+  /** Which of the two lamps beside the dial is lit: why the main last dropped. Living room only. */
+  warning: 'LOW' | 'HIGH' | null;
   /** Goes up by one each time the main drops. */
   trips: number;
   /** `turns` goes up by one per turn; play `result` when it changes. `at` is the host's clock. */

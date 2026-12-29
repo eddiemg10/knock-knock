@@ -85,3 +85,16 @@ test('labels are trimmed and capped, and bad input is ignored', () => {
   expect(toggle(state, 1.5)).toBe(state);
   expect(toggle(state, 'length' as never)).toBe(state);
 });
+
+test('the lamps say why the main dropped, and clear once it holds', () => {
+  const low = turn(live(1, 5, 6));
+  expect(low.warning).toBe('LOW');
+  expect(flip(low, 1).warning).toBe('LOW');
+  expect(liftMain(low, 0).warning).toBe(null);
+  expect(turn(live(0, 1, 2, 5, 6)).warning).toBe('HIGH');
+  const surge = liftMain(initial(), 0);
+  expect(surge.warning).toBe('HIGH');
+  expect(tick(surge, SURGE_MS).warning).toBe('HIGH');
+  expect(flip(live(0, 3, 7), 4).warning).toBe('HIGH');
+  expect(turn(live(1, 3, 5, 6)).warning).toBe(null);
+});

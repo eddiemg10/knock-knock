@@ -8,7 +8,7 @@ const KNOB_TEXT: Record<KnobResult, string> = {
   NO_FAN: 'The igniter ticks. A red lamp on the hood blinks three times.',
   BURNT: 'The light flares, then everything stops.',
   TOO_LITTLE: 'The burner glows dull and fades, then everything stops.',
-  TOO_MUCH: 'No glow. Everything stops.',
+  TOO_MUCH: 'The burner flares white and dies. Everything stops.',
   LIT: 'The burner glows orange. The stove is lit!',
 };
 
@@ -35,6 +35,7 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
     const main = button('', () => onIntent({ type: 'breaker/lift-main' }));
     main.dataset.main = '';
     const needle = line();
+    const lamps = line();
     const rows = Array.from({ length: 8 }, (_, index) => {
       const toggle = button('', () => onIntent({ type: 'breaker/toggle', index }));
       toggle.dataset.switch = String(index);
@@ -47,10 +48,11 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
       list.append(row);
       return { toggle, label };
     });
-    list.before(line(WRITING.plate.join(' ')), needle, main);
+    list.before(line(WRITING.plate.join(' ')), needle, lamps, main);
     update = (state, { tripped, turned }) => {
       main.textContent = state.main ? 'Main handle: up' : 'Main handle: down (lift it)';
       needle.textContent = `Needle: ${state.load > DIAL_MAX ? 'off the end' : state.load} of ${DIAL_MAX}. Green is ${GREEN}.`;
+      lamps.textContent = `Lamps: LOW ${state.warning === 'LOW' ? 'LIT' : 'off'}, HIGH ${state.warning === 'HIGH' ? 'LIT' : 'off'}`;
       needle.dataset.load = String(state.load);
       rows.forEach(({ toggle, label }, i) => {
         toggle.setAttribute('aria-pressed', String(state.switches[i]));
@@ -62,9 +64,9 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
         result === 'BURNT'
           ? 'Sparks at the burnt switch! The main drops.'
           : result === 'TOO_LITTLE'
-            ? 'The needle shivers, then the main drops.'
+            ? 'The LOW lamp lights, then the main drops.'
             : result === 'TOO_MUCH'
-              ? 'The needle slams to the end. The main drops.'
+              ? 'The HIGH lamp lights, then the main drops.'
               : tripped
                 ? 'Clunk! The main drops.'
                 : state.solved

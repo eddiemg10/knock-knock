@@ -1,7 +1,7 @@
 import type { BreakersState, DeviceId, KnobResult } from '../core/types';
 
 /**
- * Puzzle 1, the breakers. Implements design/breakers.md v0.3.
+ * Puzzle 1, the breakers. Implements design/breakers.md v0.5.
  * CIRCUITS and the numbers under it are the likeliest things to change after
  * playtesting; tests/breakers.test.ts proves there is still exactly one answer.
  */
@@ -27,12 +27,12 @@ export const LABEL_MAX = 10;
 /** Every readable text in the game, by the thing it is written on. */
 export const WRITING = {
   stove: [
-    "She's greedy, this one. Takes two switches, and does nothing with one.",
+    "She's greedy, this one. Two switches all to herself, and she does nothing with only one.",
     "And don't trust the switch with the burn mark. I learned that the hard way.",
   ],
   fridge: ['Toast AND tea at once is as much as the whole stove.', 'One at a time, please, or we sit in the dark again.'],
   hood: ['NO FAN, NO FLAME.'],
-  plate: ['WATER TURBINE', 'Stove lights only with the needle in the green.', 'Light her with too little or too much, and the main drops.'],
+  plate: ['WATER TURBINE', 'When the stove is lit, the needle must land in the green.', 'Too little or too much, and the main drops.'],
 } as const;
 
 /**
@@ -48,13 +48,15 @@ function settle(state: BreakersState): BreakersState {
     if (live) load += draw;
   });
   // After the win the needle stays in the green, whatever the living room gives back.
-  if (state.solved) return { ...state, powered, load: GREEN, surgeUntil: null };
-  if (load <= GREEN) return { ...state, powered, load, surgeUntil: null };
-  return state.surgeUntil === null ? trip(state) : { ...state, powered, load };
+  if (state.solved) return { ...state, powered, load: GREEN, surgeUntil: null, warning: null };
+  // A warning lamp stays on through a trip, until the main next holds.
+  if (load <= GREEN) return { ...state, powered, load, surgeUntil: null, warning: state.main ? null : state.warning };
+  return state.surgeUntil === null ? trip(state, 'HIGH') : { ...state, powered, load, warning: 'HIGH' };
 }
 
 /** The main drops. Switches stay where they are, so nothing learned is lost. */
-const trip = (state: BreakersState): BreakersState => settle({ ...state, main: false, trips: state.trips + 1 });
+const trip = (state: BreakersState, warning: BreakersState['warning']): BreakersState =>
+  settle({ ...state, main: false, trips: state.trips + 1, warning });
 
 export const initial = (): BreakersState =>
   settle({
@@ -64,6 +66,7 @@ export const initial = (): BreakersState =>
     powered: {} as Record<DeviceId, boolean>,
     load: 0,
     surgeUntil: null,
+    warning: null,
     trips: 0,
     knob: { turns: 0, result: null, at: 0 },
     solved: false,
@@ -85,7 +88,7 @@ export const liftMain = (state: BreakersState, now: number): BreakersState =>
 
 /** Ends a surge whose second is up. */
 export const tick = (state: BreakersState, now: number): BreakersState =>
-  state.surgeUntil !== null && now >= state.surgeUntil ? trip(state) : state;
+  state.surgeUntil !== null && now >= state.surgeUntil ? trip(state, 'HIGH') : state;
 
 export function label(state: BreakersState, index: number, text: string): BreakersState {
   if (!valid(index) || typeof text !== 'string') return state;
@@ -113,5 +116,8 @@ export function turnKnob(state: BreakersState, now: number): BreakersState {
   const result = knobResult(state);
   const next = { ...state, knob: { turns: state.knob.turns + 1, result, at: now } };
   if (result === 'LIT') return settle({ ...next, solved: true });
-  return result === 'BURNT' || result === 'TOO_LITTLE' || result === 'TOO_MUCH' ? trip(next) : next;
+  if (result === 'BURNT') return trip(next, null);
+  if (result === 'TOO_LITTLE') return trip(next, 'LOW');
+  if (result === 'TOO_MUCH') return trip(next, 'HIGH');
+  return next;
 }

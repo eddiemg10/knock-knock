@@ -3,7 +3,7 @@ import { initialState, nextTick, reduce, tick } from './reduce';
 import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 type Message =
   | { t: 'hello'; v: number; token: string }
