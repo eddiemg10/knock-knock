@@ -477,7 +477,6 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     let flare = 0; // the pendant, just before the burnt switch gives out
     let blinkUntil = 0;
     let fade = 6;
-    let hint = false;
     let timer = 0;
     let feeds: number | null = null;
     let lastSecond = -1;
@@ -540,7 +539,6 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
 
     return {
       apply(state, previous) {
-        hint = state.fridgeHint;
         const nowFeeds = CIRCUITS.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
         if (previous && feeds !== null && nowFeeds !== feeds)
           if (nowFeeds > feeds) audio.play('fuse_reset', { position: at.stove, gain: 0.8, rate: 0.7 });
@@ -592,7 +590,6 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
         (props.hoodLamp.material as THREE.MeshStandardMaterial).emissiveIntensity = blink ? 6 : 0;
         twist = Math.max(0, twist - dt * 1.9);
         props.knob.rotation.z = shown?.solved ? -1.5 : -1.5 * Math.sin(Math.min(1, (1 - twist) * 3) * Math.PI * 0.5) * Math.min(1, twist * 2);
-        (props.fridgeNote.material as THREE.MeshStandardMaterial[])[4]!.emissiveIntensity = hint ? 0.55 + 0.35 * Math.sin(now * 3) : 0.12;
         steam.forEach((s) => {
           s.userData.t = (s.userData.t + dt * 0.33) % 1;
           const t = s.userData.t as number;

@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import type { BreakersState, KnobResult } from '../src/core/types';
-import { CIRCUITS, STOVE_DRAW, SURGE_MS, initial, isLocked, label, liftMain, tick, toggle, turnKnob } from '../src/puzzles/breakers';
+import { CIRCUITS, GREEN, STOVE_DRAW, SURGE_MS, WRITING, isLocked, initial as start, label, liftMain, tick, toggle, turnKnob } from '../src/puzzles/breakers';
 
+/** The rules are tested on one fixed game, the one worked through in design/breakers.md. */
+const initial = () => start({ circuits: CIRCUITS, stoveDraw: STOVE_DRAW, green: GREEN, writing: WRITING });
 const SOLUTION = [1, 4, 5, 6, 7];
 const flip = (state: BreakersState, ...switches: number[]) => switches.reduce(toggle, state);
 /** A fresh panel with only these switches on, main still down. */
@@ -97,14 +99,4 @@ test('the lamps say why the main dropped, and clear once it holds', () => {
   expect(tick(surge, SURGE_MS).warning).toBe('HIGH');
   expect(flip(live(0, 3, 7), 4).warning).toBe('HIGH');
   expect(turn(live(1, 3, 5, 6)).warning).toBe(null);
-});
-
-test('the fridge hint appears for pairs who missed that the stove draws power', () => {
-  expect(turn(live(0, 2, 3, 4)).fridgeHint).toBe(true); // needle in the green, knob fails
-  const once = turnKnob(live(1, 5, 6), 0);
-  expect(once).toMatchObject({ knobTrips: 1, fridgeHint: false });
-  const twice = turnKnob(liftMain(once, 5000), 5000);
-  expect(twice).toMatchObject({ knobTrips: 2, fridgeHint: true });
-  expect(turnKnob(liftMain(flip(twice, 4, 7), 10_000), 10_000)).toMatchObject({ solved: true, fridgeHint: false });
-  expect(tick(liftMain(initial(), 0), SURGE_MS).fridgeHint).toBe(false); // an overload alone does not count
 });

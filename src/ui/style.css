@@ -21,10 +21,35 @@ button:focus-visible, input:focus-visible { outline: 2px solid #e8b45a; outline-
 .debug-list { max-width: 22rem; margin: 1rem 0; }
 button:disabled { opacity: 0.5; cursor: default; }
 a { color: #ffcf70; }
-.hint { position: absolute; z-index: 10; right: 1rem; bottom: 1rem; max-width: min(22rem, calc(100% - 2rem)); }
-.hint[hidden] { display: none; }
-.highlight { color: #ffcf70; }
-.radio { position: absolute; z-index: 9; left: 1rem; top: 1rem; pointer-events: none; max-width: min(24rem, calc(100% - 2rem)); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .6rem .8rem; background: #15120fd9; border-radius: 8px; font-size: .9rem; line-height: 1.4; }
+/* Hints: a small lantern in the corner, nothing until one unlocks. */
+.hints { position: absolute; z-index: 10; right: 1rem; bottom: 1rem; display: flex; align-items: flex-end; gap: .6rem; pointer-events: none; }
+.hints [hidden] { display: none; }
+.hints p { margin: 0; }
+.hint-card { max-width: min(20rem, calc(100vw - 6.5rem)); display: grid; gap: .5rem; padding: .8rem 1rem; background: #15120fe6; border-radius: 10px; font-size: .95rem; line-height: 1.45; }
+.hint-card p:not(:last-child) { opacity: .55; }
+.hint-ask { max-width: 13rem; padding: .5rem .8rem; background: #15120fd9; border-radius: 8px; font-size: .85rem; line-height: 1.35; }
+.hint { pointer-events: auto; flex: none; width: 2.9rem; height: 2.9rem; padding: .6rem; border-radius: 50%; background: #15120fb3; border-color: #6b5f5280; opacity: .6; transition: opacity .3s, border-color .3s; }
+.hint:hover, .hint.open, .hint.fresh, .hint.waiting, .hint.wanted { opacity: 1; }
+.hint svg { display: block; width: 100%; height: 100%; fill: none; stroke: #f3ece2; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hint.fresh svg, .hint.wanted svg { stroke: #ffcf70; }
+.hint.waiting { border: 2px dashed #ffcf70; animation: hint-turn 9s linear infinite; }
+.hint.waiting svg { animation: hint-turn 9s linear infinite reverse; }
+.hint.wanted { border-color: #ffcf70; animation: hint-call 1.6s ease-in-out infinite; }
+@keyframes hint-turn { to { transform: rotate(1turn); } }
+@keyframes hint-call { 50% { box-shadow: 0 0 0 .5rem #ffcf7030; } }
+/* The microphone: green lamp and waves that follow your voice, or red with a bar through it. */
+.radio .mic { width: 3.1rem; height: 3.1rem; padding: .35rem; border-radius: 50%; border: 2px solid #6fd65c; background: #15120f; }
+.mic svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.mic .body { fill: #a8522f; } .mic .grille { stroke: #15120f; stroke-width: 2; stroke-linecap: round; }
+.mic .lamp { fill: #7dff6a; filter: drop-shadow(0 0 3px #7dff6a); }
+.mic .wave { fill: none; stroke: #7dff6a; stroke-width: 2.6; stroke-linecap: round; opacity: calc(.15 + var(--level, 0) * 2.5); }
+.mic .two { opacity: calc(var(--level, 0) * 2 - .3); }
+.mic .bar { display: none; stroke: #ff5a45; stroke-width: 4.5; stroke-linecap: round; }
+.radio .mic.muted { border-color: #ff5a45; background: #3a1512; }
+.mic.muted .body { fill: #6b5f52; } .mic.muted .lamp { fill: #ff5a45; filter: none; }
+.mic.muted .bar { display: block; } .mic.muted .wave { display: none; }
+@media (prefers-reduced-motion: reduce) { .hint, .hint svg { animation: none !important; } }
+.radio { position: absolute; z-index: 9; left: 1rem; top: 1rem; pointer-events: none; max-width: min(24rem, calc(100% - 2rem)); display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; border-radius: 8px; font-size: .9rem; line-height: 1.4; }
 .radio[hidden], .radio-say[hidden], .radio [hidden] { display: none; }
 .radio span:empty { display: none; }
 .radio:not(:has(span:not(:empty), button:not([hidden]))) { display: none; }
@@ -40,9 +65,11 @@ html, body { overflow: hidden; overscroll-behavior: none; }
 #app { overflow: auto; }
 button, a, input { touch-action: manipulation; }
 .touch .radio { left: calc(.6rem + env(safe-area-inset-left)); top: calc(.6rem + env(safe-area-inset-top)); max-width: min(24rem, calc(100% - 8.5rem)); }
-.touch .radio button { padding: .6rem .8rem; }
+.touch .radio button:not(.mic) { padding: .6rem .8rem; }
 .touch .radio-say { top: 22%; bottom: auto; }
-.touch .hint { right: calc(1rem + env(safe-area-inset-right)); bottom: calc(1rem + env(safe-area-inset-bottom)); }
+.touch .hints { right: calc(1rem + env(safe-area-inset-right)); bottom: calc(1rem + env(safe-area-inset-bottom)); }
 .status { width: max-content; max-height: calc(100% - 2rem); overflow: auto; }
 @media (max-width: 480px) { .touch .status { inset-block-start: 4rem; max-height: calc(100% - 5rem); } }
 @media (max-height: 480px) { .touch .status { inset-block-start: .6rem; max-height: calc(100% - 1.2rem); max-width: calc(100% - 13rem); } .status .small { margin: 0; } }
+.radio span { padding: .6rem .8rem; background: #15120fd9; border-radius: 8px; flex: 0 1 auto; order: 1; }
+.radio .mic { order: 0; } .radio button { order: 2; }

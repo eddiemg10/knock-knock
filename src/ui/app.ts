@@ -1,16 +1,13 @@
-import { usingTouch } from '../scene/touch';
 import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
+import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
-import { FRIDGE_HINT } from '../puzzles/breakers';
-import { OPENING_HINTS } from '../puzzles/opening';
 import { createScene } from '../scene';
 import type { Scene } from '../scene/api';
+import { createHints } from './hints';
 import { createRadio } from './radio';
 
-/** How long a tin stays shut before the player is offered a hint. A guess until people have played it. */
-const OPENING_HINT_MS = 3 * 60_000;
 /** No look-alike characters, because people read these out loud. 32^8 rooms, so they cannot be guessed. */
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789x';
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => ALPHABET[n % 32]).join('');
@@ -53,10 +50,16 @@ export function startApp(app: HTMLElement) {
 /** `?skip` starts at the breakers. */
 const skipping = () => new URLSearchParams(location.search).has('skip');
 
+/** Every new game gets its own answers. `?seed=` replays a known game, for tests and bug reports. */
+function chosenSeed() {
+  const asked = new URLSearchParams(location.search).get('seed');
+  return asked && /^\d{1,10}$/.test(asked) ? Number(asked) >>> 0 : newSeed();
+}
+
 function showLobby(app: HTMLElement) {
   const create = (role: Role) => {
     const code = newCode();
-    store.set(`host:${code}`, newHostSave(role, skipping()));
+    store.set(`host:${code}`, newHostSave(role, chosenSeed(), skipping()));
     location.hash = code; // the hashchange reload starts the game
   };
   const input = el('input', { name: 'code', placeholder: 'Code or link', autocomplete: 'off', required: true });
@@ -82,27 +85,15 @@ function showLobby(app: HTMLElement) {
   );
 }
 
-const hintName = () => (usingTouch() ? 'Hint' : 'Hint (H)');
-
 /** One player's screen: a scene, a status bar and the session joining them. */
 function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const stage = el('div', { className: 'stage' });
   const bar = el('div', { className: 'status', hidden: true });
   bar.setAttribute('role', 'status');
-  const hint = el('button', { type: 'button', className: 'hint', hidden: true }, hintName());
-  let openingHint = 0;
-  hint.onclick = () => {
-    if (tinShut) {
-      hint.textContent = `${OPENING_HINTS[openingHint]}${openingHint + 1 < OPENING_HINTS.length ? usingTouch() ? ' (tap for more)' : ' (H for more)' : ''}`;
-      openingHint = Math.min(openingHint + 1, OPENING_HINTS.length - 1);
-    } else hint.textContent = FRIDGE_HINT;
-  };
-  const game = el('div', { className: 'game' }, stage, bar, hint);
+  const game = el('div', { className: 'game' }, stage, bar);
   parent.append(game);
-  /** This player's tin is still locked. */
-  let tinShut = true;
-  let tinHintDue = false;
-  const radio = createRadio(game, () => session, roomCode === null);
+  const radio = createRadio(game, () => session, roomCode === null, (muted) => scene?.setMuted?.(muted));
+  const hints = createHints(game, () => session?.dispatch({ type: 'hint/ask' }));
 
   let scene: Scene | null = null;
   let session: Session | null = null;
@@ -132,9 +123,10 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     const seconds = Math.round((won.at - first.at) / 1000);
     const copy = el('button', { type: 'button' }, 'Copy play log');
     copy.onclick = async () => {
-      const text = save!.log
-        .map((e) => `${((e.at - first.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`)
-        .join('\n');
+      const text = [
+        `game ${save!.state.seed}`,
+        ...save!.log.map((e) => `${((e.at - first.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`),
+      ].join('\n');
       try {
         await navigator.clipboard.writeText(text);
         copy.textContent = 'Copied';
@@ -147,18 +139,11 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     close.onclick = () => say();
     say(`Solved in ${Math.floor(seconds / 60)} min ${seconds % 60} s.`, copy, close);
   };
-  let hintTimer: number | undefined;
   let playing = false;
   const show = (status: Status) => {
     playing = status === 'playing';
     radio.setConnected(status === 'playing');
-    if (status === 'playing') {
-      say();
-      hintTimer ??= window.setTimeout(() => {
-        tinHintDue = true;
-        if (tinShut) hint.hidden = false;
-      }, OPENING_HINT_MS);
-    }
+    if (status === 'playing') say();
     else if (status === 'waiting') say(`Waiting for the other player. Room ${roomCode}`, invite());
     else if (status === 'partner-left') say('The other player lost connection. They can rejoin with the same link.', invite());
     else if (status === 'full') say('This room already has two players.', el('a', { href: './' }, 'Start a new one'));
@@ -170,12 +155,9 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     onState(state: GameState, initial: boolean) {
       const role = session?.role ?? pendingRole;
       if (!role) return;
-      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent) });
+      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute() });
       scene.applyState(state, { initial });
-      const shut = !state.opening.open[role];
-      if (shut !== tinShut) hint.textContent = hintName();
-      tinShut = shut;
-      hint.hidden = shut ? !tinHintDue : role !== 'kitchen' || !state.breakers.fridgeHint;
+      hints.apply(state.hints, role, initial);
       radio.apply(state.opening, role);
       if (state.breakers.solved && !wasSolved && !initial) showSolved();
       wasSolved = state.breakers.solved;
@@ -187,14 +169,10 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   let pendingRole: Role | null = null;
   let wasSolved = false;
 
-  // A key as well, because a first-person scene captures the mouse.
-  window.addEventListener('keydown', (event) => {
-    if (event.key.toLowerCase() === 'h' && !(event.target instanceof HTMLInputElement) && !hint.hidden) hint.click();
-  });
-
   // Nobody sends poses yet: the players can't see each other, and a relay's free allowance is small.
   window.addEventListener('pagehide', () => {
     radio.close();
+    hints.close();
     session?.close();
   });
 
@@ -230,7 +208,7 @@ async function playOnline(app: HTMLElement, code: string) {
   const hostKey = `host:${code}`;
   let save = store.get<HostSave>(hostKey);
   // After an update an old save can't be read, but the room and the chosen side still stand.
-  if (save && save.v !== PROTOCOL) save = newHostSave(save.role, skipping());
+  if (save && save.v !== PROTOCOL) save = newHostSave(save.role, chosenSeed(), skipping());
   const token = store.get<string>('token') ?? crypto.randomUUID();
   if (!save) store.set('token', token);
 
@@ -293,6 +271,6 @@ function playSolo(app: HTMLElement) {
   const board = el('div', { className: 'solo' });
   app.replaceChildren(board);
   const [a, b] = loopbackPair();
-  mountPlayer(board, null).host(a, newHostSave('living', skipping()));
+  mountPlayer(board, null).host(a, newHostSave('living', chosenSeed(), skipping()));
   mountPlayer(board, null).join(b, 'solo');
 }

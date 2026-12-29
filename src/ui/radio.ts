@@ -8,17 +8,34 @@ import { onSettings, settings } from '../scene/settings';
 import { createSpeaker } from '../voice/speaker';
 
 const CAPTION_MS = 9000;
+const MUTED = 'muted';
+const wasMuted = () => {
+  try {
+    return sessionStorage.getItem(MUTED) === 'true';
+  } catch {
+    return false;
+  }
+};
+/** A walkie-talkie with a lamp, sound waves that follow your voice, and a bar through it when muted. */
+const MIC = `<svg viewBox="0 0 48 48" aria-hidden="true">
+  <path class="body" d="M16 14V5.5a1.5 1.5 0 0 1 3 0V14h11a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H16a3 3 0 0 1-3-3V17a3 3 0 0 1 3-3z"/>
+  <path class="grille" d="M18 28h10M18 32.5h10M18 37h10"/>
+  <circle class="lamp" cx="23" cy="21" r="3.4"/>
+  <path class="wave one" d="M37 22a9 9 0 0 1 0 13"/><path class="wave two" d="M41 18a15 15 0 0 1 0 21"/>
+  <path class="bar" d="M6 8 42 43"/>
+</svg>`;
 
 /**
  * The walkie-talkie. Asks for the microphone when this player opens their tin,
  * and goes live when both tins are open. Anyone can type instead, so a player
  * without a microphone is never stuck.
  */
-export function createRadio(root: HTMLElement, session: () => Session | null, solo: boolean) {
+export function createRadio(root: HTMLElement, session: () => Session | null, solo: boolean, onMuted: (muted: boolean) => void) {
   const panel = Object.assign(document.createElement('div'), { className: 'radio', hidden: true });
   panel.setAttribute('role', 'status');
   const text = document.createElement('span');
-  const mute = Object.assign(document.createElement('button'), { type: 'button', hidden: true });
+  const mute = Object.assign(document.createElement('button'), { type: 'button', className: 'mic', hidden: true });
+  mute.innerHTML = MIC; // our own drawing, never anyone's words
   const retry = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Try the microphone again', hidden: true });
   const type = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Type', hidden: true });
   const form = Object.assign(document.createElement('form'), { className: 'radio-say', hidden: true });
@@ -41,8 +58,7 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   let connected = solo;
   /** Both tins are open and both players are here. */
   let linked = false;
-  let voice = false;
-  let muted = false;
+  let muted = wasMuted(); // a reload must not switch a microphone back on
   let closed = false;
   let quiet = 0;
 
@@ -54,7 +70,10 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   const draw = () => {
     panel.hidden = !mine || !connected; // the status bar already says the other player is missing
     mute.hidden = !mic || !linked;
-    mute.textContent = `Microphone ${muted ? 'off' : 'on'}${usingTouch() ? '' : ' (M)'}`;
+    mute.classList.toggle('muted', muted);
+    mute.setAttribute('aria-pressed', String(muted));
+    mute.setAttribute('aria-label', muted ? 'Microphone off. Turn on' : 'Microphone on. Turn off');
+    mute.title = usingTouch() ? '' : 'M';
     type.hidden = !linked || solo || !usingTouch();
     retry.hidden = !problem;
     if (!mine) return;
@@ -62,7 +81,8 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     if (asked && !mic && !problem) return show('Your browser is asking to use your microphone, so you can talk over the walkie-talkie.');
     if (!linked) return show('Static. Nobody has picked up the other one yet.');
     if (problem) return show(`${problem === 'refused' ? 'The microphone is blocked.' : 'No microphone found.'} ${usingTouch() ? 'Tap Type to write' : 'Press Enter to type'} instead.`);
-    show('The walkie-talkies work. Just talk.' + (usingTouch() ? '' : ' Enter types instead.'), true);
+    if (muted) return show('');
+    show('The walkie-talkies work. Just talk.' + (usingTouch() ? '' : ' M mutes, Enter types.'), true);
   };
   const ask = async () => {
     asked = true;
@@ -71,7 +91,11 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     const result = await openMicrophone();
     if (typeof result === 'string') problem = result;
     else if (closed) result.getTracks().forEach((track) => track.stop());
-    else mic = result;
+    else {
+      mic = result;
+      listen(result);
+      onMuted(muted);
+    }
     connect();
     draw();
   };
@@ -84,8 +108,39 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   const toggleMute = () => {
     if (!mic || !linked) return;
     muted = !muted;
+    try {
+      sessionStorage.setItem(MUTED, String(muted));
+    } catch {
+      /* it just won't outlive a reload */
+    }
     connect();
     draw();
+    onMuted(muted);
+  };
+
+  // How loud this player is, so the button shows that the microphone really hears them.
+  let meter: AudioContext | null = null;
+  let frame = 0;
+  const listen = (stream: MediaStream) => {
+    try {
+      meter = new AudioContext();
+      const analyser = meter.createAnalyser();
+      analyser.fftSize = 512;
+      meter.createMediaStreamSource(stream).connect(analyser);
+      const wave = new Float32Array(analyser.fftSize);
+      let level = 0;
+      const step = () => {
+        frame = requestAnimationFrame(step);
+        if (mute.hidden) return;
+        analyser.getFloatTimeDomainData(wave);
+        const now = muted ? 0 : Math.min(1, Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length) * 9);
+        level = Math.max(now, level * 0.88);
+        mute.style.setProperty('--level', level.toFixed(2));
+      };
+      step();
+    } catch {
+      /* the lamp still shows on and off */
+    }
   };
   mute.onclick = () => {
     toggleMute();
@@ -98,7 +153,10 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   const offTouch = onTouchChange(draw);
   retry.onclick = () => void ask();
 
-  const play = () => speaker.play();
+  const play = () => {
+    if (meter?.state === 'suspended') void meter.resume().catch(() => undefined);
+    speaker.play();
+  };
   const caption = (who: string, words: string) => {
     const line = Object.assign(document.createElement('p'), { textContent: `${who}: ${words}` });
     captions.append(line);
@@ -163,14 +221,16 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
       draw();
     },
     setVoice(stream: MediaStream | null) {
-      voice = stream !== null;
       speaker.setStream(stream);
-      root.dataset.voice = String(voice);
+      root.dataset.voice = String(stream !== null);
     },
+    toggleMute,
     heard: (words: string) => caption('Radio', words),
     close() {
       closed = true;
       mic?.getTracks().forEach((track) => track.stop());
+      cancelAnimationFrame(frame);
+      void meter?.close().catch(() => undefined);
       speaker.close();
       offSettings();
       window.removeEventListener('keydown', onKey);

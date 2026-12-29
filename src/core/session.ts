@@ -4,7 +4,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 5;
+export const PROTOCOL = 7;
 
 type Message =
   | { t: 'hello'; v: number; token: string }
@@ -95,6 +95,8 @@ function voiceLink(transport: Transport, events: SessionEvents) {
 
 function describe(intent: Intent, role: Role, { breakers, opening }: GameState): string {
   switch (intent.type) {
+    case 'hint/ask':
+      return 'hint';
     case 'door/knock':
       return 'knock';
     case 'tin/turn':
@@ -148,7 +150,7 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
       const now = Date.now();
       const next = tick(state, now);
       if (next === state) schedule(); // the timer fired a hair early
-      else commit(next, { by: 'game', did: 'main trips' });
+      else commit(next, { by: 'game', did: next.breakers.trips === state.breakers.trips ? 'hint unlocks' : 'main trips' });
     }, Math.max(0, due - Date.now()));
   };
   const commit = (next: GameState, entry: Pick<LogEntry, 'by' | 'did'>) => {
@@ -268,4 +270,10 @@ export function guestSession(transport: Transport, token: string, events: Sessio
   };
 }
 
-export const newHostSave = (role: Role, skipOpening = false): HostSave => ({ v: PROTOCOL, role, state: skipOpening ? skippedState() : initialState(), guestToken: null, log: [] });
+export const newHostSave = (role: Role, seed: number, skipOpening = false): HostSave => ({
+  v: PROTOCOL,
+  role,
+  state: (skipOpening ? skippedState : initialState)(seed),
+  guestToken: null,
+  log: [],
+});

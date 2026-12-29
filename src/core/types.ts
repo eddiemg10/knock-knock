@@ -13,6 +13,8 @@ export const otherRole = (role: Role): Role => (role === 'kitchen' ? 'living' : 
 export type Intent =
   /** Either room. One knock on the door between them. */
   | { type: 'door/knock' }
+  /** Either room. Ask for an unlocked hint, or take the request back. */
+  | { type: 'hint/ask' }
   /** Either room, on its own tin. Turns wheel 0 to 2 on by one. */
   | { type: 'tin/turn'; index: number }
   /** Either room. Tries the tin's catch. */
@@ -33,7 +35,19 @@ export type DeviceId = 'radio' | 'kettle' | 'pendant' | 'fridge' | 'fan' | 'toas
 /** What came of turning the stove knob. LIT is the win. */
 export type KnobResult = 'DEAD' | 'NO_POWER' | 'NO_FAN' | 'BURNT' | 'TOO_LITTLE' | 'TOO_MUCH' | 'LIT';
 
+/** One game's breaker answers. Made from the seed when the game starts, and never changed. */
+export interface BreakersPuzzle {
+  /** What each switch feeds, left to right. */
+  circuits: readonly { feeds: DeviceId | 'stove'; draw: number; burnt?: true }[];
+  stoveDraw: number;
+  /** The needle must sit exactly here to light the stove. One more trips the main. */
+  green: number;
+  /** Every readable text of this puzzle, by the thing it is written on. */
+  writing: Record<'stove' | 'fridge' | 'hood' | 'plate', readonly string[]>;
+}
+
 export interface BreakersState {
+  puzzle: BreakersPuzzle;
   /** The main handle: true = up. */
   main: boolean;
   /** Panel switches, left to right. They keep their position through a trip. */
@@ -50,18 +64,27 @@ export interface BreakersState {
   warning: 'LOW' | 'HIGH' | null;
   /** Goes up by one each time the main drops. */
   trips: number;
-  /** How many of those trips the stove knob caused. */
-  knobTrips: number;
-  /** Give the fridge note a soft highlight. Set when a pair shows it missed that note's point, cleared by the win. */
-  fridgeHint: boolean;
   /** `turns` goes up by one per turn; play `result` when it changes. `at` is the host's clock. */
   knob: { turns: number; result: KnobResult | null; at: number };
   /** The stove is lit, for good. */
   solved: boolean;
 }
 
+export type Picture = 'star' | 'heart' | 'bell' | 'fish' | 'bird' | 'moon';
+
+/** One game's opening answers. Made from the seed when the game starts, and never changed. */
+export interface OpeningPuzzle {
+  /** The child's drawing, the same in both rooms: knock once for the first, twice for the second... */
+  chart: readonly Picture[];
+  /** How many of each picture hang in each room. Never use these six shapes for decoration: players count them. */
+  hanging: Record<Role, Partial<Record<Picture, number>>>;
+  /** The pictures over each tin's three wheels, left to right. They hang in the other room. */
+  tin: Record<Role, readonly Picture[]>;
+}
+
 /** The opening: no voices until both tins are open. Rules in puzzles/opening.ts. */
 export interface OpeningState {
+  puzzle: OpeningPuzzle;
   /** How many times each player has knocked. Play one knock when it goes up. */
   knocks: Record<Role, number>;
   /** Host's clock, to drop double clicks. */
@@ -75,7 +98,24 @@ export interface OpeningState {
   panelOpen: boolean;
 }
 
+export type PuzzleId = 'opening' | 'breakers';
+
+/** Hints for the puzzle in play. Rules in core/hints.ts. */
+export interface HintState {
+  puzzle: PuzzleId | null;
+  /** Host's clock when this puzzle started. */
+  since: number | null;
+  /** How many hints time has unlocked. */
+  unlocked: number;
+  asking: Record<Role, boolean>;
+  /** The lines each player has been given, oldest first. */
+  given: Record<Role, string[]>;
+}
+
 export interface GameState {
+  hints: HintState;
+  /** Decides every answer in this game. The host picks it; `?seed=` in the link fixes it. */
+  seed: number;
   opening: OpeningState;
   breakers: BreakersState;
 }
