@@ -5,6 +5,9 @@ export interface Transport {
   onJoin(handler: (peer: string) => void): void;
   onLeave(handler: (peer: string) => void): void;
   onError(handler: (error: TransportError) => void): void;
+  /** Live audio to one peer. Missing where there is no second person, as in solo play. */
+  sendStream?(stream: MediaStream, peer: string): void;
+  onStream?(handler: (stream: MediaStream, peer: string) => void): void;
   close(): void;
 }
 

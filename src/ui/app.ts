@@ -2,10 +2,14 @@ import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type S
 import type { GameState, Role } from '../core/types';
 import { loopbackPair, type Transport } from '../net/transport';
 import { FRIDGE_HINT } from '../puzzles/breakers';
+import { OPENING_HINTS } from '../puzzles/opening';
 import { createScene } from '../scene';
 import type { Scene } from '../scene/api';
+import { createRadio } from './radio';
 
 const POSE_INTERVAL_MS = 100;
+/** How long a tin stays shut before the player is offered a hint. A guess until people have played it. */
+const OPENING_HINT_MS = 3 * 60_000;
 /** No look-alike characters, because people read these out loud. 32^8 rooms, so they cannot be guessed. */
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789x';
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => ALPHABET[n % 32]).join('');
@@ -45,10 +49,13 @@ export function startApp(app: HTMLElement) {
   window.addEventListener('hashchange', () => location.reload());
 }
 
+/** `?skip` starts at the breakers. */
+const skipping = () => new URLSearchParams(location.search).has('skip');
+
 function showLobby(app: HTMLElement) {
   const create = (role: Role) => {
     const code = newCode();
-    store.set(`host:${code}`, newHostSave(role));
+    store.set(`host:${code}`, newHostSave(role, skipping()));
     location.hash = code; // the hashchange reload starts the game
   };
   const input = el('input', { name: 'code', placeholder: 'Code or link', autocomplete: 'off', required: true });
@@ -64,11 +71,12 @@ function showLobby(app: HTMLElement) {
       'main',
       { className: 'lobby' },
       el('h1', {}, 'Knock Knock'),
-      el('p', {}, 'Two players, two rooms, one cabin. Get on a call together, then pick your room.'),
+      el('p', {}, "Two players, two rooms, one cabin. Don't call each other. You'll find a way to talk once you're inside."),
       el('button', { type: 'button', onclick: () => create('kitchen') }, 'Start in the kitchen'),
       el('button', { type: 'button', onclick: () => create('living') }, 'Start in the living room'),
       join,
       el('a', { href: '?solo' }, 'Play both rooms by yourself'),
+      skipping() ? el('a', { href: './' }, 'Start from the beginning') : el('a', { href: '?skip' }, 'Start at the breakers instead'),
     ),
   );
 }
@@ -79,8 +87,19 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const bar = el('div', { className: 'status', hidden: true });
   bar.setAttribute('role', 'status');
   const hint = el('button', { type: 'button', className: 'hint', hidden: true }, 'Hint (H)');
-  hint.onclick = () => (hint.textContent = FRIDGE_HINT);
-  parent.append(el('div', { className: 'game' }, stage, bar, hint));
+  let openingHint = 0;
+  hint.onclick = () => {
+    if (tinShut) {
+      hint.textContent = `${OPENING_HINTS[openingHint]}${openingHint + 1 < OPENING_HINTS.length ? ' (H for more)' : ''}`;
+      openingHint = Math.min(openingHint + 1, OPENING_HINTS.length - 1);
+    } else hint.textContent = FRIDGE_HINT;
+  };
+  const game = el('div', { className: 'game' }, stage, bar, hint);
+  parent.append(game);
+  /** This player's tin is still locked. */
+  let tinShut = true;
+  let tinHintDue = false;
+  const radio = createRadio(game, () => session, roomCode === null);
 
   let scene: Scene | null = null;
   let session: Session | null = null;
@@ -125,8 +144,16 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     close.onclick = () => say();
     say(`Solved in ${Math.floor(seconds / 60)} min ${seconds % 60} s.`, copy, close);
   };
+  let hintTimer: number | undefined;
   const show = (status: Status) => {
-    if (status === 'playing') say();
+    radio.setConnected(status === 'playing');
+    if (status === 'playing') {
+      say();
+      hintTimer ??= window.setTimeout(() => {
+        tinHintDue = true;
+        if (tinShut) hint.hidden = false;
+      }, OPENING_HINT_MS);
+    }
     else if (status === 'waiting') say(`Waiting for the other player. Room ${roomCode}`, invite());
     else if (status === 'partner-left') say('The other player lost connection. They can rejoin with the same link.', invite());
     else if (status === 'full') say('This room already has two players.', el('a', { href: './' }, 'Start a new one'));
@@ -140,11 +167,17 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       if (!role) return;
       scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent) });
       scene.applyState(state, { initial });
-      hint.hidden = role !== 'kitchen' || !state.breakers.fridgeHint;
+      const shut = !state.opening.open[role];
+      if (shut !== tinShut) hint.textContent = 'Hint (H)';
+      tinShut = shut;
+      hint.hidden = shut ? !tinHintDue : role !== 'kitchen' || !state.breakers.fridgeHint;
+      radio.apply(state.opening, role);
       if (state.breakers.solved && !wasSolved && !initial) showSolved();
       wasSolved = state.breakers.solved;
     },
     onPose: (pose) => scene?.setRemotePlayer(pose),
+    onVoice: (stream) => radio.setVoice(stream),
+    onSay: (text) => radio.heard(text),
   };
   let pendingRole: Role | null = null;
   let wasSolved = false;
@@ -157,6 +190,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const timer = setInterval(() => scene && session?.sendPose(scene.getPose()), POSE_INTERVAL_MS);
   window.addEventListener('pagehide', () => {
     clearInterval(timer);
+    radio.close();
     session?.close();
   });
 
@@ -195,7 +229,7 @@ async function playOnline(app: HTMLElement, code: string) {
   const hostKey = `host:${code}`;
   const save = store.get<HostSave>(hostKey);
   // After an update an old save can't be read, but the room and the chosen side still stand.
-  if (save) player.host(transport, save.v === PROTOCOL ? save : newHostSave(save.role), (next) => store.set(hostKey, next));
+  if (save) player.host(transport, save.v === PROTOCOL ? save : newHostSave(save.role, skipping()), (next) => store.set(hostKey, next));
   else {
     const token = store.get<string>('token') ?? crypto.randomUUID();
     store.set('token', token);
@@ -207,6 +241,6 @@ function playSolo(app: HTMLElement) {
   const board = el('div', { className: 'solo' });
   app.replaceChildren(board);
   const [a, b] = loopbackPair();
-  mountPlayer(board, null).host(a, newHostSave('living'));
+  mountPlayer(board, null).host(a, newHostSave('living', skipping()));
   mountPlayer(board, null).join(b, 'solo');
 }

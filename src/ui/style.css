@@ -24,3 +24,13 @@ a { color: #ffcf70; }
 .hint { position: absolute; z-index: 10; right: 1rem; bottom: 1rem; max-width: min(22rem, calc(100% - 2rem)); }
 .hint[hidden] { display: none; }
 .highlight { color: #ffcf70; }
+.radio { position: absolute; z-index: 9; left: 1rem; top: 1rem; pointer-events: none; max-width: min(24rem, calc(100% - 2rem)); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .6rem .8rem; background: #15120fd9; border-radius: 8px; font-size: .9rem; line-height: 1.4; }
+.radio[hidden], .radio-say[hidden], .radio [hidden] { display: none; }
+.radio span:empty { display: none; }
+.radio:not(:has(span:not(:empty), button:not([hidden]))) { display: none; }
+.radio button { pointer-events: auto; padding: .35rem .6rem; font-size: .85rem; }
+.radio-say { position: absolute; z-index: 11; left: 50%; bottom: 5rem; transform: translateX(-50%); width: min(26rem, calc(100% - 2rem)); }
+.radio-say input { width: 100%; }
+.radio-captions { position: absolute; z-index: 9; left: 50%; bottom: 8.5rem; transform: translateX(-50%); width: min(34rem, calc(100% - 2rem)); text-align: center; pointer-events: none; }
+.radio-captions p { margin: .3rem 0; padding: .3rem .7rem; background: #15120fd9; border-radius: 8px; overflow-wrap: anywhere; }
+.debug-scene ol { padding-left: 1.4rem; }

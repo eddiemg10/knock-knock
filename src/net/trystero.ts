@@ -47,6 +47,9 @@ export function trysteroTransport(roomCode: string): Transport {
           message: error.message,
         });
       }),
+    sendStream: (stream, peer) =>
+      void room.addStream(stream, { target: peer }).catch((error: unknown) => console.warn('voice failed', error)),
+    onStream: (handler) => void room.onPeerStream((stream, { peerId }) => handler(stream, peerId), { replay: true }),
     close: () => void room.leave(),
   };
 }

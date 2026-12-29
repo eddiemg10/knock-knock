@@ -1,9 +1,10 @@
 import type { Transport } from '../net/transport';
-import { initialState, nextTick, reduce, tick } from './reduce';
+import { canTalk } from '../puzzles/opening';
+import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 
 type Message =
   | { t: 'hello'; v: number; token: string }
@@ -11,6 +12,8 @@ type Message =
   | { t: 'state'; state: GameState }
   | { t: 'intent'; intent: Intent }
   | { t: 'pose'; pose: Pose }
+  /** Typed over the radio, for a player without a microphone. Never part of the game state. */
+  | { t: 'say'; text: string }
   | { t: 'refused'; reason: 'full' | 'version' };
 
 export type Status = 'waiting' | 'playing' | 'partner-left' | 'full' | 'version';
@@ -20,6 +23,10 @@ export interface SessionEvents {
   onState(state: GameState, initial: boolean): void;
   onStatus(status: Status): void;
   onPose(pose: Pose | null): void;
+  /** The other player's voice, or null when it stops. */
+  onVoice?(stream: MediaStream | null): void;
+  /** Something the other player typed. Untrusted text: show it as text only. */
+  onSay?(text: string): void;
   /** Host only: called on every change so the room survives a page reload. */
   onSave?(save: HostSave): void;
 }
@@ -44,8 +51,58 @@ export interface LogEntry {
   trips: number;
 }
 
-function describe(intent: Intent, { breakers }: GameState): string {
+export const SAY_MAX = 140;
+const cleanSay = (text: unknown): string => (typeof text === 'string' ? [...text.trim()].slice(0, SAY_MAX).join('') : '');
+
+/**
+ * The local microphone, sent to the partner's connection and nobody else's:
+ * a refused third person is briefly connected too, and must hear nothing.
+ */
+function voiceLink(transport: Transport, events: SessionEvents) {
+  let partner: string | null = null;
+  let mine: MediaStream | null = null;
+  let sentTo: string | null = null;
+  /** A stream can arrive just before the welcome that says who the partner is. */
+  const early = new Map<string, MediaStream>();
+  const send = () => {
+    if (!mine || !partner || sentTo === partner) return;
+    sentTo = partner;
+    transport.sendStream?.(mine, partner);
+  };
+  transport.onStream?.((stream, peer) => {
+    if (peer === partner) events.onVoice?.(stream);
+    else early.set(peer, stream);
+  });
+  return {
+    setPartner(peer: string | null) {
+      if (peer !== partner) {
+        if (partner) events.onVoice?.(null);
+        sentTo = null;
+      }
+      partner = peer;
+      const waiting = peer && early.get(peer);
+      if (waiting) events.onVoice?.(waiting);
+      if (peer) early.delete(peer);
+      send();
+    },
+    setMine(stream: MediaStream) {
+      mine = stream;
+      sentTo = null;
+      send();
+    },
+  };
+}
+
+function describe(intent: Intent, role: Role, { breakers, opening }: GameState): string {
   switch (intent.type) {
+    case 'door/knock':
+      return 'knock';
+    case 'tin/turn':
+      return `tin ${opening.wheels[role].join('')}`;
+    case 'tin/try':
+      return `tin ${opening.wheels[role].join('')} ${opening.open[role] ? 'OPEN' : 'shut'}`;
+    case 'panel/unlock':
+      return 'unlock panel';
     case 'breaker/toggle':
       return `switch ${intent.index + 1} ${breakers.switches[intent.index] ? 'on' : 'off'}`;
     case 'breaker/label':
@@ -61,6 +118,10 @@ export interface Session {
   readonly role: Role | null;
   dispatch(intent: Intent): void;
   sendPose(pose: Pose): void;
+  /** Send this microphone to the other player, now and after any reconnect. */
+  setVoice(stream: MediaStream): void;
+  /** Send typed words. Returns what was sent, or an empty string if nothing was. */
+  say(text: string): string;
   close(): void;
 }
 
@@ -73,6 +134,7 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
   const { role } = save;
   const log = [...save.log];
   let guest: string | null = null;
+  const voice = voiceLink(transport, events);
 
   const post = (message: Message, peer: string) => transport.send(message, peer);
   const persist = () => events.onSave?.({ v: PROTOCOL, role, state, guestToken, log });
@@ -99,7 +161,7 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
   };
   const run = (by: Role, intent: Intent) => {
     const next = reduce(state, by, intent, Date.now());
-    if (next !== state) commit(next, { by, did: describe(intent, next) });
+    if (next !== state) commit(next, { by, did: describe(intent, by, next) });
   };
 
   transport.onMessage((raw, peer) => {
@@ -113,12 +175,17 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
       persist();
       post({ t: 'welcome', v: PROTOCOL, role: otherRole(role), state }, peer);
       events.onStatus('playing');
+      voice.setPartner(peer);
+    } else if (peer === guest && message?.t === 'say') {
+      const text = cleanSay(message.text);
+      if (text && canTalk(state.opening)) events.onSay?.(text);
     } else if (peer === guest && message?.t === 'intent') run(otherRole(role), message.intent);
     else if (peer === guest && message?.t === 'pose') events.onPose(message.pose);
   });
   transport.onLeave((peer) => {
     if (peer !== guest) return;
     guest = null;
+    voice.setPartner(null);
     events.onPose(null);
     events.onStatus('partner-left');
   });
@@ -131,6 +198,13 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
     role,
     dispatch: (intent) => run(role, intent),
     sendPose: (pose) => guest && post({ t: 'pose', pose }, guest),
+    setVoice: voice.setMine,
+    say(raw) {
+      const text = cleanSay(raw);
+      if (!text || !guest || !canTalk(state.opening)) return '';
+      post({ t: 'say', text }, guest);
+      return text;
+    },
     close() {
       clearTimeout(timer);
       transport.close();
@@ -141,6 +215,8 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
 export function guestSession(transport: Transport, token: string, events: SessionEvents): Session {
   let role: Role | null = null;
   let host: string | null = null;
+  let talking = false;
+  const voice = voiceLink(transport, events);
 
   transport.onJoin((peer) => transport.send({ t: 'hello', v: PROTOCOL, token } satisfies Message, peer));
   transport.onMessage((raw, peer) => {
@@ -150,16 +226,25 @@ export function guestSession(transport: Transport, token: string, events: Sessio
       host = peer;
       role = message.role;
       events.onStatus('playing');
+      talking = canTalk(message.state.opening);
       events.onState(message.state, true);
+      voice.setPartner(peer);
     } else if (message?.t === 'refused' && !host) {
       events.onStatus(message.reason);
       transport.close(); // or this tab could take the seat while the host reloads
-    } else if (peer === host && message?.t === 'state') events.onState(message.state, false);
+    } else if (peer === host && message?.t === 'state') {
+      talking = canTalk(message.state.opening);
+      events.onState(message.state, false);
+    } else if (peer === host && message?.t === 'say') {
+      const text = cleanSay(message.text);
+      if (text && talking) events.onSay?.(text);
+    }
     else if (peer === host && message?.t === 'pose') events.onPose(message.pose);
   });
   transport.onLeave((peer) => {
     if (peer !== host) return;
     host = null;
+    voice.setPartner(null);
     events.onPose(null);
     events.onStatus('partner-left');
   });
@@ -171,8 +256,15 @@ export function guestSession(transport: Transport, token: string, events: Sessio
     },
     dispatch: (intent) => host && transport.send({ t: 'intent', intent } satisfies Message, host),
     sendPose: (pose) => host && transport.send({ t: 'pose', pose } satisfies Message, host),
+    setVoice: voice.setMine,
+    say(raw) {
+      const text = cleanSay(raw);
+      if (!text || !host || !talking) return '';
+      transport.send({ t: 'say', text } satisfies Message, host);
+      return text;
+    },
     close: () => transport.close(),
   };
 }
 
-export const newHostSave = (role: Role): HostSave => ({ v: PROTOCOL, role, state: initialState(), guestToken: null, log: [] });
+export const newHostSave = (role: Role, skipOpening = false): HostSave => ({ v: PROTOCOL, role, state: skipOpening ? skippedState() : initialState(), guestToken: null, log: [] });

@@ -1,6 +1,6 @@
 /**
  * Two real browsers, a real WebRTC connection, and a relay on localhost.
- * Run with `npm run e2e`. Needs Playwright and Chromium installed globally.
+ * Run with `npm run e2e`, or one part alone: `npm run e2e -- opening` (with voice) or `-- breakers`. Needs Playwright and Chromium installed globally.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -14,7 +14,7 @@ import { startRelay } from './relay.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
-const TIMEOUT = 30_000;
+const TIMEOUT = 15_000;
 
 const cleanups = [];
 let cleaning = null;
@@ -41,6 +41,102 @@ async function serve(dir) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   cleanups.push(async () => (server.closeAllConnections(), server.close()));
   return `http://127.0.0.1:${server.address().port}/`;
+}
+
+/** How loud the other player's voice is right now, measured from the track itself. */
+const loudness = (page) =>
+  page.evaluate(async () => {
+    const receivers = window.peerConnections.filter((c) => c.connectionState === 'connected').flatMap((c) => c.getReceivers());
+    const tracks = receivers.map((r) => r.track).filter((t) => t.kind === 'audio' && t.readyState === 'live');
+    if (!tracks.length) return null;
+    const ctx = new AudioContext();
+    await ctx.resume();
+    const meter = ctx.createAnalyser();
+    ctx.createMediaStreamSource(new MediaStream(tracks)).connect(meter);
+    const data = new Float32Array(meter.fftSize);
+    let peak = 0;
+    for (let i = 0; i < 60; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      meter.getFloatTimeDomainData(data);
+      peak = Math.max(peak, ...data.map(Math.abs));
+    }
+    await ctx.close();
+    return peak;
+  });
+const voiceTracks = (page) =>
+  page.evaluate(() => window.peerConnections.flatMap((c) => c.getReceivers()).filter((r) => r.track.kind === 'audio').length);
+/** Dial a tin and try it. */
+async function openTin(page, code) {
+  for (const [i, n] of code.entries()) for (let k = 0; k < n; k++) await page.locator(`[data-wheel="${i}"]`).click();
+  await page.locator('button[data-tin]').click();
+  await page.locator('.debug-scene[data-tin="true"]').waitFor();
+}
+
+async function opening(browser, base) {
+  const a = await newPlayer(browser, 'A2');
+  const b = await newPlayer(browser, 'B2');
+  await step('9 the opening: knocks cross the door, and nobody is heard before both tins are open', async () => {
+    await a.page.goto(`${base}?text`);
+    await a.page.getByRole('button', { name: 'Start in the living room' }).click();
+    await says(a.page, 'Waiting for the other player');
+    await b.page.goto(a.page.url());
+    await Promise.all([playing(a.page), playing(b.page)]);
+    for (let i = 0; i < 5; i++) {
+      await b.page.locator('[data-knock]').click();
+      await b.page.waitForTimeout(120);
+    }
+    await a.page.locator('[data-heard="5"]').waitFor();
+    assert.equal(await b.page.locator('[data-heard]').getAttribute('data-heard'), '0', 'your own knocks are not heard back');
+    await a.page.locator('[data-switch="0"]').click();
+    assert.ok((await switches(a.page))[0], 'the covered panel does not react');
+    await openTin(a.page, [2, 5, 3]);
+    await a.page.getByText('Nobody has picked up the other one yet').waitFor();
+    await a.page.waitForTimeout(1500);
+    assert.equal(await voiceTracks(b.page), 0, 'no voice is sent while one tin is shut');
+  });
+  await step('10 both tins open: each hears the other, a third person hears nothing', async () => {
+    await openTin(b.page, [6, 4, 2]);
+    await Promise.all([a, b].map(({ page }) => page.locator('.game[data-voice="true"]').waitFor()));
+    const [toA, toB] = await Promise.all([loudness(a.page), loudness(b.page)]);
+    assert.ok(toA > 0.01 && toB > 0.01, `silent: ${toA}, ${toB}`);
+    const c = await newPlayer(browser, 'C2');
+    await c.page.goto(a.page.url());
+    await says(c.page, 'already has two players');
+    await c.page.waitForTimeout(1500);
+    assert.equal(await voiceTracks(c.page), 0);
+    await c.context.close();
+    return `peaks ${toA.toFixed(2)} and ${toB.toFixed(2)}`;
+  });
+  await step('11 mute is silent, and voice comes back after either one reloads', async () => {
+    await a.page.locator('body').press('m');
+    await a.page.getByRole('button', { name: 'Microphone off' }).waitFor();
+    await b.page.waitForTimeout(700);
+    assert.ok((await loudness(b.page)) < 0.005, 'muted');
+    await a.page.getByRole('button', { name: 'Microphone off' }).click();
+    for (const { page } of [b, a]) {
+      await page.reload();
+      await Promise.all([playing(a.page), playing(b.page)]);
+      await Promise.all([a, b].map((p) => p.page.locator('.game[data-voice="true"]').waitFor()));
+      const heard = await Promise.all([loudness(a.page), loudness(b.page)]);
+      assert.ok(heard.every((n) => n > 0.01), `after a reload: ${heard}`);
+    }
+  });
+  await step('12 a player who refuses the microphone can type', async () => {
+    await b.context.addInitScript(() => (navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError'))));
+    await b.page.reload();
+    await Promise.all([playing(a.page), playing(b.page)]);
+    await b.page.getByText('The microphone is blocked').waitFor();
+    await b.page.locator('h2').click();
+    await b.page.keyboard.press('Enter');
+    await b.page.locator('.radio-say input').fill('<b>hello</b>');
+    await b.page.keyboard.press('Enter');
+    await a.page.locator('.radio-captions p', { hasText: 'Radio: <b>hello</b>' }).waitFor();
+    await a.page.locator('[data-cover]').click();
+    await a.page.locator('.debug-scene[data-panel="true"]').waitFor();
+    await a.page.locator('[data-switch="0"]').click();
+    await a.page.locator('[data-switch="0"][aria-pressed="false"]').waitFor();
+  });
+  await Promise.all([a.context.close(), b.context.close()]);
 }
 
 const results = [];
@@ -142,16 +238,20 @@ async function main() {
   const base = await serve(outDir);
 
   const browser = await chromium.launch({
-    args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
+    args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
     handleSIGINT: false, // our own handler closes the browser
     handleSIGTERM: false,
   });
   cleanups.push(() => browser.close());
+  const only = process.argv[2];
+  const noErrors = () => step('8 no uncaught errors in any page', async () => assert.deepEqual(pageErrors, []));
+  if (only !== 'breakers') await opening(browser, base);
+  if (only === 'opening') return noErrors();
   const a = await newPlayer(browser, 'A');
   const b = await newPlayer(browser, 'B');
 
   await step('1 A makes a room in the living room, B opens the link and lands in the kitchen', async () => {
-    await a.page.goto(`${base}?text`);
+    await a.page.goto(`${base}?text&skip`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
     await scene(a.page, 'living').waitFor();
@@ -250,7 +350,7 @@ async function main() {
 
   await step('7 ?solo plays both rooms on one page', async () => {
     const solo = await newPlayer(browser, 'solo');
-    await solo.page.goto(`${base}?solo&text`);
+    await solo.page.goto(`${base}?solo&text&skip`);
     await scene(solo.page, 'living').waitFor();
     await scene(solo.page, 'kitchen').waitFor();
     await liftFirstTime(solo.page, solo.page);
@@ -270,7 +370,7 @@ async function main() {
     return `changed: ${ids.join(', ')}`;
   });
 
-  await step('8 no uncaught errors in any page', async () => assert.deepEqual(pageErrors, []));
+  await noErrors();
   console.log(`relay: ${relay.stats.events} events passed on, ${relay.stats.rejected} rejected`);
 }
 

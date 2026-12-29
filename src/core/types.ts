@@ -11,6 +11,14 @@ export const otherRole = (role: Role): Role => (role === 'kitchen' ? 'living' : 
 
 /** What a player asks for. The core decides whether anything comes of it. */
 export type Intent =
+  /** Either room. One knock on the door between them. */
+  | { type: 'door/knock' }
+  /** Either room, on its own tin. Turns wheel 0 to 2 on by one. */
+  | { type: 'tin/turn'; index: number }
+  /** Either room. Tries the tin's catch. */
+  | { type: 'tin/try' }
+  /** Living room. Uses the key from the tin on the cover of the breaker panel. */
+  | { type: 'panel/unlock' }
   /** Living room. Switches are numbered 0 to 7, left to right. */
   | { type: 'breaker/toggle'; index: number }
   /** Living room. Send once the handle has been held for a full second. */
@@ -52,7 +60,23 @@ export interface BreakersState {
   solved: boolean;
 }
 
+/** The opening: no voices until both tins are open. Rules in puzzles/opening.ts. */
+export interface OpeningState {
+  /** How many times each player has knocked. Play one knock when it goes up. */
+  knocks: Record<Role, number>;
+  /** Host's clock, to drop double clicks. */
+  lastKnock: Record<Role, number>;
+  /** The three wheels on each room's tin, 0 to 9. Never draw the other room's. */
+  wheels: Record<Role, number[]>;
+  /** Goes up each time a player tries the catch. */
+  tries: Record<Role, number>;
+  open: Record<Role, boolean>;
+  /** The cover is off the breaker panel. Until then the breakers can't be touched. */
+  panelOpen: boolean;
+}
+
 export interface GameState {
+  opening: OpeningState;
   breakers: BreakersState;
 }
 

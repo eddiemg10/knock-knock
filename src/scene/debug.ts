@@ -1,5 +1,6 @@
 import { DIAL_MAX, GREEN, KNOB_COOLDOWN_MS, LABEL_MAX, WRITING, CIRCUITS } from '../puzzles/breakers';
-import type { BreakersState, KnobResult } from '../core/types';
+import type { BreakersState, KnobResult, OpeningState } from '../core/types';
+import { CHART, HANGING, OPENING_WRITING, TIN } from '../puzzles/opening';
 import type { CreateScene } from './api';
 
 const KNOB_TEXT: Record<KnobResult, string> = {
@@ -26,6 +27,43 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
   event.setAttribute('aria-live', 'polite');
   root.append(Object.assign(document.createElement('h2'), { textContent: role === 'living' ? 'Living room' : 'Kitchen' }), list, event);
   container.append(root);
+
+  // The opening, above the room itself.
+  const heard = line();
+  heard.dataset.heard = '0';
+  const wheels = TIN[role].map((picture, index) => {
+    const wheel = button('', () => onIntent({ type: 'tin/turn', index }));
+    wheel.dataset.wheel = String(index);
+    return { wheel, picture };
+  });
+  const tin = button('Try the tin', () => onIntent({ type: 'tin/try' }));
+  tin.dataset.tin = '';
+  const cover = button('Unlock the breaker panel', () => onIntent({ type: 'panel/unlock' }));
+  cover.dataset.cover = '';
+  const knock = button('Knock on the door', () => onIntent({ type: 'door/knock' }));
+  knock.dataset.knock = '';
+  const chart = document.createElement('ol');
+  chart.append(...CHART.map((picture) => Object.assign(document.createElement('li'), { textContent: picture })));
+  root.prepend(
+    knock,
+    heard,
+    line(`${OPENING_WRITING.title}. ${OPENING_WRITING.note}`),
+    chart,
+    line(`Hanging up: ${Object.entries(HANGING[role]).map(([picture, n]) => `${picture} `.repeat(n!)).join('')}`),
+    ...wheels.map(({ wheel }) => wheel),
+    tin,
+    ...(role === 'living' ? [cover] : []),
+  );
+  const updateOpening = (state: OpeningState) => {
+    const count = state.knocks[role === 'living' ? 'kitchen' : 'living'];
+    heard.dataset.heard = String(count);
+    heard.textContent = `Knocks heard so far: ${count}`;
+    wheels.forEach(({ wheel, picture }, i) => (wheel.textContent = `${picture}: ${state.wheels[role][i]}`));
+    tin.textContent = state.open[role] ? 'The tin is open' : `Try the tin${state.tries[role] ? ' (still shut)' : ''}`;
+    root.dataset.tin = String(state.open[role]);
+    cover.disabled = state.panelOpen;
+    root.dataset.panel = String(state.panelOpen);
+  };
 
   let trips = 0;
   let turns = 0;
@@ -113,7 +151,8 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
   }
 
   return {
-    applyState({ breakers }, { initial }) {
+    applyState({ breakers, opening }, { initial }) {
+      updateOpening(opening);
       update(breakers, { tripped: !initial && breakers.trips !== trips, turned: !initial && breakers.knob.turns !== turns });
       trips = breakers.trips;
       turns = breakers.knob.turns;

@@ -20,7 +20,7 @@ test('a guest gets the opposite room and the state so far', async () => {
   const [a, b] = loopbackPair();
   const h = recorder();
   const g = recorder();
-  const host = hostSession(a, newHostSave('living'), h.events);
+  const host = hostSession(a, newHostSave('living', true), h.events);
   host.dispatch({ type: 'breaker/toggle', index: 2 });
   const guest = guestSession(b, 'g', g.events);
   await settle();
@@ -34,7 +34,7 @@ test('a guest intent runs on the host and both sides end up equal', async () => 
   const [a, b] = loopbackPair();
   const h = recorder();
   const g = recorder();
-  hostSession(a, newHostSave('kitchen'), h.events);
+  hostSession(a, newHostSave('kitchen', true), h.events);
   const guest = guestSession(b, 'g', g.events);
   await settle();
   guest.dispatch({ type: 'breaker/toggle', index: 2 });
@@ -47,7 +47,7 @@ test('a guest intent runs on the host and both sides end up equal', async () => 
 test('the kitchen can turn the knob but not flip the switches', async () => {
   const [a] = loopbackPair();
   const h = recorder();
-  const host = hostSession(a, newHostSave('kitchen'), h.events);
+  const host = hostSession(a, newHostSave('kitchen', true), h.events);
   host.dispatch({ type: 'breaker/toggle', index: 0 });
   expect(h.seen.states).toHaveLength(1);
   host.dispatch({ type: 'stove/turn-knob' });
@@ -56,7 +56,7 @@ test('the kitchen can turn the knob but not flip the switches', async () => {
 
 test('a host reload carries on from the save', () => {
   const h = recorder();
-  hostSession(loopbackPair()[0], newHostSave('living'), h.events).dispatch({ type: 'breaker/toggle', index: 1 });
+  hostSession(loopbackPair()[0], newHostSave('living', true), h.events).dispatch({ type: 'breaker/toggle', index: 1 });
   const again = recorder();
   hostSession(loopbackPair()[0], JSON.parse(JSON.stringify(h.seen.save)), again.events);
   expect(again.seen.states[0]!.breakers.switches[1]).toBe(false);
@@ -66,7 +66,7 @@ test('the host trips an overloaded main after a second, and the guest sees it', 
   const [a, b] = loopbackPair();
   const h = recorder();
   const g = recorder();
-  hostSession(a, newHostSave('kitchen'), h.events);
+  hostSession(a, newHostSave('kitchen', true), h.events);
   const guest = guestSession(b, 'g', g.events);
   await settle();
   guest.dispatch({ type: 'breaker/lift-main' });

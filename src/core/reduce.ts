@@ -1,7 +1,10 @@
 import * as breakers from '../puzzles/breakers';
-import type { BreakersState, GameState, Intent, Role } from './types';
+import * as opening from '../puzzles/opening';
+import type { GameState, Intent, Role } from './types';
 
-export const initialState = (): GameState => ({ breakers: breakers.initial() });
+export const initialState = (): GameState => ({ opening: opening.initial(), breakers: breakers.initial() });
+/** Starts at the breakers, with the opening already solved. */
+export const skippedState = (): GameState => ({ ...initialState(), opening: opening.solved() });
 
 /** When the game next changes by itself, or null. The host sets a timer for it and calls `tick`. */
 export const nextTick = (state: GameState): number | null => state.breakers.surgeUntil;
@@ -12,23 +15,35 @@ export function tick(state: GameState, now: number): GameState {
 }
 
 /** Which room each action can be done from. */
-const ROOM: Record<Intent['type'], Role> = {
+const ROOM: Record<Intent['type'], Role | 'either'> = {
+  'door/knock': 'either',
+  'tin/turn': 'either',
+  'tin/try': 'either',
+  'panel/unlock': 'living',
   'breaker/toggle': 'living',
   'breaker/lift-main': 'living',
   'breaker/label': 'living',
   'stove/turn-knob': 'kitchen',
 };
 
-function step(state: BreakersState, intent: Intent, now: number): BreakersState {
+function step(state: GameState, role: Role, intent: Intent, now: number): Partial<GameState> {
   switch (intent.type) {
+    case 'door/knock':
+      return { opening: opening.knock(state.opening, role, now) };
+    case 'tin/turn':
+      return { opening: opening.turnWheel(state.opening, role, intent.index) };
+    case 'tin/try':
+      return { opening: opening.tryTin(state.opening, role) };
+    case 'panel/unlock':
+      return { opening: opening.unlockPanel(state.opening) };
     case 'breaker/toggle':
-      return breakers.toggle(state, intent.index);
+      return { breakers: breakers.toggle(state.breakers, intent.index) };
     case 'breaker/lift-main':
-      return breakers.liftMain(state, now);
+      return { breakers: breakers.liftMain(state.breakers, now) };
     case 'breaker/label':
-      return breakers.label(state, intent.index, intent.text);
+      return { breakers: breakers.label(state.breakers, intent.index, intent.text) };
     case 'stove/turn-knob':
-      return breakers.turnKnob(state, now);
+      return { breakers: breakers.turnKnob(state.breakers, now) };
   }
 }
 
@@ -38,7 +53,9 @@ function step(state: BreakersState, intent: Intent, now: number): BreakersState 
  * the other browser, so anything unknown or from the wrong room is ignored.
  */
 export function reduce(state: GameState, role: Role, intent: Intent, now: number): GameState {
-  if (ROOM[intent?.type] !== role) return state;
-  const next = step(state.breakers, intent, now);
-  return next === state.breakers ? state : { ...state, breakers: next };
+  const room = ROOM[intent?.type];
+  if (!room || (room !== 'either' && room !== role)) return state;
+  if (intent.type.startsWith('breaker/') && !state.opening.panelOpen) return state;
+  const next = { ...state, ...step(state, role, intent, now) };
+  return next.opening === state.opening && next.breakers === state.breakers ? state : next;
 }

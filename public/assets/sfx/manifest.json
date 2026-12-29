@@ -205,5 +205,15 @@
   ],
   "gain": 0.398,
   "loop": false
+ },
+ "knock": {
+  "files": ["knock.mp3"],
+  "gain": 0.9,
+  "loop": false
+ },
+ "knock_far": {
+  "files": ["knock_far.mp3"],
+  "gain": 1.2,
+  "loop": false
  }
 }

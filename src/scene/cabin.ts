@@ -8,11 +8,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import '@fontsource/caveat/600.css';
 import '@fontsource/caveat/700.css';
 import './cabin.css';
-import type { BreakersState, DeviceId, KnobResult, Pose } from '../core/types';
+import type { BreakersState, DeviceId, GameState, KnobResult, Pose } from '../core/types';
 import { CIRCUITS, LABEL_MAX, WRITING, isLocked } from '../puzzles/breakers';
 import type { CreateScene } from './api';
 import { CabinAudio } from './audio';
 import { makeFlame, useLightmaps, type LightRig } from './materials';
+import { createOpening } from './opening';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
 
 const ASSETS = `${import.meta.env.BASE_URL}assets/`;
@@ -98,7 +99,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   let info: RoomInfo | null = null;
   let room: Room | null = null;
   let shown: BreakersState | null = null;
-  let waiting: BreakersState | null = null;
+  let waiting: GameState | null = null;
+  let opening: ReturnType<typeof createOpening> | null = null;
   const targets: Target[] = [];
   const time = { value: 0 };
 
@@ -324,6 +326,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     hit.updateMatrixWorld();
     scene.add(hit);
     targets.push({ hit, name: typeof name === 'string' ? () => name : name, press });
+    return hit;
   };
 
   /** Fade the glow of a named part between its authored strength and off. */
@@ -732,9 +735,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     audio.startLoop('wind', 'wind_loop');
     if (role === 'living') audio.startLoop('fire', 'fire_loop', { position: vec(-0.5, 0.4, -2.3) });
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light) : makeLiving(gltf.scene, light);
+    opening = createOpening({ role, scene, audio, puff: puff(), addTarget, onIntent });
     if (waiting) {
-      room.apply(waiting, null);
-      shown = waiting;
+      opening.apply(waiting.opening, true);
+      room.apply(waiting.breakers, null);
+      shown = waiting.breakers;
       waiting = null;
     }
     root.dataset.ready = 'true';
@@ -805,11 +810,12 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       if (hovered && active === id) audio.play('hover');
       if (!hovered) releaseHold();
       dot.classList.toggle('on', hovered !== null);
-      nameTag.classList.toggle('on', hovered !== null);
+      nameTag.classList.toggle('on', Boolean(hovered?.name()));
       renderer.domElement.style.cursor = hovered ? 'pointer' : '';
     }
     if (hovered) nameTag.textContent = hovered.name();
     room.update(dt, time.value);
+    opening?.update(dt, time.value);
     if (time.value >= reflectAt) {
       reflect();
       reflectAt = Infinity;
@@ -849,11 +855,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   });
 
   return {
-    applyState({ breakers }, { initial }) {
+    applyState(state, { initial }) {
+      const { breakers } = state;
       if (!room) {
-        waiting = breakers;
+        waiting = state;
         return;
       }
+      opening?.apply(state.opening, initial);
       room.apply(breakers, initial ? null : shown);
       shown = breakers;
       root.dataset.solved = String(breakers.solved);
