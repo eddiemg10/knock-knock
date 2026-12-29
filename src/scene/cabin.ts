@@ -19,6 +19,7 @@ import { makeFlame, useLightmaps, type LightRig } from './materials';
 import { decorate } from './decor';
 import { createLevel } from './level';
 import { createOpening, type Facing, type Spot } from './opening';
+import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
 
 const ASSETS = `${import.meta.env.BASE_URL}assets/`;
@@ -86,6 +87,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   container.append(root);
 
   const settingsBox = settingsPanel();
+  const full = fullButton(() => read('fridge', ['To fill the screen on this phone, use Share, then “Add to Home Screen”.', 'Open Knock Knock from there and join with the same code.']));
+  const corner = div('cabin-corner');
+  corner.append(full.button, settingsBox);
   const closer = Object.assign(document.createElement('button'), { type: 'button', className: 'cabin-closer' });
   closer.onclick = () => (spot || zoomed ? stand() : inspect(spotAt()));
 
@@ -94,7 +98,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   renderer.toneMappingExposure = role === 'kitchen' ? 1.75 : 1.15;
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute('aria-label', role === 'kitchen' ? 'The kitchen' : 'The living room');
-  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, closer, loading, settingsBox);
+  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, closer, loading, corner);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d14);
@@ -346,6 +350,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     if (event.button === 2) stand();
     if (event.button === 0) releaseHold();
   };
+  // An iPad may take a downward swipe as leaving full screen, unless the game claims it.
+  renderer.domElement.addEventListener('touchmove', (event) => event.cancelable && event.preventDefault(), { passive: false });
   renderer.domElement.addEventListener('mousedown', onButton);
   window.addEventListener('mouseup', onButtonUp);
 
@@ -412,7 +418,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     }
     if (!taught.has('walk')) {
       taught.add('walk');
-      setHelp('WASD to walk. Hold right-click to look closer. Esc for settings.');
+      setHelp('WASD to walk. Hold right-click to look closer. F for full screen, Esc for settings.');
       clearTimeout(helpTimer);
       helpTimer = window.setTimeout(() => setHelp(''), 5000);
     } else if (help.textContent === LOOK) setHelp('');
@@ -443,6 +449,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     if (active !== id || typing(event)) return;
     if (!sheet.hidden && ['Escape', 'KeyE', 'Space', 'Enter'].includes(event.code)) return closeSheet();
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // In full screen Chrome leaves Escape to the game: first it frees the mouse, then it leaves.
+    if (event.code === 'Escape') {
+      if (locked()) document.exitPointerLock();
+      else if (isFull()) leaveFull();
+      return;
+    }
+    if (event.code === 'KeyF' && !event.repeat) return void toggleFull();
     if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
     if (event.code === 'KeyE' && !event.repeat) {
       audio.resume();
@@ -1120,6 +1133,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
       listeners.delete(syncActive);
       offSettings();
       offTouch();
+      full.dispose();
       fingers.dispose();
       window.removeEventListener('mouseup', onButtonUp);
       if (active === id) active = null;

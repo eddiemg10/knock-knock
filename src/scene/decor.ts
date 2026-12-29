@@ -89,7 +89,7 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, block }:
       nail.rotation.x = Math.PI / 2;
       scene.add(nail);
     }
-    const peg = warm(0xb98d5a, 0.1, 0.8);
+    const peg = warm(0xc79c66, 0.1, 0.8);
     for (let i = 0; i < 7; i++) {
       const at = along((i + 0.7) / 7.4);
       const g = new THREE.Group();
@@ -109,11 +109,12 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, block }:
       dish(c, 1, 450, 220, 220);
       dish(c, 2, 310, 440, 190);
     });
-    hang(dishes, 0.2, 0.15, vec(2.14, 1.42, -1.296), 'south', 'Look at the drawing', { tilt: -0.04, pin: true });
+    hang(dishes, 0.2, 0.15, vec(2.13, 1.44, -1.292), 'south', 'Look at the drawing', { tilt: -0.04, pin: true });
 
     // A stand with nothing on it, and two plates.
     const stand = new THREE.Group();
-    stand.position.set(-1.02, 0.737, 0.22);
+    stand.position.set(1.4, 0.902, -1.6);
+    stand.scale.setScalar(0.86);
     const lathe = (points: [number, number][], m: THREE.Material) => new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 56), m);
     stand.add(lathe([[0, 0], [0.062, 0], [0.066, 0.005], [0.03, 0.016], [0.015, 0.04], [0.018, 0.078], [0.05, 0.088], [0.142, 0.09], [0.15, 0.1], [0.147, 0.104], [0.138, 0.097], [0, 0.096]], china));
     const glass = new THREE.MeshStandardMaterial({ color: 0xdfe8f0, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false });
@@ -126,10 +127,10 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, block }:
     stand.add(knob, flat(shadow(0.1, 0.1, 0.02, 0.6), 0, 0.001, 0));
     for (const y of [0, 0.011]) {
       const plate = lathe([[0, 0.004], [0.048, 0.004], [0.052, 0], [0.056, 0.005], [0.084, 0.014], [0.082, 0.017], [0.054, 0.009], [0, 0.008]], china);
-      plate.position.set(0.215, y, 0.14);
+      plate.position.set(-0.26, y, 0.13);
       stand.add(plate);
     }
-    stand.add(flat(shadow(0.12, 0.12, 0.018, 0.55), 0.217, 0.001, 0.142));
+    stand.add(flat(shadow(0.12, 0.12, 0.018, 0.55), -0.258, 0.001, 0.132));
     scene.add(stand);
 
     // An earlier try at the same trick: paper, browned by heat.
