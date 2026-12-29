@@ -168,6 +168,8 @@ export interface Session {
   close(): void | Promise<void>;
 }
 
+const LET_GO: readonly Intent[] = [{ type: 'oven/hold', on: false }, { type: 'candles/blow', on: false }];
+
 /**
  * The player who made the room runs the rules. The other player sends requests
  * and receives whole states, so the two screens cannot drift apart.
@@ -175,6 +177,10 @@ export interface Session {
 export function hostSession(transport: Transport, save: HostSave, events: SessionEvents): Session {
   let { state, guestToken } = save;
   const { role } = save;
+  /** Nobody can still be holding something after a reload or a lost connection. */
+  const letGo = (who: Role) => LET_GO.reduce((s, intent) => reduce(s, who, intent, Date.now()), state);
+  state = letGo(role);
+  state = letGo(otherRole(role));
   const log = [...save.log];
   let guest: string | null = null;
   const voice = voiceLink(transport, events);
@@ -202,6 +208,10 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
     if (guest) post({ t: 'state', state }, guest);
     events.onState(state, false);
   };
+  const guestLetsGo = () => {
+    const next = letGo(otherRole(role));
+    if (next !== state) commit(next, { by: otherRole(role), did: 'lets go' });
+  };
   const run = (by: Role, intent: Intent) => {
     const next = reduce(state, by, intent, Date.now());
     if (next !== state) commit(next, { by, did: describe(intent, by, next) });
@@ -213,6 +223,7 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
       if (message.v !== PROTOCOL) return post({ t: 'refused', reason: 'version' }, peer);
       // A seat is taken only while its owner is connected; the same guest may always return.
       if (guest && guest !== peer && message.token !== guestToken) return post({ t: 'refused', reason: 'full' }, peer);
+      if (guest !== peer) guestLetsGo();
       guest = peer;
       guestToken = message.token;
       persist();
@@ -228,6 +239,7 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
   transport.onLeave((peer) => {
     if (peer !== guest) return;
     guest = null;
+    guestLetsGo();
     voice.setPartner(null);
     events.onPose(null);
     events.onStatus('partner-left');
