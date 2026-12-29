@@ -1,9 +1,9 @@
 import type { Transport } from '../net/transport';
-import { initialState, reduce } from './reduce';
+import { initialState, nextTick, reduce, tick } from './reduce';
 import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 4;
 
 type Message =
   | { t: 'hello'; v: number; token: string }
@@ -25,10 +25,36 @@ export interface SessionEvents {
 }
 
 export interface HostSave {
+  /** The PROTOCOL that wrote it. A save from another version is not usable. */
+  v: number;
   role: Role;
   state: GameState;
   /** Identifies the guest who owns the other seat, so a reload keeps it. */
   guestToken: string | null;
+  /** Everything both players did, for looking back at a playtest. */
+  log: LogEntry[];
+}
+
+export interface LogEntry {
+  at: number;
+  by: Role | 'game';
+  did: string;
+  main: boolean;
+  load: number;
+  trips: number;
+}
+
+function describe(intent: Intent, { breakers }: GameState): string {
+  switch (intent.type) {
+    case 'breaker/toggle':
+      return `switch ${intent.index + 1} ${breakers.switches[intent.index] ? 'on' : 'off'}`;
+    case 'breaker/label':
+      return `label ${intent.index + 1} "${breakers.labels[intent.index]}"`;
+    case 'breaker/lift-main':
+      return 'lift main';
+    case 'stove/turn-knob':
+      return `knob ${breakers.knob.result}`;
+  }
 }
 
 export interface Session {
@@ -45,17 +71,35 @@ export interface Session {
 export function hostSession(transport: Transport, save: HostSave, events: SessionEvents): Session {
   let { state, guestToken } = save;
   const { role } = save;
+  const log = [...save.log];
   let guest: string | null = null;
 
   const post = (message: Message, peer: string) => transport.send(message, peer);
-  const persist = () => events.onSave?.({ role, state, guestToken });
-  const run = (by: Role, intent: Intent) => {
-    const next = reduce(state, by, intent);
-    if (next === state) return;
+  const persist = () => events.onSave?.({ v: PROTOCOL, role, state, guestToken, log });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    clearTimeout(timer);
+    const due = nextTick(state);
+    if (due === null) return;
+    timer = setTimeout(() => {
+      const now = Date.now();
+      const next = tick(state, now);
+      if (next === state) schedule(); // the timer fired a hair early
+      else commit(next, { by: 'game', did: 'main trips' });
+    }, Math.max(0, due - Date.now()));
+  };
+  const commit = (next: GameState, entry: Pick<LogEntry, 'by' | 'did'>) => {
+    const { main, load, trips } = next.breakers;
+    log.push({ at: Date.now(), ...entry, main, load, trips });
     state = next;
+    schedule();
     persist();
     if (guest) post({ t: 'state', state }, guest);
     events.onState(state, false);
+  };
+  const run = (by: Role, intent: Intent) => {
+    const next = reduce(state, by, intent, Date.now());
+    if (next !== state) commit(next, { by, did: describe(intent, next) });
   };
 
   transport.onMessage((raw, peer) => {
@@ -82,11 +126,15 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
   events.onStatus('waiting');
   events.onState(state, true);
   persist();
+  schedule();
   return {
     role,
     dispatch: (intent) => run(role, intent),
     sendPose: (pose) => guest && post({ t: 'pose', pose }, guest),
-    close: () => transport.close(),
+    close() {
+      clearTimeout(timer);
+      transport.close();
+    },
   };
 }
 
@@ -103,8 +151,10 @@ export function guestSession(transport: Transport, token: string, events: Sessio
       role = message.role;
       events.onStatus('playing');
       events.onState(message.state, true);
-    } else if (message?.t === 'refused' && !host) events.onStatus(message.reason);
-    else if (peer === host && message?.t === 'state') events.onState(message.state, false);
+    } else if (message?.t === 'refused' && !host) {
+      events.onStatus(message.reason);
+      transport.close(); // or this tab could take the seat while the host reloads
+    } else if (peer === host && message?.t === 'state') events.onState(message.state, false);
     else if (peer === host && message?.t === 'pose') events.onPose(message.pose);
   });
   transport.onLeave((peer) => {
@@ -125,4 +175,4 @@ export function guestSession(transport: Transport, token: string, events: Sessio
   };
 }
 
-export const newHostSave = (role: Role): HostSave => ({ role, state: initialState(), guestToken: null });
+export const newHostSave = (role: Role): HostSave => ({ v: PROTOCOL, role, state: initialState(), guestToken: null, log: [] });

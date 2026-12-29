@@ -16,3 +16,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid #e8b45a; outline-
 .debug-scene { height: 100%; overflow: auto; padding: 5rem 1.25rem 1.25rem; }
 .debug-list { display: grid; gap: 0.5rem; max-width: 16rem; }
 .debug-list [aria-pressed='true'], .debug-list [data-on='true'] { color: #ffcf70; }
+.debug-row { display: grid; grid-template-columns: 1fr 7rem; gap: 0.5rem; }
+.debug-row input { min-width: 0; }
+.debug-list { max-width: 22rem; margin: 1rem 0; }
+button:disabled { opacity: 0.5; cursor: default; }
+a { color: #ffcf70; }
+.hint { position: absolute; z-index: 10; right: 1rem; bottom: 1rem; max-width: min(22rem, calc(100% - 2rem)); }
+.hint[hidden] { display: none; }
+.highlight { color: #ffcf70; }

@@ -11,13 +11,15 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e": "node e2e/two-players.mjs"
   },
   "devDependencies": {
     "@types/three": "^0.188.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "8.23.4"
   },
   "dependencies": {
     "three": "0.188.0",

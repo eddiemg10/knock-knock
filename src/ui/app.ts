@@ -1,6 +1,7 @@
-import { guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
+import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
 import { loopbackPair, type Transport } from '../net/transport';
+import { FRIDGE_HINT } from '../puzzles/breakers';
 import { createScene } from '../scene';
 import type { Scene } from '../scene/api';
 
@@ -77,7 +78,9 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const stage = el('div', { className: 'stage' });
   const bar = el('div', { className: 'status', hidden: true });
   bar.setAttribute('role', 'status');
-  parent.append(el('div', { className: 'game' }, stage, bar));
+  const hint = el('button', { type: 'button', className: 'hint', hidden: true }, 'Hint (H)');
+  hint.onclick = () => (hint.textContent = FRIDGE_HINT);
+  parent.append(el('div', { className: 'game' }, stage, bar, hint));
 
   let scene: Scene | null = null;
   let session: Session | null = null;
@@ -98,6 +101,30 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     };
     return copy;
   };
+  /** Only the host has the log, so only the host is offered it. */
+  let save: HostSave | null = null;
+  const showSolved = () => {
+    const first = save?.log[0];
+    const won = save?.log.find((entry) => entry.did === 'knob LIT');
+    if (!first || !won) return;
+    const seconds = Math.round((won.at - first.at) / 1000);
+    const copy = el('button', { type: 'button' }, 'Copy play log');
+    copy.onclick = async () => {
+      const text = save!.log
+        .map((e) => `${((e.at - first.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`)
+        .join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = 'Copied';
+      } catch {
+        console.log(text);
+        copy.textContent = 'See the browser console';
+      }
+    };
+    const close = el('button', { type: 'button' }, 'Close');
+    close.onclick = () => say();
+    say(`Solved in ${Math.floor(seconds / 60)} min ${seconds % 60} s.`, copy, close);
+  };
   const show = (status: Status) => {
     if (status === 'playing') say();
     else if (status === 'waiting') say(`Waiting for the other player. Room ${roomCode}`, invite());
@@ -113,10 +140,19 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       if (!role) return;
       scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent) });
       scene.applyState(state, { initial });
+      hint.hidden = role !== 'kitchen' || !state.breakers.fridgeHint;
+      if (state.breakers.solved && !wasSolved && !initial) showSolved();
+      wasSolved = state.breakers.solved;
     },
     onPose: (pose) => scene?.setRemotePlayer(pose),
   };
   let pendingRole: Role | null = null;
+  let wasSolved = false;
+
+  // A key as well, because a first-person scene captures the mouse.
+  window.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() === 'h' && !(event.target instanceof HTMLInputElement) && !hint.hidden) hint.click();
+  });
 
   const timer = setInterval(() => scene && session?.sendPose(scene.getPose()), POSE_INTERVAL_MS);
   window.addEventListener('pagehide', () => {
@@ -126,9 +162,15 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
 
   return {
     say,
-    host(transport: Transport, save: HostSave, onSave?: (save: HostSave) => void) {
-      pendingRole = save.role;
-      session = hostSession(transport, save, { ...events, onSave });
+    host(transport: Transport, from: HostSave, onSave?: (save: HostSave) => void) {
+      pendingRole = from.role;
+      session = hostSession(transport, from, {
+        ...events,
+        onSave(next) {
+          save = next;
+          onSave?.(next);
+        },
+      });
     },
     join(transport: Transport, token: string) {
       session = guestSession(transport, token, events);
@@ -152,7 +194,8 @@ async function playOnline(app: HTMLElement, code: string) {
 
   const hostKey = `host:${code}`;
   const save = store.get<HostSave>(hostKey);
-  if (save) player.host(transport, save, (next) => store.set(hostKey, next));
+  // After an update an old save can't be read, but the room and the chosen side still stand.
+  if (save) player.host(transport, save.v === PROTOCOL ? save : newHostSave(save.role), (next) => store.set(hostKey, next));
   else {
     const token = store.get<string>('token') ?? crypto.randomUUID();
     store.set('token', token);

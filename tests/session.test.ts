@@ -39,17 +39,19 @@ test('a guest intent runs on the host and both sides end up equal', async () => 
   await settle();
   guest.dispatch({ type: 'breaker/toggle', index: 2 });
   await settle();
-  expect(h.seen.states.at(-1)!.breakers.switches[2]).toBe(true);
+  expect(h.seen.states.at(-1)!.breakers.switches[2]).toBe(false);
   expect(g.seen.states.at(-1)).toEqual(h.seen.states.at(-1));
   expect(g.seen.initial.at(-1)).toBe(false);
 });
 
-test('the kitchen cannot flip the living room switches', async () => {
+test('the kitchen can turn the knob but not flip the switches', async () => {
   const [a] = loopbackPair();
   const h = recorder();
   const host = hostSession(a, newHostSave('kitchen'), h.events);
   host.dispatch({ type: 'breaker/toggle', index: 0 });
   expect(h.seen.states).toHaveLength(1);
+  host.dispatch({ type: 'stove/turn-knob' });
+  expect(h.seen.states.at(-1)!.breakers.knob.result).toBe('DEAD');
 });
 
 test('a host reload carries on from the save', () => {
@@ -57,5 +59,20 @@ test('a host reload carries on from the save', () => {
   hostSession(loopbackPair()[0], newHostSave('living'), h.events).dispatch({ type: 'breaker/toggle', index: 1 });
   const again = recorder();
   hostSession(loopbackPair()[0], JSON.parse(JSON.stringify(h.seen.save)), again.events);
-  expect(again.seen.states[0]!.breakers.switches[1]).toBe(true);
+  expect(again.seen.states[0]!.breakers.switches[1]).toBe(false);
+});
+
+test('the host trips an overloaded main after a second, and the guest sees it', async () => {
+  const [a, b] = loopbackPair();
+  const h = recorder();
+  const g = recorder();
+  hostSession(a, newHostSave('kitchen'), h.events);
+  const guest = guestSession(b, 'g', g.events);
+  await settle();
+  guest.dispatch({ type: 'breaker/lift-main' });
+  await settle();
+  expect(g.seen.states.at(-1)!.breakers.main).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  expect(g.seen.states.at(-1)!.breakers).toMatchObject({ main: false, trips: 1 });
+  expect(h.seen.save!.log.at(-1)).toMatchObject({ by: 'game', did: 'main trips' });
 });
