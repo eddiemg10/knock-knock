@@ -1,16 +1,24 @@
 import { expect, test } from 'vitest';
-import { guestSession, hostSession, newHostSave, type HostSave, type SessionEvents, type Status } from '../src/core/session';
-import type { GameState } from '../src/core/types';
-import { loopbackPair } from '../src/net/transport';
+import { PROTOCOL, guestSession, hostSession, newHostSave as freshSave, spectatorSession, type HostSave, type Newcomer, type SessionEvents, type SpectatorEvents, type Status, type Visitor } from '../src/core/session';
+import type { GameState, Pose, Role, Seen } from '../src/core/types';
+import { loopbackPair, loopbackRoom, type Transport } from '../src/net/transport';
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 25));
+
+const known = (token: string): Newcomer => ({ token, name: token, known: true });
+const stranger = (token: string): Newcomer => ({ token, name: token, known: false });
+/** With the second player already let in. */
+const newHostSave: typeof freshSave = (...args) => ({ ...freshSave(...args), guest: { token: 'g', name: 'g' } });
 
 function recorder() {
-  const seen = { states: [] as GameState[], initial: [] as boolean[], status: [] as Status[], save: null as HostSave | null };
+  const seen = { states: [] as GameState[], initial: [] as boolean[], status: [] as Status[], save: null as HostSave | null, visitors: [] as Visitor[], watched: [] as (string | null)[], voices: [] as (MediaStream | null)[], said: [] as string[] };
   const events: SessionEvents = {
     onState: (state, initial) => void (seen.states.push(state), seen.initial.push(initial)),
     onStatus: (status) => void seen.status.push(status),
-    onPose: () => {},
+    onVisitors: (visitors) => void (seen.visitors = visitors),
+    onWatched: (name) => void seen.watched.push(name),
+    onVoice: (stream) => void seen.voices.push(stream),
+    onSay: (text) => void seen.said.push(text),
     onSave: (save) => void (seen.save = save),
   };
   return { seen, events };
@@ -22,7 +30,7 @@ test('a guest gets the opposite room and the state so far', async () => {
   const g = recorder();
   const host = hostSession(a, newHostSave('living', 1, true), h.events);
   host.dispatch({ type: 'breaker/toggle', index: 2 });
-  const guest = guestSession(b, 'g', g.events);
+  const guest = guestSession(b, known('g'), g.events);
   await settle();
   expect(guest.role).toBe('kitchen');
   expect(g.seen.states.at(-1)).toEqual(h.seen.states.at(-1));
@@ -35,7 +43,7 @@ test('a guest intent runs on the host and both sides end up equal', async () => 
   const h = recorder();
   const g = recorder();
   hostSession(a, newHostSave('kitchen', 1, true), h.events);
-  const guest = guestSession(b, 'g', g.events);
+  const guest = guestSession(b, known('g'), g.events);
   await settle();
   guest.dispatch({ type: 'breaker/toggle', index: 2 });
   await settle();
@@ -68,7 +76,7 @@ test('the host trips an overloaded main after a second, and the guest sees it', 
   const h = recorder();
   const g = recorder();
   hostSession(a, newHostSave('kitchen', 1, true), h.events);
-  const guest = guestSession(b, 'g', g.events);
+  const guest = guestSession(b, known('g'), g.events);
   await settle();
   guest.dispatch({ type: 'breaker/lift-main' });
   await settle();
@@ -76,4 +84,226 @@ test('the host trips an overloaded main after a second, and the guest sees it', 
   await new Promise((resolve) => setTimeout(resolve, 1100));
   expect(g.seen.states.at(-1)!.breakers).toMatchObject({ main: false, trips: 1 });
   expect(h.seen.save!.log.at(-1)).toMatchObject({ by: 'game', did: 'main trips' });
+});
+
+function spectator() {
+  const seen = { states: [] as GameState[], status: [] as Status[], cast: [] as [Record<Role, boolean>, Partial<Record<Role, string>>][], poses: [] as [Role, Pose][], sees: {} as Partial<Record<Role, Seen>>, voices: {} as Partial<Record<Role, MediaStream | null>>, said: [] as string[] };
+  const events: SpectatorEvents = {
+    onState: (state) => void seen.states.push(state),
+    onStatus: (status) => void seen.status.push(status),
+    onCast: (here, names) => void seen.cast.push([here, names]),
+    onPose: (role, _, pose) => void seen.poses.push([role, pose]),
+    onSeen: (role, what) => void (seen.sees[role] = what),
+    onVoice: (role, stream) => void (seen.voices[role] = stream),
+    onSaid: (role, text) => void seen.said.push(`${role}: ${text}`),
+  };
+  return { seen, events };
+}
+/** Everything that reaches a transport, in either way. */
+function tapped(transport: Transport) {
+  const got: { t: string }[] = [];
+  const streams: MediaStream[] = [];
+  transport.onMessage((message) => got.push(message as { t: string }));
+  transport.onStream!((stream) => streams.push(stream));
+  return { got, streams };
+}
+const mic = (name: string) => ({ name }) as unknown as MediaStream;
+const pose = (x: number): Pose => ({ position: [x, 1.5, 0], yaw: 1, pitch: 0, fov: 62 });
+
+test('a stranger gets nothing until the host says yes, and is not asked about twice', async () => {
+  const room = loopbackRoom();
+  const h = recorder();
+  const g = recorder();
+  const host = hostSession(room.join('h'), freshSave('living', 1, true), h.events);
+  host.setVoice(mic('host'));
+  const end = room.join('s');
+  const { got, streams } = tapped(end);
+  const guest = guestSession(end, { token: 'secret', name: '  <b>Sam</b>\u202e and a very long name  ', known: false }, g.events);
+  guest.setVoice(mic('guest'));
+  await settle();
+  expect(h.seen.visitors).toEqual([{ id: 's', name: '<b>Sam</b> and a ver', as: 'player' }]);
+  host.dispatch({ type: 'breaker/toggle', index: 2 });
+  await settle();
+  expect(got.map(({ t }) => t)).toEqual(['host', 'asked']);
+  expect(streams).toEqual([]);
+  expect(h.seen.voices).toEqual([]);
+  expect(g.seen.status).toEqual(['waiting', 'asking']);
+  host.answer('s', true);
+  await settle();
+  expect(h.seen.visitors).toEqual([]);
+  expect(g.seen.status.at(-1)).toBe('playing');
+  expect(g.seen.states.at(-1)).toEqual(h.seen.states.at(-1));
+  expect(streams).toHaveLength(1);
+  expect(h.seen.voices).toHaveLength(1);
+  expect(h.seen.save!.guest!.token).toBe('secret');
+});
+
+test('someone turned away is told, gets nothing, and cannot ask again on the same connection', async () => {
+  const room = loopbackRoom();
+  const h = recorder();
+  const g = recorder();
+  const host = hostSession(room.join('h'), freshSave('living', 1, true), h.events);
+  const end = room.join('s');
+  const { got } = tapped(end);
+  guestSession(end, stranger('x'), g.events);
+  await settle();
+  host.answer('s', false);
+  await settle();
+  expect(g.seen.status.at(-1)).toBe('declined');
+  expect(g.seen.states).toEqual([]);
+  expect(got.map(({ t }) => t)).toEqual(['host', 'asked', 'refused']);
+  const stubborn = room.join('t');
+  await settle();
+  const ask = () => stubborn.send({ t: 'in', token: 'y', name: 'y', as: 'player' }, 'h');
+  ask();
+  ask();
+  await settle();
+  expect(h.seen.visitors).toHaveLength(1);
+  host.answer('t', false);
+  ask();
+  await settle();
+  expect(h.seen.visitors).toEqual([]);
+});
+
+async function threeOfUs() {
+  const room = loopbackRoom();
+  const h = recorder();
+  const g = recorder();
+  const s = spectator();
+  const host = hostSession(room.join('h'), newHostSave('living', 1, true), h.events);
+  const guest = guestSession(room.join('g'), known('g'), g.events);
+  host.setVoice(mic('host'));
+  guest.setVoice(mic('guest'));
+  await settle();
+  const end = room.join('s');
+  const tap = tapped(end);
+  const watching = spectatorSession(end, stranger('s'), s.events);
+  await settle();
+  return { room, h, g, s, host, guest, tap, watching, end };
+}
+
+test('a spectator waits for a yes, then sees and hears both players', async () => {
+  const { h, g, s, host, guest, tap } = await threeOfUs();
+  expect(h.seen.visitors).toEqual([{ id: 's', name: 's', as: 'spectator' }]);
+  guest.sendPose(pose(1));
+  host.say('private');
+  await settle();
+  expect(tap.streams).toEqual([]);
+  expect(tap.got.map(({ t }) => t).sort()).toEqual(['asked', 'hello', 'host']);
+  expect(g.seen.watched.at(-1)).toBe(null);
+
+  host.answer('s', true);
+  await settle();
+  expect(s.seen.states.at(-1)).toEqual(h.seen.states.at(-1));
+  expect(h.seen.watched.at(-1)).toBe('s');
+  expect(g.seen.watched.at(-1)).toBe('s');
+  expect(s.seen.voices).toEqual({ living: mic('host'), kitchen: mic('guest') });
+  expect(s.seen.cast.at(-1)).toEqual([{ living: true, kitchen: true }, { kitchen: 'g' }]);
+
+  guest.dispatch({ type: 'stove/turn-knob' });
+  host.sendPose(pose(3));
+  guest.sendPose(pose(4));
+  guest.sendSeen({ paper: 'note' });
+  host.say('hello');
+  guest.say('hi');
+  await settle();
+  expect(s.seen.states.at(-1)!.breakers.knob.turns).toBe(1);
+  expect(s.seen.poses).toEqual([['living', pose(3)], ['kitchen', pose(4)]]);
+  expect(s.seen.sees.kitchen).toEqual({ paper: 'note' });
+  expect(s.seen.said).toEqual(['living: hello', 'kitchen: hi']);
+});
+
+test('a spectator cannot act, speak, or be heard, and there is only one', async () => {
+  const { room, h, g, host, end } = await threeOfUs();
+  host.answer('s', true);
+  await settle();
+  const before = h.seen.states.length;
+  for (const to of ['h', 'g']) {
+    end.send({ t: 'intent', intent: { type: 'breaker/toggle', index: 2 } }, to);
+    end.send({ t: 'say', text: 'the answer is 4' }, to);
+    end.sendStream!(mic('spectator'), to);
+  }
+  await settle();
+  expect(h.seen.states).toHaveLength(before);
+  expect([...h.seen.said, ...g.seen.said]).toEqual([]);
+  expect(h.seen.voices).toEqual([mic('guest')]);
+  expect(g.seen.voices).toEqual([mic('host')]);
+  const second = spectator();
+  spectatorSession(room.join('s2'), stranger('s2'), second.events);
+  await settle();
+  expect(second.seen.status.at(-1)).toBe('watched');
+  expect(second.seen.states).toEqual([]);
+});
+
+test('a spectator leaving changes nothing for the players, and comes back without asking', async () => {
+  const { room, h, g, host, guest, watching } = await threeOfUs();
+  host.answer('s', true);
+  await settle();
+  const [states, statuses] = [h.seen.states.length, h.seen.status.length];
+  void watching.close();
+  await settle();
+  expect(h.seen.states).toHaveLength(states);
+  expect(h.seen.status).toHaveLength(statuses);
+  expect(g.seen.watched.at(-1)).toBe(null);
+  const again = spectator();
+  spectatorSession(room.join('s-again'), known('s'), again.events);
+  await settle();
+  expect(again.seen.status.at(-1)).toBe('playing');
+  expect(h.seen.visitors).toEqual([]);
+  guest.sendPose(pose(5));
+  await settle();
+  expect(again.seen.poses).toEqual([['kitchen', pose(5)]]);
+});
+
+test('where the spectator and the second player cannot connect, the host passes the camera on', async () => {
+  const room = loopbackRoom();
+  const s = spectator();
+  const h = recorder();
+  const host = hostSession(room.join('h'), newHostSave('living', 1, true), h.events);
+  const end = room.join('g');
+  const guest = guestSession({ ...end, sendQuick: (n, peer) => peer !== 's' && end.sendQuick(n, peer) }, known('g'), recorder().events);
+  spectatorSession(room.join('s'), stranger('s'), s.events);
+  await settle();
+  host.answer('s', true);
+  await settle();
+  guest.sendPose(pose(6));
+  await settle();
+  expect(s.seen.poses).toEqual([['kitchen', pose(6)]]);
+});
+
+test('a host that vanished without a goodbye is replaced by the one that proves itself, and by nobody else', async () => {
+  const room = loopbackRoom();
+  const h = recorder();
+  const g = recorder();
+  hostSession(room.join('h'), newHostSave('living', 1, true), h.events);
+  const guest = guestSession(room.join('g'), known('g'), g.events);
+  await settle();
+  const statuses = g.seen.status.length;
+
+  const thief = room.join('thief');
+  const { got } = tapped(thief);
+  await settle();
+  thief.send({ t: 'host', proofs: ['guess'] }, 'g');
+  thief.send({ t: 'welcome', role: 'kitchen', state: h.seen.states[0] }, 'g');
+  await settle();
+  expect(got.every(({ t }) => t === 'hello')).toBe(true); // never the token
+
+  const back = recorder();
+  hostSession(room.join('h2'), JSON.parse(JSON.stringify(h.seen.save)), back.events); // 'h' never left
+  await settle();
+  expect(g.seen.status.slice(statuses)).toEqual(['playing']);
+  guest.dispatch({ type: 'stove/turn-knob' });
+  await settle();
+  expect(back.seen.states.at(-1)!.breakers.knob.turns).toBe(1);
+  expect(h.seen.states.at(-1)!.breakers.knob.turns).toBe(0);
+});
+
+test('a page from another version is told so', async () => {
+  const room = loopbackRoom();
+  hostSession(room.join('h'), newHostSave('living', 1, true), recorder().events);
+  const old = room.join('old');
+  const { got } = tapped(old);
+  old.onJoin((peer) => old.send({ t: 'hello', v: PROTOCOL - 1, token: 'g' }, peer));
+  await settle();
+  expect(got).toEqual([{ t: 'refused', reason: 'version' }]);
 });

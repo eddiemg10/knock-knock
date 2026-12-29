@@ -306,9 +306,17 @@ export interface GameState {
   ending: EndingState;
 }
 
-/** Where a player stands and looks. Cosmetic: never affects the rules. */
+/** A player's own camera, so that a spectator sees what they see. Cosmetic: never affects the rules. */
 export interface Pose {
   position: [x: number, y: number, z: number];
   yaw: number;
   pitch: number;
+  /** Vertical field of view in degrees. It narrows when they look closely. */
+  fov: number;
 }
+
+/**
+ * What only one player's own screen knows, for a spectator: the note in their hand, a page they have
+ * open. Plain JSON, made and read by the scene. It comes from another browser, so check it before use.
+ */
+export type Seen = Record<string, unknown>;
