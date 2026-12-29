@@ -35,6 +35,11 @@ export const HINTS: Record<PuzzleId, PuzzleHints> = {
   oven: { together: true, lines: oven.HINTS },
 };
 
+/** Where the published game ends. The rules go on to the candles; this moves there when the oven's rooms are drawn. */
+export const ENDS_AFTER: 'fellows' | 'ending' = 'fellows';
+export const finished = ({ fellows, ending }: Pick<GameState, 'fellows' | 'ending'>, after: 'fellows' | 'ending' = ENDS_AFTER): boolean =>
+  after === 'fellows' ? fellows.solved : ending.won;
+
 /** The puzzle both players are on, or null between puzzles. */
 export function currentPuzzle(state: GameState): PuzzleId | null {
   if (!opening.canTalk(state.opening)) return 'opening';
@@ -45,7 +50,7 @@ export function currentPuzzle(state: GameState): PuzzleId | null {
   if (!state.cups.solved) return 'cups';
   if (!state.mixing.solved) return 'mixing';
   if (!state.fellows.solved) return 'fellows';
-  return state.oven.baking ? null : 'oven';
+  return finished(state) || state.oven.baking ? null : 'oven';
 }
 
 const none = (puzzle: PuzzleId | null, since: number | null): HintState => ({

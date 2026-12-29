@@ -19,7 +19,9 @@ import { makeFlame, useLightmaps, type LightRig } from './materials';
 import { createCupboard } from './cupboard';
 import { decorate } from './decor';
 import { createDesk } from './desk';
+import { createFellows } from './fellows';
 import { createLevel } from './level';
+import { createMixing } from './mixing';
 import { createOpening, type Facing, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
@@ -126,7 +128,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   const firstState = new Promise<GameState>((resolve) => (arrived = resolve));
   let opening: ReturnType<typeof createOpening> | null = null;
   let level: ReturnType<typeof createLevel> | null = null;
-  /** The later puzzles' props, all driven the same way. */
+  /** Puzzles that only need the state and the time. */
   const parts: { apply(state: GameState, initial: boolean): void; update(dt: number, now: number): void }[] = [];
   const targets: Target[] = [];
   const time = { value: 0 };
@@ -943,6 +945,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, show, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
     level = createLevel({ role, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, show, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook } : {} }, state);
     for (const part of [cupboard, desk]) if (part) parts.push(part);
+    parts.push(
+      createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, show }),
+      createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }),
+    );
     opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => holding() === 'key' });
     if (muted) opening.setMuted(true);
     if (waiting) {
