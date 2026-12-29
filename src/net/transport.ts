@@ -1,3 +1,5 @@
+import type { SameNetwork } from './diagnose';
+
 /** Moves JSON messages between browsers. Knows nothing about the game. */
 export interface Transport {
   send(message: unknown, peer?: string): void;
@@ -8,13 +10,17 @@ export interface Transport {
   /** Live audio to one peer. Missing where there is no second person, as in solo play. */
   sendStream?(stream: MediaStream, peer: string): void;
   onStream?(handler: (stream: MediaStream, peer: string) => void): void;
-  close(): void;
+  /** Resolves once the room can be joined again. */
+  close(): void | Promise<void>;
 }
 
 export interface TransportError {
   /** no-relay: could not reach any meeting point. no-route: found each other, could not connect. */
   kind: 'no-relay' | 'no-route' | 'other';
   message: string;
+  /** no-route only: whether both players seem to be on one network, and a summary for a bug report. */
+  network?: SameNetwork;
+  details?: string;
 }
 
 /** Two connected ends in one page, for solo play and tests. Delivery is async, like the real thing. */

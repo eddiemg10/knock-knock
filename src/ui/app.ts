@@ -1,13 +1,13 @@
 import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
-import { loopbackPair, type Transport } from '../net/transport';
+import { openMicrophone } from '../net/microphone';
+import { loopbackPair, type Transport, type TransportError } from '../net/transport';
 import { FRIDGE_HINT } from '../puzzles/breakers';
 import { OPENING_HINTS } from '../puzzles/opening';
 import { createScene } from '../scene';
 import type { Scene } from '../scene/api';
 import { createRadio } from './radio';
 
-const POSE_INTERVAL_MS = 100;
 /** How long a tin stays shut before the player is offered a hint. A guess until people have played it. */
 const OPENING_HINT_MS = 3 * 60_000;
 /** No look-alike characters, because people read these out loud. 32^8 rooms, so they cannot be guessed. */
@@ -145,7 +145,9 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     say(`Solved in ${Math.floor(seconds / 60)} min ${seconds % 60} s.`, copy, close);
   };
   let hintTimer: number | undefined;
+  let playing = false;
   const show = (status: Status) => {
+    playing = status === 'playing';
     radio.setConnected(status === 'playing');
     if (status === 'playing') {
       say();
@@ -187,15 +189,19 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     if (event.key.toLowerCase() === 'h' && !(event.target instanceof HTMLInputElement) && !hint.hidden) hint.click();
   });
 
-  const timer = setInterval(() => scene && session?.sendPose(scene.getPose()), POSE_INTERVAL_MS);
+  // Nobody sends poses yet: the players can't see each other, and a relay's free allowance is small.
   window.addEventListener('pagehide', () => {
-    clearInterval(timer);
     radio.close();
     session?.close();
   });
 
   return {
     say,
+    get playing() {
+      return playing;
+    },
+    /** The game state and the scene stay; only the connection goes. */
+    disconnect: () => session?.close(),
     host(transport: Transport, from: HostSave, onSave?: (save: HostSave) => void) {
       pendingRole = from.role;
       session = hostSession(transport, from, {
@@ -217,24 +223,67 @@ async function playOnline(app: HTMLElement, code: string) {
   const player = mountPlayer(app, code);
   player.say('Connecting...');
   const { trysteroTransport } = await import('../net/trystero');
-  const transport = trysteroTransport(code);
-  transport.onError((error) => {
-    if (error.kind === 'no-relay')
-      player.say('Could not reach the internet services that introduce players. Check your connection, then reload.');
-    else if (error.kind === 'no-route')
-      player.say('Found the other player, but your two networks will not connect directly. Try a phone hotspot on one side.');
-    else console.warn(error.message);
-  });
 
   const hostKey = `host:${code}`;
-  const save = store.get<HostSave>(hostKey);
+  let save = store.get<HostSave>(hostKey);
   // After an update an old save can't be read, but the room and the chosen side still stand.
-  if (save) player.host(transport, save.v === PROTOCOL ? save : newHostSave(save.role, skipping()), (next) => store.set(hostKey, next));
-  else {
-    const token = store.get<string>('token') ?? crypto.randomUUID();
-    store.set('token', token);
-    player.join(transport, token);
-  }
+  if (save && save.v !== PROTOCOL) save = newHostSave(save.role, skipping());
+  const token = store.get<string>('token') ?? crypto.randomUUID();
+  if (!save) store.set('token', token);
+
+  const connect = () => {
+    const transport = trysteroTransport(code);
+    transport.onError((error) => {
+      if (player.playing) return; // someone else's trouble, such as a third person who can't get in
+      if (error.kind === 'no-relay')
+        player.say('Could not reach the internet services that introduce players. Check your connection, then reload.');
+      else if (error.kind === 'no-route') player.say(...explainNoRoute(error, retry));
+      else console.warn(error.message);
+    });
+    if (save)
+      player.host(transport, save, (next) => {
+        save = next;
+        store.set(hostKey, next);
+      });
+    else player.join(transport, token);
+  };
+  /** With `microphone`, browsers stop hiding this device's local address, which gets past many home routers. */
+  const retry = async (microphone: boolean) => {
+    const mic = microphone ? await openMicrophone() : null;
+    player.say('Trying again...');
+    await player.disconnect();
+    connect();
+    if (!(mic instanceof MediaStream)) return;
+    // Safari hides the address again once the microphone is off, so hold it until they are connected.
+    const release = setInterval(() => {
+      if (!player.playing) return;
+      clearInterval(release);
+      mic.getTracks().forEach((track) => track.stop());
+    }, 1000);
+  };
+  connect();
+}
+
+/** What went wrong and what to do about it, most useful step first. */
+function explainNoRoute({ network, details }: TransportError, retry: (microphone: boolean) => Promise<void>): (Node | string)[] {
+  const button = (text: string, microphone: boolean) => {
+    const node = el('button', { type: 'button' }, text);
+    node.onclick = () => {
+      node.disabled = true;
+      void retry(microphone);
+    };
+    return node;
+  };
+  const why = el('p', {});
+  why.textContent =
+    network === 'same'
+      ? "Found the other player, and you seem to be on the same Wi-Fi, but your devices can't reach each other. If either one uses a VPN, turn it off. If not, allowing the microphone often fixes it. The game asks for it later anyway."
+      : network === 'different'
+        ? 'Found the other player, but your two networks block a direct connection. If either device uses a VPN, turn it off. If not, put both on the same Wi-Fi or phone hotspot.'
+        : 'Found the other player, but a direct connection was blocked. If either device uses a VPN, turn it off. If not, put both on the same Wi-Fi or phone hotspot.';
+  const also = el('p', { className: 'small' }, 'Also worth trying: turn off iCloud Private Relay, and avoid guest Wi-Fi, which often keeps devices apart.');
+  const more = el('details', { className: 'small' }, el('summary', {}, 'Details for a bug report'), details ?? 'none');
+  return [why, ...(network === 'different' ? [button('Try again', false)] : [button('Allow microphone and try again', true), button('Just try again', false)]), also, more];
 }
 
 function playSolo(app: HTMLElement) {

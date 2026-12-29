@@ -1,4 +1,5 @@
 import { joinRoom } from 'trystero';
+import { compare, describe, watchedPeerConnection, type Offered } from './diagnose';
 import type { Transport } from './transport';
 
 /**
@@ -10,20 +11,29 @@ import type { Transport } from './transport';
 const APP_ID = 'eddiemg10/knock-knock';
 
 /**
- * Optional TURN relay for the minority of network pairs that cannot connect
- * directly. Build-time variable holding a JSON array of RTCIceServer. It ends up
- * in public code, so only ever use a plan that cannot charge money.
+ * Optional TURN relay, for pairs of networks that cannot connect directly. It is
+ * used only when a direct path fails, and passes on encrypted data it can't read.
+ * The login ends up in public code, so anyone could use up its allowance: only
+ * ever use a plan with no card and no balance, which has nothing to charge.
  */
-const turnConfig = import.meta.env.VITE_TURN ? JSON.parse(import.meta.env.VITE_TURN) : undefined;
+const { VITE_TURN_USERNAME: username, VITE_TURN_PASSWORD: credential, VITE_TURN_URLS } = import.meta.env;
+const TURN_URLS =
+  VITE_TURN_URLS ||
+  // Metered's free plan. Port 443 over TLS gets through networks that allow only web traffic.
+  'turn:standard.relay.metered.ca:80,turn:standard.relay.metered.ca:80?transport=tcp,turn:standard.relay.metered.ca:443,turns:standard.relay.metered.ca:443?transport=tcp';
+const turnConfig = username && credential ? [{ urls: TURN_URLS.split(','), username, credential }] : undefined;
 
 /** Tests point this at a relay on localhost. */
 const relayUrl = import.meta.env.VITE_RELAY_URL as string | undefined;
 
 export function trysteroTransport(roomCode: string): Transport {
+  /** The latest attempt. Read only when it fails, because addresses keep arriving until then. */
+  let attempt: [mine: Offered, theirs: Offered] | undefined;
   const room = joinRoom(
     {
       appId: APP_ID,
       identity: 'none', // two tabs on one computer count as two players
+      rtcPolyfill: watchedPeerConnection((mine, theirs) => void (attempt = [mine, theirs])),
       ...(turnConfig && { turnConfig }),
       ...(relayUrl && { relayConfig: { urls: [relayUrl] } }),
     },
@@ -45,11 +55,13 @@ export function trysteroTransport(roomCode: string): Transport {
         handler({
           kind: code === 'relay-failed' ? 'no-relay' : code === 'peer-connect-failed' ? 'no-route' : 'other',
           message: error.message,
+          network: attempt && compare(...attempt),
+          details: attempt && `${describe(...attempt)}; relay ${turnConfig ? 'set up' : 'not set up'}`,
         });
       }),
     sendStream: (stream, peer) =>
       void room.addStream(stream, { target: peer }).catch((error: unknown) => console.warn('voice failed', error)),
     onStream: (handler) => void room.onPeerStream((stream, { peerId }) => handler(stream, peerId), { replay: true }),
-    close: () => void room.leave(),
+    close: () => room.leave(),
   };
 }
