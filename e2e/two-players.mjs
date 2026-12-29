@@ -25,7 +25,7 @@ const cleanup = () =>
   })());
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => void cleanup().then(() => process.exit(130)));
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 /** Not `vite preview`: that exits on SIGTERM by itself, before our cleanup is done. */
 async function serve(dir) {
   const server = createServer(async (request, response) => {
@@ -151,7 +151,7 @@ async function main() {
   const b = await newPlayer(browser, 'B');
 
   await step('1 A makes a room in the living room, B opens the link and lands in the kitchen', async () => {
-    await a.page.goto(base);
+    await a.page.goto(`${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
     await scene(a.page, 'living').waitFor();
@@ -250,7 +250,7 @@ async function main() {
 
   await step('7 ?solo plays both rooms on one page', async () => {
     const solo = await newPlayer(browser, 'solo');
-    await solo.page.goto(`${base}?solo`);
+    await solo.page.goto(`${base}?solo&text`);
     await scene(solo.page, 'living').waitFor();
     await scene(solo.page, 'kitchen').waitFor();
     await liftFirstTime(solo.page, solo.page);

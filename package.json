@@ -22,6 +22,7 @@
     "ws": "8.23.4"
   },
   "dependencies": {
+    "@fontsource/caveat": "^6.0.1",
     "three": "0.188.0",
     "trystero": "0.27.0"
   }

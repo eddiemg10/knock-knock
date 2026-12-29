@@ -1,0 +1,909 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import '@fontsource/caveat/600.css';
+import '@fontsource/caveat/700.css';
+import './cabin.css';
+import type { BreakersState, DeviceId, KnobResult, Pose } from '../core/types';
+import { CIRCUITS, LABEL_MAX, WRITING, isLocked } from '../puzzles/breakers';
+import type { CreateScene } from './api';
+import { CabinAudio } from './audio';
+import { makeFlame, useLightmaps, type LightRig } from './materials';
+import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
+
+const ASSETS = `${import.meta.env.BASE_URL}assets/`;
+const EYE = 1.6;
+const RADIUS = 0.24;
+const SPEED = 2.1;
+const REACH = 2.6;
+const HOLD_MS = 1000;
+/** A failed knob try is seen for this long before the power goes. */
+const TRY_MS = 750;
+const DEVICES: readonly DeviceId[] = ['radio', 'kettle', 'pendant', 'fridge', 'fan', 'toaster'];
+
+interface RoomInfo {
+  groups: Record<string, { map: string; gain: number }>;
+  spawn: { position: [number, number, number]; yaw: number };
+  bounds: [number, number, number, number];
+  colliders: [number, number, number, number][];
+}
+
+interface Target {
+  /** Roomy invisible box that is easier to hit than the thing itself. */
+  hit: THREE.Object3D;
+  name(): string;
+  press(): void;
+}
+
+/** One room, ready to be driven by state. */
+interface Room {
+  update(dt: number, now: number): void;
+  apply(state: BreakersState, previous: BreakersState | null): void;
+}
+
+/** Only one scene on the page has the mouse, the keys and the sound. */
+let active: symbol | null = null;
+const listeners = new Set<() => void>();
+const activate = (id: symbol) => {
+  active = id;
+  for (const listener of listeners) listener();
+};
+
+const div = (className: string, text = '') => Object.assign(document.createElement('div'), { className, textContent: text });
+/** Exponential approach that behaves the same at any frame rate. */
+const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
+
+export const createCabinScene: CreateScene = (container, { role, onIntent }) => {
+  const id = Symbol(role);
+  if (active === null) active = id;
+
+  // --- page -----------------------------------------------------------------
+  const root = div('cabin idle');
+  root.dataset.role = role;
+  const dot = div('cabin-dot');
+  const ring = div('cabin-ring');
+  const nameTag = div('cabin-name');
+  const help = div('cabin-help');
+  const sheet = div('cabin-paper');
+  sheet.hidden = true;
+  const loading = div('cabin-loading', 'Lighting the lantern…');
+  container.append(root);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = role === 'kitchen' ? 1.75 : 1.15;
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.setAttribute('aria-label', role === 'kitchen' ? 'The kitchen' : 'The living room');
+  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, loading);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0d14);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.03, 40);
+  camera.rotation.order = 'YXZ';
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, target);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.1, 0.4, 2);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  const audio = new CabinAudio(ASSETS);
+  void audio.load();
+
+  let disposed = false;
+  let info: RoomInfo | null = null;
+  let room: Room | null = null;
+  let shown: BreakersState | null = null;
+  let waiting: BreakersState | null = null;
+  const targets: Target[] = [];
+  const time = { value: 0 };
+
+  // --- looking and walking --------------------------------------------------
+  let yaw = 0;
+  let pitch = 0;
+  let zoomed = false;
+  let bob = 0;
+  let lastStep = 0;
+  const keys = new Set<string>();
+  const feet = new THREE.Vector3();
+  const locked = () => document.pointerLockElement === renderer.domElement;
+  const cursor = new THREE.Vector2();
+  const ray = new THREE.Raycaster();
+  ray.far = REACH;
+  let hovered: Target | null = null;
+
+  const setHelp = (text: string) => {
+    help.textContent = text;
+    help.classList.toggle('off', !text);
+  };
+  setHelp('Click to look around');
+  const syncActive = () => {
+    audio.setActive(active === id);
+    if (active !== id) {
+      keys.clear();
+      releaseHold();
+    }
+  };
+  listeners.add(syncActive);
+
+  const look = (dx: number, dy: number, sensitivity: number) => {
+    const k = sensitivity * (camera.fov / 62);
+    yaw -= dx * k;
+    pitch = THREE.MathUtils.clamp(pitch - dy * k, -1.35, 1.35);
+  };
+
+  const free = (x: number, z: number) => {
+    if (!info) return false;
+    const [x0, z0, x1, z1] = info.bounds;
+    if (x < x0 + RADIUS || x > x1 - RADIUS || z < z0 + RADIUS || z > z1 - RADIUS) return false;
+    return info.colliders.every(([a, b, c, d]) => {
+      const dx = x - THREE.MathUtils.clamp(x, a, c);
+      const dz = z - THREE.MathUtils.clamp(z, b, d);
+      return dx * dx + dz * dz >= RADIUS * RADIUS;
+    });
+  };
+
+  const walk = (dt: number) => {
+    const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
+    const side = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+    if ((!forward && !side) || !sheet.hidden) return;
+    const length = (SPEED * dt) / Math.hypot(forward, side);
+    const dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * side) * length;
+    const dz = (-Math.cos(yaw) * forward - Math.sin(yaw) * side) * length;
+    const before = feet.clone();
+    if (free(feet.x + dx, feet.z)) feet.x += dx;
+    if (free(feet.x, feet.z + dz)) feet.z += dz;
+    bob += feet.distanceTo(before);
+    if (bob - lastStep > 0.72) {
+      lastStep = bob;
+      audio.play('footstep_wood', { gain: 0.6 });
+    }
+  };
+
+  // --- reading and labelling ------------------------------------------------
+  const read = (kind: string, lines: readonly string[]) => {
+    const card = div(kind);
+    for (const text of lines) card.append(Object.assign(document.createElement('p'), { textContent: text }));
+    sheet.replaceChildren(card);
+    sheet.hidden = false;
+    root.classList.add('reading');
+    keys.clear();
+    audio.play('paper_pick');
+  };
+  const closeSheet = () => {
+    if (sheet.hidden) return;
+    sheet.hidden = true;
+    root.classList.remove('reading');
+    audio.play('paper_put');
+  };
+  let editor: HTMLElement | null = null;
+  const editLabel = (index: number) => {
+    editor?.remove();
+    keys.clear();
+    if (locked()) document.exitPointerLock();
+    const form = document.createElement('form');
+    form.className = 'cabin-label';
+    const input = Object.assign(document.createElement('input'), { maxLength: LABEL_MAX, value: shown?.labels[index] ?? '', autocomplete: 'off' });
+    input.setAttribute('aria-label', `Label for switch ${index + 1}`);
+    form.append(`Switch ${index + 1}. Enter to save.`, input);
+    let done = false;
+    const finish = (save: boolean) => {
+      if (done) return;
+      done = true;
+      if (save) onIntent({ type: 'breaker/label', index, text: input.value });
+      form.remove();
+      editor = null;
+      renderer.domElement.focus();
+      if (save) lock();
+    };
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      finish(true);
+    };
+    input.onkeydown = (event) => {
+      event.stopPropagation();
+      if (event.key === 'Escape') finish(false);
+    };
+    input.onblur = () => finish(true);
+    editor = form;
+    root.append(form);
+    input.focus();
+    input.select();
+  };
+
+  // --- pointer and keys -----------------------------------------------------
+  let holdFrom: number | null = null;
+  let holdDone = false;
+  const releaseHold = () => {
+    holdFrom = null;
+    ring.style.opacity = '0';
+  };
+  const lock = () => {
+    // Rejected on touch devices and when asked again too soon after Escape; dragging still works then.
+    try {
+      void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => undefined);
+    } catch {
+      /* not supported */
+    }
+  };
+  const aim = () => {
+    ray.setFromCamera(locked() ? new THREE.Vector2() : cursor, camera);
+    const hits = ray.intersectObjects(targets.map((t) => t.hit), false);
+    return targets.find((t) => t.hit === hits[0]?.object) ?? null;
+  };
+  let drag: { x: number; y: number; moved: number; fresh: boolean } | null = null;
+  const place = (event: PointerEvent) => {
+    const box = renderer.domElement.getBoundingClientRect();
+    cursor.set(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2);
+  };
+  renderer.domElement.addEventListener('pointerdown', (event) => {
+    const fresh = active !== id || help.dataset.seen !== '1';
+    help.dataset.seen = '1';
+    activate(id);
+    audio.resume();
+    renderer.domElement.focus();
+    place(event);
+    if (event.button === 2) {
+      zoomed = true;
+      return;
+    }
+    if (event.button !== 0) return;
+    drag = { x: event.clientX, y: event.clientY, moved: 0, fresh };
+    if (locked()) aim()?.press();
+    else {
+      if (!fresh) aim()?.press();
+      if (event.pointerType === 'mouse' && holdFrom === null && !editor) lock();
+    }
+    setHelp(role === 'living' ? 'WASD to walk, mouse to look, click to use, right-click to look closer. Click a paper label to write on it.' : 'WASD to walk, mouse to look, click to use or read, right-click to look closer.');
+    clearTimeout(helpTimer);
+    helpTimer = window.setTimeout(() => setHelp(''), 9000);
+  });
+  let helpTimer = 0;
+  const onMove = (event: PointerEvent) => {
+    if (locked()) look(event.movementX, event.movementY, 0.0021);
+    else if (drag) {
+      drag.moved += Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
+      if (holdFrom === null) look(drag.x - event.clientX, drag.y - event.clientY, 0.004);
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      place(event);
+    } else if (event.target === renderer.domElement) place(event);
+  };
+  const onUp = (event: PointerEvent) => {
+    if (event.button === 2) zoomed = false;
+    drag = null;
+    releaseHold();
+  };
+  const typing = (event: Event) => event.target instanceof HTMLInputElement;
+  const onKey = (event: KeyboardEvent) => {
+    if (active !== id || typing(event)) return;
+    if (!sheet.hidden && ['Escape', 'KeyE', 'Space', 'Enter'].includes(event.code)) return closeSheet();
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
+    if (event.code === 'KeyE' && !event.repeat) {
+      audio.resume();
+      aim()?.press();
+    } else keys.add(event.code);
+  };
+  const onKeyUp = (event: KeyboardEvent) => {
+    keys.delete(event.code);
+    if (event.code === 'KeyE') releaseHold();
+  };
+  const onBlur = () => {
+    keys.clear();
+    zoomed = false;
+    releaseHold();
+  };
+  const onLock = () => root.classList.toggle('idle', !locked());
+  // With the mouse captured, a click on the open sheet arrives at the canvas, not at the sheet.
+  renderer.domElement.addEventListener('pointerdown', (event) => {
+    if (sheet.hidden) return;
+    event.stopImmediatePropagation();
+    closeSheet();
+  }, { capture: true });
+  sheet.addEventListener('pointerdown', () => closeSheet());
+  root.addEventListener('contextmenu', (event) => event.preventDefault());
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+  document.addEventListener('pointerlockchange', onLock);
+
+  // --- the rooms ------------------------------------------------------------
+  const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const addTarget = (at: THREE.Vector3, size: [number, number, number], name: string | (() => string), press: () => void) => {
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial());
+    hit.visible = false; // the raycaster still sees it
+    hit.position.copy(at);
+    hit.updateMatrixWorld();
+    scene.add(hit);
+    targets.push({ hit, name: typeof name === 'string' ? () => name : name, press });
+  };
+
+  /** Fade the glow of a named part between its authored strength and off. */
+  const glow = (gltf: THREE.Object3D, name: string) => {
+    const mesh = gltf.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(name));
+    const material = mesh instanceof THREE.Mesh ? ((mesh.material as THREE.MeshStandardMaterial).clone()) : new THREE.MeshStandardMaterial();
+    if (mesh instanceof THREE.Mesh) mesh.material = material;
+    const full = material.emissiveIntensity;
+    const colour = material.emissive.clone();
+    material.emissiveIntensity = 0;
+    return {
+      set(level: number, tint?: THREE.Color) {
+        material.emissiveIntensity = full * level;
+        material.emissive.copy(tint ?? colour);
+      },
+    };
+  };
+
+  function makeKitchen(gltf: THREE.Object3D, light: Record<string, Weight>): Room {
+    const props = kitchenProps();
+    scene.add(props.group);
+    const at: Record<DeviceId | 'stove', THREE.Vector3> = {
+      radio: vec(2.2, 1.43, 0.98), kettle: vec(-1.35, 1, -1.7), pendant: vec(-1, 1.8, 0.2), fridge: vec(2, 0.5, -1.6),
+      fan: vec(0, 1.75, -1.74), toaster: vec(-0.8, 1, -1.76), stove: vec(0, 0.7, -1.6),
+    };
+    const level: Record<DeviceId, number> = { radio: 0, kettle: 0, pendant: 0, fridge: 0, fan: 0, toaster: 0 };
+    const on: Record<DeviceId, boolean> = { radio: false, kettle: false, pendant: false, fridge: false, fan: false, toaster: false };
+    const parts: Record<DeviceId, ReturnType<typeof glow>> = {
+      radio: glow(gltf, 'radio.dial'), kettle: glow(gltf, 'kettle.lamp'), pendant: glow(gltf, 'lights.bulb'),
+      fridge: glow(gltf, 'fridge.lamp'), fan: glow(gltf, 'fan.lamp'), toaster: glow(gltf, 'toaster.glow'),
+    };
+    const burner = glow(gltf, 'stove.glow');
+    const pilot = glow(gltf, 'stove.pilot');
+    const blades = gltf.getObjectByName('fanblades');
+    const hands = ['clockhour', 'clockminute', 'clocksecond'].map((n) => gltf.getObjectByName(n));
+    const old = gltf.getObjectByName('note');
+    if (old) old.visible = false; // replaced by the three pieces of writing
+
+    const steam = Array.from({ length: 7 }, (_, i) => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff(), transparent: true, depthWrite: false, opacity: 0, color: 0xcfd6e6 }));
+      s.userData.t = i / 7;
+      scene.add(s);
+      return s;
+    });
+    const spout = gltf.getObjectByName('anchorkettlespout')?.position ?? vec(-1.55, 1.09, -1.66);
+
+    addTarget(props.stoveCard.position, [0.27, 0.22, 0.05], 'Read the card', () => read('stove', WRITING.stove));
+    addTarget(props.fridgeNote.position, [0.26, 0.2, 0.05], 'Read the note', () => read('fridge', WRITING.fridge));
+    addTarget(props.hoodLabel.position, [0.44, 0.12, 0.05], 'Read the label', () => read('hood', WRITING.hood));
+    let twist = 0;
+    addTarget(vec(0.175, 0.826, -1.35), [0.1, 0.1, 0.09], () => (shown?.solved ? 'The stove is lit' : 'Turn the stove on'), () => {
+      if (shown?.solved) return;
+      twist = 1;
+      audio.play('switch_off', { position: at.stove, gain: 0.6, rate: 1.25 });
+      onIntent({ type: 'stove/turn-knob' });
+    });
+
+    let fire = 0;
+    let fireTo = 0;
+    const orange = new THREE.Color(0xff5a12);
+    const dull = new THREE.Color(0xa81c08);
+    const white = new THREE.Color(0xfff2e0);
+    const fireTint = orange.clone();
+    let flare = 0; // the pendant, just before the burnt switch gives out
+    let blinkUntil = 0;
+    let fade = 6;
+    let hint = false;
+    let timer = 0;
+    let feeds: number | null = null;
+    let lastSecond = -1;
+    const later = (run: () => void, ms: number) => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = 0;
+        run();
+      }, ms);
+    };
+
+    const power = (powered: Record<DeviceId, boolean>, quiet: boolean, together: boolean) => {
+      for (const device of DEVICES) {
+        const now = powered[device];
+        if (now === on[device]) continue;
+        on[device] = now;
+        const position = at[device];
+        if (now) {
+          if (device === 'radio') audio.startLoop('radio', 'radio_loop', { position, fade: 0.8 });
+          if (device === 'kettle') audio.startLoop('kettle', 'kettle_loop', { position });
+          if (device === 'fridge') audio.startLoop('fridge', 'fridge_loop', { position, fade: 1.2 });
+          if (device === 'fan') audio.startLoop('fan', 'fan_loop', { position, fade: 0.6 });
+          if (device === 'toaster') audio.startLoop('toaster', 'toaster_loop', { position });
+        } else audio.stopLoop(device, { fade: device === 'fan' ? 0.7 : 0.1 });
+        if (quiet) continue;
+        if (now && device === 'radio') audio.play('radio_tune_on', { position });
+        if (now && device === 'toaster') audio.play('toaster_down', { position });
+        if (device === 'fridge') audio.play(now ? 'fridge_start' : 'fridge_stop', { position });
+        if (device === 'pendant' && !together) audio.play(now ? 'light_on' : 'light_off', { position });
+      }
+    };
+    const goDark = (state: BreakersState) => {
+      power(state.powered, false, true);
+      audio.play('fuse_trip', { gain: 0.3, rate: 0.62 }); // through the wall
+      audio.play('power_down');
+      fireTo = 0;
+    };
+    const tryStove: Record<KnobResult, () => void> = {
+      DEAD: () => {},
+      NO_POWER: () => {},
+      NO_FAN: () => {
+        blinkUntil = time.value + 1.8;
+        [0, 220, 440, 900, 1120, 1340].forEach((ms) => window.setTimeout(() => !disposed && audio.play('clock_tick', { position: at.stove, gain: 2.2, rate: 1.5 }), ms));
+      },
+      BURNT: () => (flare = 1),
+      TOO_LITTLE: () => {
+        audio.play('stove_ignite', { position: at.stove, gain: 0.5, rate: 0.8 });
+        fireTint.copy(dull);
+        fireTo = 0.28;
+        fade = 5;
+      },
+      TOO_MUCH: () => {
+        audio.play('stove_ignite', { position: at.stove, rate: 1.3 });
+        fireTint.copy(white);
+        fireTo = 3.4;
+        fade = 14;
+      },
+      LIT: () => {},
+    };
+
+    return {
+      apply(state, previous) {
+        hint = state.fridgeHint;
+        const nowFeeds = CIRCUITS.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
+        if (previous && feeds !== null && nowFeeds !== feeds)
+          if (nowFeeds > feeds) audio.play('fuse_reset', { position: at.stove, gain: 0.8, rate: 0.7 });
+          else audio.play('switch_off', { position: at.stove, gain: 0.5, rate: 1.1 });
+        feeds = nowFeeds;
+        const tripped = previous !== null && state.trips !== previous.trips;
+        const turned = previous !== null && state.knob.turns !== previous.knob.turns;
+        const result = turned ? state.knob.result : null;
+        if (result) tryStove[result]();
+        if (state.solved) {
+          clearTimeout(timer);
+          timer = 0;
+          fireTint.copy(orange);
+          fireTo = 1;
+          fade = 1.4;
+          if (previous && !previous.solved) {
+            audio.play('stove_ignite', { position: at.stove });
+            window.setTimeout(() => !disposed && audio.play('solved'), 700);
+          }
+          audio.startLoop('stove', 'stove_loop', { position: at.stove, fade: 1.5 });
+          power(state.powered, previous === null, false);
+        } else if (tripped && result) later(() => goDark(state), result === 'BURNT' ? 260 : TRY_MS);
+        else if (tripped) goDark(state);
+        else if (!timer || state.main) {
+          clearTimeout(timer);
+          timer = 0;
+          power(state.powered, previous === null, state.surgeUntil !== null);
+          if (!result) fireTo = 0;
+        }
+      },
+      update(dt, now) {
+        for (const device of DEVICES) {
+          const rate = { radio: 5, kettle: 9, pendant: 14, fridge: 9, fan: 8, toaster: on.toaster ? 1.6 : 3 }[device];
+          level[device] = ease(level[device], on[device] ? 1 : 0, rate, dt);
+          parts[device].set(level[device]);
+        }
+        flare = Math.max(0, flare - dt * 3.2);
+        const lamp = level.pendant * (1 + flare * 2.5 * (0.6 + Math.random() * 0.4));
+        parts.pendant.set(lamp);
+        fire = ease(fire, fireTo, fade, dt);
+        burner.set(fire * 0.6, fireTint);
+        pilot.set(shown?.solved ? 1 : 0);
+        light.lights?.setScalar(lamp);
+        light.fan?.setScalar(level.fan);
+        light.stove?.set(fireTint.r, fireTint.g * 3.4 + 0.02, fireTint.b * 6).multiplyScalar(fire * 0.8);
+        light.base?.setScalar(0.96 + 0.04 * Math.sin(now * 7.3) * Math.sin(now * 3.1));
+        if (blades) blades.rotation.y += level.fan * dt * 16;
+        const blink = now < blinkUntil && Math.floor((blinkUntil - now) / 0.3) % 2 === 1;
+        (props.hoodLamp.material as THREE.MeshStandardMaterial).emissiveIntensity = blink ? 6 : 0;
+        twist = Math.max(0, twist - dt * 1.9);
+        props.knob.rotation.z = shown?.solved ? -1.5 : -1.5 * Math.sin(Math.min(1, (1 - twist) * 3) * Math.PI * 0.5) * Math.min(1, twist * 2);
+        (props.fridgeNote.material as THREE.MeshStandardMaterial[])[4]!.emissiveIntensity = hint ? 0.55 + 0.35 * Math.sin(now * 3) : 0.12;
+        steam.forEach((s) => {
+          s.userData.t = (s.userData.t + dt * 0.33) % 1;
+          const t = s.userData.t as number;
+          s.position.set(spout.x - 0.02 + Math.sin(t * 5 + now) * 0.025 * t, spout.y + t * 0.42, spout.z);
+          s.scale.setScalar(0.05 + t * 0.2);
+          s.material.opacity = level.kettle * 0.16 * Math.sin(Math.PI * t);
+        });
+        const date = new Date();
+        const [hour, minute, second] = hands;
+        if (second) second.rotation.z = (-date.getSeconds() / 60) * Math.PI * 2;
+        if (minute) minute.rotation.z = (-(date.getMinutes() + date.getSeconds() / 60) / 60) * Math.PI * 2;
+        if (hour) hour.rotation.z = (-((date.getHours() % 12) + date.getMinutes() / 60) / 12) * Math.PI * 2;
+        if (date.getSeconds() !== lastSecond) {
+          lastSecond = date.getSeconds();
+          audio.play('clock_tick', { position: vec(1.13, 1.9, -1.98), gain: 0.5 });
+        }
+      },
+    };
+  }
+
+  function makeLiving(gltf: THREE.Object3D, light: Record<string, Weight>): Room {
+    const levers = CIRCUITS.map((_, i) => gltf.getObjectByName(`switch${i}`)!);
+    const leds = CIRCUITS.map((_, i) => glow(gltf, `switch.led.${i}`));
+    const handle = gltf.getObjectByName('fusehandle')!;
+    const lamp = glow(gltf, 'panel.lamp');
+    const props = panelProps(levers.map((l) => l.position.x));
+    scene.add(props.group);
+    const panelAt = vec(1.6, 1.45, -2.4);
+
+    levers.forEach((lever, index) => {
+      addTarget(lever.position.clone().add(vec(0, 0.01, 0.03)), [0.058, 0.13, 0.09], () => (shown && isLocked(shown, index) ? 'Locked on' : `Switch ${index + 1}`), () =>
+        onIntent({ type: 'breaker/toggle', index }));
+      addTarget(props.labels[index]!.mesh.position, [0.056, 0.036, 0.02], 'Write a label', () => editLabel(index));
+    });
+    addTarget(props.plate.position, [0.42, 0.17, 0.04], 'Read the plate', () => read('plate', WRITING.plate));
+    addTarget(vec(handle.position.x, 1.45, -2.36), [0.13, 0.27, 0.12], () => (shown?.main ? 'Main switch' : 'Hold to lift the main'), () => {
+      if (shown?.main) return;
+      holdFrom = performance.now();
+      holdDone = false;
+      audio.play('switch_on', { position: panelAt, gain: 0.4, rate: 0.7 });
+    });
+
+    let needle = 0;
+    let needleV = 0;
+    let load = 0;
+    let main = false;
+    let warning: BreakersState['warning'] = null;
+    let down = 1.4;
+    let dip = 0;
+    let solved = 0;
+    let sparks = 0;
+    let timer = 0;
+    const warm = new THREE.Color(0xffc58a);
+    const green = new THREE.Color(0xc4ffa0);
+    const tint = warm.clone();
+    const spark = new THREE.Points(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(90), 3)),
+      new THREE.PointsMaterial({ color: new THREE.Color(8, 5, 2), size: 0.007, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    spark.frustumCulled = false;
+    spark.visible = false;
+    scene.add(spark);
+    const velocity = Array.from({ length: 30 }, () => vec(0, 0, 0));
+    const burnt = CIRCUITS.findIndex((c) => c.burnt);
+    const smoke = Array.from({ length: 4 }, (_, i) => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff(), transparent: true, depthWrite: false, opacity: 0, color: 0x8a8480 }));
+      s.userData.t = i / 4;
+      scene.add(s);
+      return s;
+    });
+    let smokeLeft = 0;
+
+    const drop = (state: BreakersState) => {
+      main = state.main;
+      load = state.load;
+      dip = 1;
+      audio.play('fuse_trip', { position: panelAt });
+      audio.play('power_down', { position: panelAt });
+    };
+
+    return {
+      apply(state, previous) {
+        clearTimeout(timer);
+        warning = state.warning;
+        state.switches.forEach((on, i) => {
+          if (previous && previous.switches[i] !== on) audio.play(on ? 'switch_on' : 'switch_off', { position: levers[i]!.position });
+        });
+        state.labels.forEach((text, i) => {
+          if (text !== (previous?.labels[i] ?? '')) props.labels[i]!.write(text);
+        });
+        const tripped = previous !== null && state.trips !== previous.trips;
+        const result = previous !== null && state.knob.turns !== previous.knob.turns ? state.knob.result : null;
+        if (result === 'BURNT') {
+          sparks = 1;
+          smokeLeft = 3;
+          const p = spark.geometry.attributes.position as THREE.BufferAttribute;
+          velocity.forEach((v, i) => {
+            const from = levers[burnt]!.position;
+            p.setXYZ(i, from.x, from.y, from.z + 0.02);
+            v.set((Math.random() - 0.5) * 1.4, Math.random() * 1.3, Math.random() * 1.1);
+          });
+        }
+        if (tripped) {
+          if (result) timer = window.setTimeout(() => drop(state), result === 'BURNT' ? 260 : TRY_MS);
+          else drop(state);
+        } else {
+          if (previous && state.main && !previous.main) audio.play('fuse_reset', { position: panelAt });
+          main = state.main;
+          load = state.load;
+        }
+        if (previous && state.solved && !previous.solved) window.setTimeout(() => !disposed && audio.play('solved'), 700);
+      },
+      update(dt, now) {
+        const held = holdFrom === null ? 0 : Math.min(1, (performance.now() - holdFrom) / HOLD_MS);
+        if (holdFrom !== null) {
+          ring.style.opacity = held > 0.04 ? '1' : '0';
+          ring.style.setProperty('--p', String(held));
+          if (held >= 1 && !holdDone) {
+            holdDone = true;
+            onIntent({ type: 'breaker/lift-main' });
+            releaseHold();
+          }
+        }
+        down = ease(down, main ? 0 : 1.4 * (1 - held * 0.92), main || held ? 18 : 13, dt);
+        handle.rotation.x = down;
+        levers.forEach((lever, i) => {
+          const on = shown?.switches[i] ?? true;
+          lever.rotation.x = ease(lever.rotation.x, on ? -0.44 : 0.44, 26, dt);
+          leds[i]!.set(on && main ? 1 : 0.04);
+        });
+        // A real needle has weight: a damped spring that overshoots a little, then rests exactly on its tick.
+        const step = Math.min(dt, 0.033);
+        needleV += ((load - needle) * 95 - needleV * 13) * step;
+        needle = Math.max(-0.3, needle + needleV * step);
+        props.needle.rotation.z = needleAngle(needle);
+        props.low.emissiveIntensity = ease(props.low.emissiveIntensity, warning === 'LOW' ? 3 : 0, 12, dt);
+        props.high.emissiveIntensity = ease(props.high.emissiveIntensity, warning === 'HIGH' ? 3 : 0, 12, dt);
+        dip = Math.max(0, dip - dt * 1.4);
+        solved = ease(solved, shown?.solved ? 1 : 0, 2, dt);
+        tint.copy(warm).lerp(green, solved);
+        const bright = 1 - dip * 0.8 * (0.6 + 0.4 * Math.sin(now * 60));
+        lamp.set(bright * 0.35, tint);
+        light.panel?.setRGBLike(tint.r / warm.r, tint.g / warm.g, tint.b / warm.b, bright * 0.42);
+        light.fire?.setScalar(0.9 + 0.1 * Math.sin(now * 9.1) * Math.sin(now * 5.3) + 0.06 * Math.sin(now * 23));
+        if (sparks > 0) {
+          sparks -= dt * 1.3;
+          const p = spark.geometry.attributes.position as THREE.BufferAttribute;
+          velocity.forEach((v, i) => {
+            v.y -= 4.5 * dt;
+            p.setXYZ(i, p.getX(i) + v.x * dt, p.getY(i) + v.y * dt, p.getZ(i) + v.z * dt);
+          });
+          p.needsUpdate = true;
+          (spark.material as THREE.PointsMaterial).opacity = Math.max(0, sparks);
+        }
+        spark.visible = sparks > 0;
+        smokeLeft = Math.max(0, smokeLeft - dt);
+        const from = levers[burnt]?.position;
+        smoke.forEach((s) => {
+          s.userData.t = (s.userData.t + dt * 0.45) % 1;
+          const t = s.userData.t as number;
+          if (from) s.position.set(from.x + Math.sin(t * 6) * 0.015, from.y + 0.03 + t * 0.3, from.z + 0.05);
+          s.scale.setScalar(0.04 + t * 0.13);
+          s.material.opacity = Math.min(1, smokeLeft) * 0.35 * Math.sin(Math.PI * t);
+        });
+      },
+    };
+  }
+
+  // --- loading --------------------------------------------------------------
+  const load = async () => {
+    const textures = new THREE.TextureLoader();
+    const [roomInfo, gltf] = await Promise.all([
+      fetch(`${ASSETS}${role}.json`).then((r) => r.json() as Promise<RoomInfo>),
+      new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${ASSETS}${role}.glb`),
+      loadHandwriting(),
+    ]);
+    const names = Object.keys(roomInfo.groups);
+    const maps = await Promise.all(names.map((n) => textures.loadAsync(ASSETS + roomInfo.groups[n]!.map)));
+    if (disposed) return;
+    for (const map of maps) {
+      map.flipY = false;
+      map.channel = 1;
+      map.colorSpace = THREE.NoColorSpace;
+      map.anisotropy = 4;
+    }
+    const light: Record<string, Weight> = {};
+    const rig: LightRig = { maps, gains: names.map((n) => roomInfo.groups[n]!.gain), weights: names.map((n) => (light[n] = new Weight(1, 1, 1))) };
+
+    const baked = new Map<THREE.Material, THREE.Material>();
+    const swap = new Map<THREE.Object3D, THREE.Mesh>();
+    let flames = 0;
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => {
+      if (o.name.startsWith('anchor')) o.visible = false;
+      if (!(o instanceof THREE.Mesh)) return;
+      const material = o.material as THREE.MeshStandardMaterial;
+      for (const t of [material.map, material.normalMap, material.roughnessMap]) if (t) t.anisotropy = 8;
+      if (o.name.startsWith('flame')) {
+        const box = new THREE.Box3().setFromObject(o);
+        const size = box.getSize(new THREE.Vector3());
+        const flame = makeFlame(Math.max(size.x, size.z), size.y, time, ++flames);
+        flame.position.set((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2);
+        swap.set(o, flame);
+        return;
+      }
+      if (!o.geometry.hasAttribute('uv1')) return;
+      if (!baked.has(material)) {
+        const copy = material.clone();
+        useLightmaps(copy, rig);
+        baked.set(material, copy);
+      }
+      o.material = baked.get(material)!;
+    });
+    for (const [old, flame] of swap) {
+      old.visible = false;
+      scene.add(flame);
+    }
+    scene.add(gltf.scene);
+
+    info = roomInfo;
+    const [x, , z] = roomInfo.spawn.position;
+    feet.set(x, 0, z);
+    yaw = roomInfo.spawn.yaw;
+    audio.startLoop('wind', 'wind_loop');
+    if (role === 'living') audio.startLoop('fire', 'fire_loop', { position: vec(-0.5, 0.4, -2.3) });
+    room = role === 'kitchen' ? makeKitchen(gltf.scene, light) : makeLiving(gltf.scene, light);
+    if (waiting) {
+      room.apply(waiting, null);
+      shown = waiting;
+      waiting = null;
+    }
+    root.dataset.ready = 'true';
+    loading.classList.add('off');
+    reflectAt = 0;
+  };
+
+  // --- reflections: the room photographs itself whenever its lights have changed ---
+  const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const eye = new THREE.CubeCamera(0.05, 20, cube);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let environment: THREE.WebGLRenderTarget | null = null;
+  let reflectAt = Infinity;
+  const reflect = () => {
+    eye.position.set(role === 'kitchen' ? 0.4 : 0.6, 1.5, role === 'kitchen' ? 0 : -0.6);
+    const mapping = renderer.toneMapping;
+    renderer.toneMapping = THREE.NoToneMapping;
+    eye.update(renderer, scene);
+    const next = pmrem.fromCubemap(cube.texture);
+    renderer.toneMapping = mapping;
+    scene.environment = next.texture;
+    scene.environmentIntensity = 1.6;
+    environment?.dispose();
+    environment = next;
+  };
+
+  // --- frame ----------------------------------------------------------------
+  let quality = Math.min(window.devicePixelRatio || 1, 1.75);
+  let slow = 0;
+  let fast = 0;
+  const resize = () => {
+    const w = Math.max(1, root.clientWidth);
+    const h = Math.max(1, root.clientHeight);
+    renderer.setPixelRatio(quality);
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(quality);
+    composer.setSize(w, h);
+    camera.aspect = w / h;
+  };
+  const observer = new ResizeObserver(resize);
+  observer.observe(root);
+
+  let last = performance.now();
+  let frame = 0;
+  const forward = new THREE.Vector3();
+  renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    // The half of a shared page nobody is using draws less often.
+    if (active !== id && ++frame % 3 !== 0) return;
+    const real = (now - last) / 1000;
+    const dt = Math.min(real, 0.1);
+    last = now;
+    if (!room) return;
+    time.value += dt;
+    if (active === id) walk(dt);
+    const wide = camera.aspect < 1 ? 74 : 62;
+    camera.fov = ease(camera.fov, zoomed ? 26 : wide, 11, dt);
+    camera.updateProjectionMatrix();
+    camera.position.set(feet.x, EYE + Math.sin(bob * 8.7) * 0.012, feet.z);
+    camera.rotation.set(pitch, yaw, 0);
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(forward);
+    audio.setListener(camera.position, forward);
+
+    const previous = hovered;
+    hovered = sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
+    if (hovered !== previous) {
+      if (hovered && active === id) audio.play('hover');
+      if (!hovered) releaseHold();
+      dot.classList.toggle('on', hovered !== null);
+      nameTag.classList.toggle('on', hovered !== null);
+      renderer.domElement.style.cursor = hovered ? 'pointer' : '';
+    }
+    if (hovered) nameTag.textContent = hovered.name();
+    room.update(dt, time.value);
+    if (time.value >= reflectAt) {
+      reflect();
+      reflectAt = Infinity;
+    }
+    composer.render(dt);
+
+    // Trade sharpness for smoothness on slower machines.
+    if (active === id && document.hasFocus()) {
+      slow = real > 0.026 ? slow + 1 : Math.max(0, slow - 0.5);
+      fast = real < 0.4 ? fast + 1 : 0;
+      if (slow > 45 && fast > 90 && quality > 0.65) {
+        quality = Math.max(0.65, quality * 0.8);
+        slow = 0;
+        resize();
+      }
+    }
+  });
+
+  // For the browser test, which has to point the camera at things. Not in the published game.
+  if (import.meta.env.DEV)
+    Object.assign(root, {
+      cabin: {
+        stand(x: number, z: number, at: [number, number, number]) {
+          feet.set(x, 0, z);
+          yaw = Math.atan2(x - at[0], z - at[2]);
+          pitch = Math.atan2(at[1] - EYE, Math.hypot(at[0] - x, at[2] - z));
+        },
+        free,
+        hovered: () => hovered?.name() ?? null,
+        info: () => renderer.info.render,
+      },
+    });
+
+  load().catch((error) => {
+    console.error(error);
+    loading.textContent = 'The cabin could not be loaded. Please reload the page.';
+  });
+
+  return {
+    applyState({ breakers }, { initial }) {
+      if (!room) {
+        waiting = breakers;
+        return;
+      }
+      room.apply(breakers, initial ? null : shown);
+      shown = breakers;
+      root.dataset.solved = String(breakers.solved);
+      reflectAt = time.value + 1.1;
+    },
+    setRemotePlayer() {}, // the other player is in another room, out of sight
+    getPose: (): Pose => ({ position: [feet.x, EYE, feet.z], yaw, pitch }),
+    dispose() {
+      disposed = true;
+      renderer.setAnimationLoop(null);
+      observer.disconnect();
+      listeners.delete(syncActive);
+      if (active === id) active = null;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('pointerlockchange', onLock);
+      clearTimeout(helpTimer);
+      audio.dispose();
+      environment?.dispose();
+      pmrem.dispose();
+      cube.dispose();
+      composer.dispose();
+      target.dispose();
+      renderer.dispose();
+      root.remove();
+    },
+  };
+};
+
+/** The live colour and strength of one baked light group. */
+class Weight extends THREE.Vector3 {
+  setRGBLike(r: number, g: number, b: number, strength: number) {
+    return this.set(r * strength, g * strength, b * strength);
+  }
+}
+
+let puffTexture: THREE.Texture | null = null;
+function puff(): THREE.Texture {
+  if (puffTexture) return puffTexture;
+  const el = document.createElement('canvas');
+  el.width = el.height = 64;
+  const c = el.getContext('2d')!;
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,.9)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 64, 64);
+  return (puffTexture = new THREE.CanvasTexture(el));
+}
