@@ -155,7 +155,7 @@ h1 { font: 400 clamp(3.1rem, 10.5cqmin, 7rem)/1 var(--display); }
 .visitor p { overflow-wrap: anywhere; }
 .away .visitor { top: auto; bottom: calc(9cqh + env(safe-area-inset-bottom)); }
 .game:has(.visitor:not([hidden])):not(.away) .radio { top: calc(8.5rem + env(safe-area-inset-top)); }
-.watched-by { position: absolute; z-index: 9; top: calc(clamp(.8rem, 2.2cqw, 1.6rem) + env(safe-area-inset-top)); left: calc(clamp(.8rem, 2.2cqw, 1.6rem) + env(safe-area-inset-left)); max-width: min(15rem, 34cqw); display: flex; align-items: center; gap: .5rem; color: var(--soft); font-size: 1rem; line-height: 1.25; pointer-events: none; text-shadow: 0 1px .5em #0d0705; }
+.watched-by { position: absolute; z-index: 9; top: calc(clamp(.8rem, 2.2cqw, 1.6rem) + env(safe-area-inset-top)); left: calc(clamp(.8rem, 2.2cqw, 1.6rem) + env(safe-area-inset-left)); max-width: min(20rem, 34cqw); display: flex; align-items: center; gap: .5rem; color: var(--soft); font-size: 1rem; line-height: 1.25; pointer-events: none; text-shadow: 0 1px .5em #0d0705; }
 /* Apple's own close button sits in this corner. */
 .full-apple :is(.watched-by, .view-name) { margin-top: 3.6rem; }
 .watched-by[hidden] { display: none; }

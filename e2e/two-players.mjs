@@ -478,6 +478,34 @@ async function level(browser, base) {
 /** A third browser that watches, in every order of coming and going. */
 async function watch(browser, base) {
   const [a, b, c] = [await newPlayer(browser, 'A7'), await newPlayer(browser, 'B7'), await newPlayer(browser, 'C7')];
+  // Times the work done 15 times a second for the spectator.
+  for (const { context } of [a, b])
+    await context.addInitScript(() => {
+      window.reports = [];
+      const every = window.setInterval;
+      window.setInterval = (run, ms, ...rest) =>
+        every(ms > 60 && ms < 70 ? () => {
+          const start = performance.now();
+          run();
+          window.reports.push(performance.now() - start);
+        } : run, ms, ...rest);
+    });
+  /** How long the living room's knock takes to be heard in the kitchen: the middle one of 15. */
+  const actionTime = async () => {
+    const times = [];
+    for (let i = 0; i < 15; i++) {
+      const heard = Number(await b.page.locator('[data-heard]').getAttribute('data-heard')) + 1;
+      const arrival = b.page.evaluate((n) => new Promise((resolve) => {
+        const node = document.querySelector('[data-heard]');
+        new MutationObserver((_, self) => node.dataset.heard === String(n) && (self.disconnect(), resolve(performance.timeOrigin + performance.now()))).observe(node, { attributes: true });
+      }), heard);
+      const start = await a.page.evaluate(() => (document.querySelector('[data-knock]').click(), performance.timeOrigin + performance.now()));
+      times.push((await arrival) - start);
+      await a.page.waitForTimeout(110);
+    }
+    return times.sort((x, y) => x - y)[7];
+  };
+  let alone;
   const voices = (page, n) => page.waitForFunction((want) => document.querySelectorAll('.view[data-voice="true"]').length === want, n);
   const sign = (page) => page.locator('.watched-by:visible');
   const twoVoices = async () => {
@@ -500,6 +528,7 @@ async function watch(browser, base) {
     await openTin(a.page, codes[0]);
     await openTin(b.page, codes[1]);
     await Promise.all([a, b].map(({ page }) => page.locator('.game[data-voice="true"]').waitFor()));
+    alone = await actionTime();
     await arrive(c.page, a.page.url(), { name: '<i>Kim</i>', watch: true });
     await a.page.getByText('<i>Kim</i> wants to watch and listen').waitFor();
     await says(c.page, 'Waiting for them to let you in');
@@ -575,9 +604,11 @@ async function watch(browser, base) {
     const [before] = [await sent(b.page), await b.page.waitForTimeout(5000)];
     const after = await sent(b.page);
     clearInterval(walk);
+    const watched = await actionTime();
+    const work = await b.page.evaluate(() => window.reports.reduce((sum, ms) => sum + ms, 0) / window.reports.length);
     const kbps = (bytes) => ((bytes * 8) / 5000).toFixed(1);
     assert.ok(after.packets > before.packets, 'movement is sent');
-    return `movement ${kbps(after.quick - before.quick)} kbps in ${((after.packets - before.packets) / 5).toFixed(1)} messages a second before packet overhead, voice ${kbps((after.voice - before.voice) / 2)} kbps per listener`;
+    return `movement ${kbps(after.quick - before.quick)} kbps in ${((after.packets - before.packets) / 5).toFixed(1)} messages a second before packet overhead, voice ${kbps((after.voice - before.voice) / 2)} kbps per listener; ${work.toFixed(3)} ms of work each time; a knock takes ${watched.toFixed(1)} ms to arrive, ${alone.toFixed(1)} ms with nobody watching`;
   });
   await step('35 when the spectator leaves, the players carry on and nothing more is sent', async () => {
     await c.context.close();
