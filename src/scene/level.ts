@@ -50,7 +50,7 @@ export const flat = (mesh: THREE.Object3D, x: number, y: number, z: number, turn
 };
 
 /** The recipe card. `warmth` is how far the ink has started to show, `lines` how many lines can be read. */
-function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amounts'], warmth: number, lines: number) {
+export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amounts'], warmth: number, lines: number) {
   const W = 760;
   const H = 1040;
   c.globalAlpha = 1;

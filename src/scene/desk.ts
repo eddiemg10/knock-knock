@@ -79,7 +79,7 @@ export function createDesk({ scene, room, audio, addTarget, addSpot, onIntent, s
       audio.play('switch_off', { position: vec(1.12, 0.67, 2.07), gain: 0.5, rate: 0.8 });
     }
   });
-  const sheetHit = addTarget(vec(1.22, 0.65, 1.93), [0.17, 0.05, 0.22], 'Look at the drawing', () => show(scales.image as HTMLCanvasElement));
+  const sheetHit = addTarget(vec(1.22, 0.65, 1.93), [0.17, 0.05, 0.22], 'Look at the page', () => show(scales.image as HTMLCanvasElement));
 
   // --- the wireless ---
   const set = new THREE.Group();

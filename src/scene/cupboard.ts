@@ -59,7 +59,7 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
   body.add(cast);
   const wheelsSpot = addSpot(AT.clone().add(vec(0, H / 2, D)), W + 0.04, H + 0.06, 'south');
   // Far enough back to see both the cups and the bowls.
-  const work = addSpot(vec(1.12, 1.3, -1.74), 0.98, 0.94, 'south', 0.12);
+  const work = addSpot(vec(1.12, 1.25, -1.7), 0.98, 1.04, 'south', 0.12);
   work.off = true;
 
   // --- two doors, two wheels on each ---
