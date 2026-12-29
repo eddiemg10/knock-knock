@@ -63,6 +63,8 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
     /** Browsers may refuse sound until the player taps, so call this on every tap as well. */
     play,
     setStream(next: MediaStream | null) {
+      // Taken back a moment ago. It comes here again when it has a voice in it.
+      if (next && !next.getAudioTracks().length) next = null;
       if (next === stream && next) return play();
       unplug();
       stream = next;
