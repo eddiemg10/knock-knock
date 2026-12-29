@@ -1,11 +1,11 @@
-import type { BreakersState, DeviceId, KnobResult } from '../core/types';
+import type { BreakersPuzzle, BreakersState, DeviceId, KnobResult } from '../core/types';
 
 /**
  * Puzzle 1, the breakers. Implements design/breakers.md v0.6.
  * CIRCUITS and the numbers under it are the likeliest things to change after
  * playtesting; tests/breakers.test.ts proves there is still exactly one answer.
  */
-export const CIRCUITS: readonly { feeds: DeviceId | 'stove'; draw: number; burnt?: true }[] = [
+export const CIRCUITS: BreakersPuzzle['circuits'] = [
   { feeds: 'kettle', draw: 5 },
   { feeds: 'stove', draw: 0 },
   { feeds: 'fridge', draw: 3 },
@@ -47,17 +47,18 @@ export const HINTS = [
  * An overload trips at once, unless the handle was only just lifted.
  */
 function settle(state: BreakersState): BreakersState {
+  const { circuits, green } = state.puzzle;
   const powered = {} as Record<DeviceId, boolean>;
   let load = 0;
-  CIRCUITS.forEach(({ feeds, draw }, i) => {
+  circuits.forEach(({ feeds, draw }, i) => {
     const live = state.main && state.switches[i] === true;
     if (feeds !== 'stove') powered[feeds] = live;
     if (live) load += draw;
   });
   // After the win the needle stays in the green, whatever the living room gives back.
-  if (state.solved) return { ...state, powered, load: GREEN, surgeUntil: null, warning: null };
+  if (state.solved) return { ...state, powered, load: green, surgeUntil: null, warning: null };
   // A warning lamp stays on through a trip, until the main next holds.
-  if (load <= GREEN) return { ...state, powered, load, surgeUntil: null, warning: state.main ? null : state.warning };
+  if (load <= green) return { ...state, powered, load, surgeUntil: null, warning: state.main ? null : state.warning };
   return state.surgeUntil === null ? trip(state, 'HIGH') : { ...state, powered, load, warning: 'HIGH' };
 }
 
@@ -65,11 +66,12 @@ function settle(state: BreakersState): BreakersState {
 const trip = (state: BreakersState, warning: BreakersState['warning']): BreakersState =>
   settle({ ...state, main: false, trips: state.trips + 1, warning });
 
-export const initial = (): BreakersState =>
+export const initial = (puzzle: BreakersPuzzle): BreakersState =>
   settle({
+    puzzle,
     main: false,
-    switches: CIRCUITS.map(() => true),
-    labels: CIRCUITS.map(() => ''),
+    switches: puzzle.circuits.map(() => true),
+    labels: puzzle.circuits.map(() => ''),
     powered: {} as Record<DeviceId, boolean>,
     load: 0,
     surgeUntil: null,
@@ -79,14 +81,14 @@ export const initial = (): BreakersState =>
     solved: false,
   });
 
-const valid = (index: unknown): index is number => Number.isInteger(index) && CIRCUITS[index as number] !== undefined;
+const valid = (state: BreakersState, index: unknown): index is number => Number.isInteger(index) && state.switches[index as number] !== undefined;
 
 /** After the win, the stove's two switches and the fan lock on. */
 export const isLocked = (state: BreakersState, index: number): boolean =>
-  state.solved && (CIRCUITS[index]?.feeds === 'stove' || CIRCUITS[index]?.feeds === 'fan');
+  state.solved && ['stove', 'fan'].includes(state.puzzle.circuits[index]?.feeds ?? '');
 
 export function toggle(state: BreakersState, index: number): BreakersState {
-  if (!valid(index) || isLocked(state, index)) return state;
+  if (!valid(state, index) || isLocked(state, index)) return state;
   return settle({ ...state, switches: state.switches.map((on, i) => (i === index ? !on : on)) });
 }
 
@@ -98,21 +100,20 @@ export const tick = (state: BreakersState, now: number): BreakersState =>
   state.surgeUntil !== null && now >= state.surgeUntil ? trip(state, 'HIGH') : state;
 
 export function label(state: BreakersState, index: number, text: string): BreakersState {
-  if (!valid(index) || typeof text !== 'string') return state;
+  if (!valid(state, index) || typeof text !== 'string') return state;
   const clean = [...text.trim()].slice(0, LABEL_MAX).join('');
   if (clean === state.labels[index]) return state;
   return { ...state, labels: state.labels.map((old, i) => (i === index ? clean : old)) };
 }
 
 /** What turning the knob does right now. The order of the checks is part of the design. */
-export function knobResult({ main, switches, powered, load }: BreakersState): KnobResult {
-  const on = (test: (circuit: (typeof CIRCUITS)[number]) => boolean) => CIRCUITS.map((c, i) => (test(c) ? switches[i] : null)).filter((x) => x !== null);
+export function knobResult({ puzzle: { circuits, stoveDraw, green }, main, switches, powered, load }: BreakersState): KnobResult {
   if (!main) return 'DEAD';
-  if (!on((c) => c.feeds === 'stove').every(Boolean)) return 'NO_POWER';
+  if (circuits.some((c, i) => c.feeds === 'stove' && !switches[i])) return 'NO_POWER';
   if (!powered.fan) return 'NO_FAN';
-  if (on((c) => c.burnt === true).some(Boolean)) return 'BURNT';
-  if (load + STOVE_DRAW < GREEN) return 'TOO_LITTLE';
-  if (load + STOVE_DRAW > GREEN) return 'TOO_MUCH';
+  if (circuits.some((c, i) => c.burnt && switches[i])) return 'BURNT';
+  if (load + stoveDraw < green) return 'TOO_LITTLE';
+  if (load + stoveDraw > green) return 'TOO_MUCH';
   return 'LIT';
 }
 

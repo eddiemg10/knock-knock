@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import type { BreakersState, KnobResult } from '../src/core/types';
-import { CIRCUITS, STOVE_DRAW, SURGE_MS, initial, isLocked, label, liftMain, tick, toggle, turnKnob } from '../src/puzzles/breakers';
+import { CIRCUITS, GREEN, STOVE_DRAW, SURGE_MS, WRITING, isLocked, initial as start, label, liftMain, tick, toggle, turnKnob } from '../src/puzzles/breakers';
 
+/** The rules are tested on one fixed game, the one worked through in design/breakers.md. */
+const initial = () => start({ circuits: CIRCUITS, stoveDraw: STOVE_DRAW, green: GREEN, writing: WRITING });
 const SOLUTION = [1, 4, 5, 6, 7];
 const flip = (state: BreakersState, ...switches: number[]) => switches.reduce(toggle, state);
 /** A fresh panel with only these switches on, main still down. */

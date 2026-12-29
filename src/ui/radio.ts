@@ -84,7 +84,8 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     if (asked && !mic && !problem) return show('Your browser is asking to use your microphone, so you can talk over the walkie-talkie.');
     if (!linked) return show('Static. Nobody has picked up the other one yet.');
     if (problem) return show(`${problem === 'refused' ? 'The microphone is blocked.' : 'No microphone found.'} ${usingTouch() ? 'Tap Type to write' : 'Press Enter to type'} instead.`);
-    show('The walkie-talkies work. Just talk.' + (usingTouch() ? '' : ' Enter types instead.'), true);
+    if (muted) return show('');
+    show('The walkie-talkies work. Just talk.' + (usingTouch() ? '' : ' M mutes, Enter types.'), true);
   };
   const ask = async () => {
     asked = true;

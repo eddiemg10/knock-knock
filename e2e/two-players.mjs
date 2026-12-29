@@ -65,6 +65,14 @@ const loudness = (page) =>
   });
 const voiceTracks = (page) =>
   page.evaluate(() => window.peerConnections.flatMap((c) => c.getReceivers()).filter((r) => r.track.kind === 'audio').length);
+/** Work out a tin's code the way players do: its pictures, counted in the other room. */
+async function codeFor(page, otherPage) {
+  const hanging = (await otherPage.getByText('Hanging up:').textContent()).split(/\s+/);
+  const wheels = await page.locator('[data-wheel]').allTextContents();
+  const code = wheels.map((text) => hanging.filter((picture) => picture === text.split(':')[0]).length);
+  assert.ok(code.length === 3 && code.every((n) => n > 0), `the other room holds the answer: ${wheels} in ${hanging}`);
+  return code;
+}
 /** Dial a tin and try it. */
 async function openTin(page, code) {
   for (const [i, n] of code.entries()) for (let k = 0; k < n; k++) await page.locator(`[data-wheel="${i}"]`).click();
@@ -110,6 +118,7 @@ async function blocked(browser, base) {
 async function opening(browser, base) {
   const a = await newPlayer(browser, 'A2');
   const b = await newPlayer(browser, 'B2');
+  let codes;
   await step('9 the opening: knocks cross the door, and nobody is heard before both tins are open', async () => {
     await a.page.goto(`${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
@@ -124,13 +133,17 @@ async function opening(browser, base) {
     assert.equal(await b.page.locator('[data-heard]').getAttribute('data-heard'), '0', 'your own knocks are not heard back');
     await a.page.locator('[data-switch="0"]').click();
     assert.ok((await switches(a.page))[0], 'the covered panel does not react');
-    await openTin(a.page, [2, 5, 3]);
+    const [codeA, codeB] = [await codeFor(a.page, b.page), await codeFor(b.page, a.page)];
+    codes = codeB;
+    assert.equal(await a.page.locator('.debug-scene ol').textContent(), await b.page.locator('.debug-scene ol').textContent(), 'the same drawing in both rooms');
+    await openTin(a.page, codeA);
     await a.page.getByText('Nobody has picked up the other one yet').waitFor();
     await a.page.waitForTimeout(1500);
     assert.equal(await voiceTracks(b.page), 0, 'no voice is sent while one tin is shut');
+    return `a random game, tins ${codeA.join('')} and ${codeB.join('')}`;
   });
   await step('10 both tins open: each hears the other, a third person hears nothing', async () => {
-    await openTin(b.page, [6, 4, 2]);
+    await openTin(b.page, codes);
     await Promise.all([a, b].map(({ page }) => page.locator('.game[data-voice="true"]').waitFor()));
     const [toA, toB] = await Promise.all([loudness(a.page), loudness(b.page)]);
     assert.ok(toA > 0.01 && toB > 0.01, `silent: ${toA}, ${toB}`);
@@ -182,12 +195,12 @@ async function opening(browser, base) {
 }
 
 async function hints(browser, base) {
-  const a = await newPlayer(browser, 'A3');
-  const b = await newPlayer(browser, 'B3');
+  const a = await newPlayer(browser, 'A4');
+  const b = await newPlayer(browser, 'B4');
   const icon = (page) => page.locator('.hint:visible');
   const card = (page, text) => page.locator('.hint-card:visible', { hasText: text });
   const h = (page) => page.keyboard.press('h');
-  await step('13 opening hints: each player alone, only after the wait, and they can be put away', async () => {
+  await step('14 opening hints: each player alone, only after the wait, and they can be put away', async () => {
     await a.page.goto(`${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
@@ -203,9 +216,10 @@ async function hints(browser, base) {
     await h(a.page);
     assert.equal(await card(a.page, '').count(), 0, 'put away');
   });
-  await step('14 breaker hints: both have to agree', async () => {
-    await openTin(a.page, [2, 5, 3]);
-    await openTin(b.page, [6, 4, 2]);
+  await step('15 breaker hints: both have to agree', async () => {
+    const [codeA, codeB] = [await codeFor(a.page, b.page), await codeFor(b.page, a.page)];
+    await openTin(a.page, codeA);
+    await openTin(b.page, codeB);
     await a.page.waitForTimeout(300);
     assert.equal(await icon(a.page).count(), 0, 'a new puzzle starts without hints');
     await a.page.locator('[data-cover]').click();
@@ -250,10 +264,10 @@ async function liftFirstTime(living, kitchen) {
 
 /** Set the panel to exactly these switches (counting from 1), then turn the stove knob. */
 async function solve(living, kitchen) {
-  const want = [2, 5, 6, 7, 8];
+  const want = [2, 3, 6, 7, 8]; // the answer for ?seed=1
   const now = await switches(living);
   for (let i = 0; i < 8; i++) if (now[i] !== want.includes(i + 1)) await living.locator(`[data-switch="${i}"]`).click();
-  await living.locator('[data-load="7"]').waitFor();
+  await living.locator('[data-load="8"]').waitFor();
   await kitchen.locator('[data-knob]').click();
   for (const [page, role] of [[living, 'living'], [kitchen, 'kitchen']])
     await page.locator(`.debug-scene[data-role="${role}"][data-solved="true"]`).waitFor();
@@ -339,7 +353,7 @@ async function main() {
   const b = await newPlayer(browser, 'B');
 
   await step('1 A makes a room in the living room, B opens the link and lands in the kitchen', async () => {
-    await a.page.goto(`${base}?text&skip`);
+    await a.page.goto(`${base}?text&skip&seed=1`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
     await scene(a.page, 'living').waitFor();
@@ -438,7 +452,7 @@ async function main() {
 
   await step('7 ?solo plays both rooms on one page', async () => {
     const solo = await newPlayer(browser, 'solo');
-    await solo.page.goto(`${base}?solo&text&skip`);
+    await solo.page.goto(`${base}?solo&text&skip&seed=1`);
     await scene(solo.page, 'living').waitFor();
     await scene(solo.page, 'kitchen').waitFor();
     await liftFirstTime(solo.page, solo.page);

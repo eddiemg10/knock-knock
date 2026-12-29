@@ -1,6 +1,6 @@
-import { DIAL_MAX, GREEN, KNOB_COOLDOWN_MS, LABEL_MAX, WRITING, CIRCUITS } from '../puzzles/breakers';
+import { DIAL_MAX, KNOB_COOLDOWN_MS, LABEL_MAX } from '../puzzles/breakers';
 import type { BreakersState, KnobResult, OpeningState } from '../core/types';
-import { CHART, HANGING, OPENING_WRITING, TIN } from '../puzzles/opening';
+import { OPENING_WRITING } from '../puzzles/opening';
 import type { CreateScene } from './api';
 
 const KNOB_TEXT: Record<KnobResult, string> = {
@@ -31,10 +31,10 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
   // The opening, above the room itself.
   const heard = line();
   heard.dataset.heard = '0';
-  const wheels = TIN[role].map((picture, index) => {
+  const wheels = [0, 1, 2].map((index) => {
     const wheel = button('', () => onIntent({ type: 'tin/turn', index }));
     wheel.dataset.wheel = String(index);
-    return { wheel, picture };
+    return wheel;
   });
   const tin = button('Try the tin', () => onIntent({ type: 'tin/try' }));
   tin.dataset.tin = '';
@@ -43,22 +43,25 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
   const knock = button('Knock on the door', () => onIntent({ type: 'door/knock' }));
   knock.dataset.knock = '';
   const chart = document.createElement('ol');
-  chart.append(...CHART.map((picture) => Object.assign(document.createElement('li'), { textContent: picture })));
+  const hanging = line();
   root.prepend(
     knock,
     heard,
     line(`${OPENING_WRITING.title}. ${OPENING_WRITING.note}`),
     chart,
-    line(`Hanging up: ${Object.entries(HANGING[role]).map(([picture, n]) => `${picture} `.repeat(n!)).join('')}`),
-    ...wheels.map(({ wheel }) => wheel),
+    hanging,
+    ...wheels,
     tin,
     ...(role === 'living' ? [cover] : []),
   );
   const updateOpening = (state: OpeningState) => {
+    const { puzzle } = state;
+    chart.replaceChildren(...puzzle.chart.map((picture) => Object.assign(document.createElement('li'), { textContent: picture })));
+    hanging.textContent = `Hanging up: ${Object.entries(puzzle.hanging[role]).map(([picture, n]) => `${picture} `.repeat(n)).join('')}`;
     const count = state.knocks[role === 'living' ? 'kitchen' : 'living'];
     heard.dataset.heard = String(count);
     heard.textContent = `Knocks heard so far: ${count}`;
-    wheels.forEach(({ wheel, picture }, i) => (wheel.textContent = `${picture}: ${state.wheels[role][i]}`));
+    wheels.forEach((wheel, i) => (wheel.textContent = `${puzzle.tin[role][i]}: ${state.wheels[role][i]}`));
     tin.textContent = state.open[role] ? 'The tin is open' : `Try the tin${state.tries[role] ? ' (still shut)' : ''}`;
     root.dataset.tin = String(state.open[role]);
     cover.disabled = state.panelOpen;
@@ -86,15 +89,18 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
       list.append(row);
       return { toggle, label };
     });
-    list.before(line(WRITING.plate.join(' ')), needle, lamps, main);
+    const plate = line();
+    list.before(plate, needle, lamps, main);
     update = (state, { tripped, turned }) => {
+      const { circuits, green, writing } = state.puzzle;
+      plate.textContent = writing.plate.join(' ');
       main.textContent = state.main ? 'Main handle: up' : 'Main handle: down (lift it)';
-      needle.textContent = `Needle: ${state.load > DIAL_MAX ? 'off the end' : state.load} of ${DIAL_MAX}. Green is ${GREEN}.`;
+      needle.textContent = `Needle: ${state.load > DIAL_MAX ? 'off the end' : state.load} of ${DIAL_MAX}. Green is ${green}.`;
       lamps.textContent = `Lamps: LOW ${state.warning === 'LOW' ? 'LIT' : 'off'}, HIGH ${state.warning === 'HIGH' ? 'LIT' : 'off'}`;
       needle.dataset.load = String(state.load);
       rows.forEach(({ toggle, label }, i) => {
         toggle.setAttribute('aria-pressed', String(state.switches[i]));
-        toggle.textContent = `Switch ${i + 1}: ${state.switches[i] ? 'ON' : 'off'}${CIRCUITS[i]?.burnt ? ' (burn mark)' : ''}`;
+        toggle.textContent = `Switch ${i + 1}: ${state.switches[i] ? 'ON' : 'off'}${circuits[i]?.burnt ? ' (burn mark)' : ''}`;
         if (document.activeElement !== label) label.value = state.labels[i] ?? '';
       });
       const result = turned ? state.knob.result : null;
@@ -120,12 +126,13 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
     });
     knob.dataset.knob = '';
     const note = document.createElement('blockquote');
-    for (const [place, lines] of [['On the stove', WRITING.stove], ['On the fridge', WRITING.fridge], ['On the hood', WRITING.hood]] as const)
-      note.append(line(`${place}: ${lines.join(' ')}`));
+    const notes = (['stove', 'fridge', 'hood'] as const).map((place) => ({ place, text: Object.assign(line(), { className: `${place}-note` }) }));
+    note.append(...notes.map(({ text }) => text));
     list.before(note);
     list.after(knob);
     let stove: number | null = null;
     update = (state, { tripped, turned }) => {
+      for (const { place, text } of notes) text.textContent = `On the ${place}: ${state.puzzle.writing[place].join(' ')}`;
       for (const [id, on] of Object.entries(state.powered)) {
         let item = items.get(id);
         if (!item) {
@@ -137,7 +144,7 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
         item.dataset.on = String(on);
         item.textContent = `${id}: ${on ? 'ON' : 'off'}`;
       }
-      const feeds = CIRCUITS.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
+      const feeds = state.puzzle.circuits.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
       const clunk = stove === null || feeds === stove ? '' : feeds > stove ? 'A metal clunk inside the stove.' : 'A softer click inside the stove.';
       stove = feeds;
       event.textContent =
