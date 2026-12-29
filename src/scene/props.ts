@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { DIAL_MAX, GREEN, WRITING } from '../puzzles/breakers';
+import type { BreakersPuzzle } from '../core/types';
+import { DIAL_MAX } from '../puzzles/breakers';
 
 const HAND = '600 48px Caveat, "Segoe Print", cursive';
 const PRINT = '"Copperplate", "Copperplate Gothic Light", Georgia, serif';
@@ -61,13 +62,13 @@ function paper(paragraphs: readonly string[], w: number, h: number, colour: stri
 }
 
 /** The three pieces of writing and the knob: what the kitchen player searches and touches. */
-export function kitchenProps() {
+export function kitchenProps(writing: BreakersPuzzle['writing']) {
   const group = new THREE.Group();
-  const stoveCard = sheet('writing.stove', 0.23, 0.17, flat(paper(WRITING.stove, 640, 473, '#f1e7cf')));
+  const stoveCard = sheet('writing.stove', 0.23, 0.17, flat(paper(writing.stove, 640, 473, '#f1e7cf')));
   stoveCard.position.set(-0.02, 1.0, -1.9);
   stoveCard.rotation.x = -0.22;
 
-  const fridgeNote = sheet('writing.fridge', 0.21, 0.16, flat(paper(WRITING.fridge, 600, 457, '#f3d977')), 0.0015);
+  const fridgeNote = sheet('writing.fridge', 0.21, 0.16, flat(paper(writing.fridge, 600, 457, '#f3d977')), 0.0015);
   fridgeNote.position.set(2.06, 1.0, -1.335);
   fridgeNote.rotation.z = -0.05;
   const magnet = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.01, 24), new THREE.MeshStandardMaterial({ color: 0xa4502f, roughness: 0.35 }));
@@ -75,7 +76,7 @@ export function kitchenProps() {
   magnet.position.set(2.063, 1.066, -1.329);
 
   // Small and tucked under the hood: found by walking up to the stove, not from the doorway.
-  const hoodNote = sheet('writing.hood', 0.095, 0.095, flat(paper(WRITING.hood, 270, 270, '#ecd9a0')), 0.001);
+  const hoodNote = sheet('writing.hood', 0.095, 0.095, flat(paper(writing.hood, 270, 270, '#ecd9a0')), 0.001);
   hoodNote.position.set(-0.33, 1.17, -1.978);
   hoodNote.rotation.set(-0.05, 0, 0.07);
 
@@ -117,7 +118,7 @@ const SWEEP = Math.PI * 1.4;
 export const needleAngle = (load: number) => SWEEP / 2 - (Math.min(load, DIAL_MAX + 0.7) / DIAL_MAX) * SWEEP;
 
 /** The gauge, its two lamps, the brass plate, the burn mark and the paper labels. */
-export function panelProps(switchX: readonly number[]) {
+export function panelProps(switchX: readonly number[], { green, writing }: BreakersPuzzle) {
   const group = new THREE.Group();
   const brass = new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.85, roughness: 0.35, emissive: 0x3a2a12, emissiveIntensity: 0.25 });
   const S = 1024;
@@ -135,8 +136,8 @@ export function panelProps(switchX: readonly number[]) {
       c.arc(0, 0, 400, at(from), at(to));
       c.stroke();
     };
-    arc(GREEN - 0.5, GREEN + 0.5, '#2f8a4c');
-    arc(GREEN + 0.5, DIAL_MAX, '#b23320');
+    arc(green - 0.5, green + 0.5, '#2f8a4c');
+    arc(green + 0.5, DIAL_MAX, '#b23320');
     c.strokeStyle = c.fillStyle = '#1d1c1a';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
@@ -211,10 +212,10 @@ export function panelProps(switchX: readonly number[]) {
       c.fillStyle = '#2a1d0c';
       c.textAlign = 'center';
       c.font = `bold 84px ${PRINT}`;
-      c.fillText(WRITING.plate[0], 620, 104);
+      c.fillText(writing.plate[0]!, 620, 104);
       c.font = `bold 62px ${PRINT}`;
       let y = 196;
-      for (const text of WRITING.plate.slice(1)) for (const l of wrap(c, text, 1160)) (c.fillText(l, 620, y), (y += 74));
+      for (const text of writing.plate.slice(1)) for (const l of wrap(c, text, 1160)) (c.fillText(l, 620, y), (y += 74));
     }), 0.2, 0.45, 0.2), 0.004);
   plate.position.set(0.94, 1.18, -2.488);
   group.add(plate);

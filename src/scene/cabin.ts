@@ -8,8 +8,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import '@fontsource/caveat/600.css';
 import '@fontsource/caveat/700.css';
 import './cabin.css';
-import type { BreakersState, DeviceId, GameState, KnobResult, Pose } from '../core/types';
-import { CIRCUITS, LABEL_MAX, WRITING } from '../puzzles/breakers';
+import type { BreakersPuzzle, BreakersState, DeviceId, GameState, KnobResult, Pose } from '../core/types';
+import { LABEL_MAX } from '../puzzles/breakers';
 import type { CreateScene } from './api';
 import { CabinAudio } from './audio';
 import { makeOutside, trimWindowSides } from './outside';
@@ -64,9 +64,6 @@ const activate = (id: symbol) => {
 
 const div = (className: string, text = '') => Object.assign(document.createElement('div'), { className, textContent: text });
 /** Exponential approach that behaves the same at any frame rate. */
-/** What each switch feeds in this game. */
-const circuitsOf = (_state: BreakersState | null) => CIRCUITS;
-
 interface Spot {
   at: THREE.Vector3;
   w: number;
@@ -127,6 +124,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   let room: Room | null = null;
   let shown: BreakersState | null = null;
   let waiting: GameState | null = null;
+  let arrived: (state: GameState) => void = () => undefined;
+  const firstState = new Promise<GameState>((resolve) => (arrived = resolve));
   let opening: ReturnType<typeof createOpening> | null = null;
   const targets: Target[] = [];
   const time = { value: 0 };
@@ -498,8 +497,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     };
   };
 
-  function makeKitchen(gltf: THREE.Object3D, light: Record<string, Weight>): Room {
-    const props = kitchenProps();
+  function makeKitchen(gltf: THREE.Object3D, light: Record<string, Weight>, puzzle: BreakersPuzzle): Room {
+    const props = kitchenProps(puzzle.writing);
     scene.add(props.group);
     const at: Record<DeviceId | 'stove', THREE.Vector3> = {
       radio: vec(2.2, 1.43, 0.98), kettle: vec(-1.35, 1, -1.7), pendant: vec(-1, 1.8, 0.2), fridge: vec(2, 0.5, -1.6),
@@ -526,9 +525,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     });
     const spout = gltf.getObjectByName('anchorkettlespout')?.position ?? vec(-1.55, 1.09, -1.66);
 
-    addTarget(props.stoveCard.position, [0.27, 0.22, 0.05], 'Read the card', () => read('stove', WRITING.stove));
-    addTarget(props.fridgeNote.position, [0.26, 0.2, 0.05], 'Read the note', () => read('fridge', WRITING.fridge));
-    addTarget(props.hoodNote.position, [0.14, 0.14, 0.05], 'Read the note', () => read('hood', WRITING.hood));
+    addTarget(props.stoveCard.position, [0.27, 0.22, 0.05], 'Read the card', () => read('stove', puzzle.writing.stove));
+    addTarget(props.fridgeNote.position, [0.26, 0.2, 0.05], 'Read the note', () => read('fridge', puzzle.writing.fridge));
+    addTarget(props.hoodNote.position, [0.14, 0.14, 0.05], 'Read the note', () => read('hood', puzzle.writing.hood));
     addSpot(props.stoveCard.position, 0.36, 0.3, 'south');
     addSpot(props.fridgeNote.position, 0.34, 0.28, 'south');
     addSpot(props.hoodNote.position, 0.18, 0.18, 'south');
@@ -614,7 +613,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     return {
       apply(state, previous) {
         hint = state.fridgeHint;
-        const nowFeeds = circuitsOf(state).filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
+        const nowFeeds = state.puzzle.circuits.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
         if (previous && feeds !== null && nowFeeds !== feeds)
           if (nowFeeds > feeds) audio.play('fuse_reset', { position: at.stove, gain: 0.8, rate: 0.7 });
           else audio.play('switch_off', { position: at.stove, gain: 0.5, rate: 1.1 });
@@ -686,12 +685,12 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     };
   }
 
-  function makeLiving(gltf: THREE.Object3D, light: Record<string, Weight>): Room {
-    const levers = CIRCUITS.map((_, i) => gltf.getObjectByName(`switch${i}`)!);
-    const leds = CIRCUITS.map((_, i) => glow(gltf, `switch.led.${i}`));
+  function makeLiving(gltf: THREE.Object3D, light: Record<string, Weight>, puzzle: BreakersPuzzle): Room {
+    const levers = puzzle.circuits.map((_, i) => gltf.getObjectByName(`switch${i}`)!);
+    const leds = puzzle.circuits.map((_, i) => glow(gltf, `switch.led.${i}`));
     const handle = gltf.getObjectByName('fusehandle')!;
     const lamp = glow(gltf, 'panel.lamp');
-    const props = panelProps(levers.map((l) => l.position.x));
+    const props = panelProps(levers.map((l) => l.position.x), puzzle);
     scene.add(props.group);
     const panelAt = vec(1.6, 1.45, -2.4);
 
@@ -700,9 +699,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
         onIntent({ type: 'breaker/toggle', index }));
       addTarget(props.labels[index]!.mesh.position, [0.056, 0.036, 0.02], 'Write a label', () => editLabel(index));
     });
-    addSpot(vec(1.66, 1.45, -2.38), 0.86, 0.56, 'south');
+    addSpot(vec(1.66, 1.45, -2.38), 0.98, 0.6, 'south');
     addSpot(vec(props.plate.position.x, props.plate.position.y + 0.2, -2.42), 0.52, 0.74, 'south');
-    addTarget(props.plate.position, [0.48, 0.2, 0.04], '', () => read('plate', WRITING.plate));
+    addTarget(props.plate.position, [0.48, 0.2, 0.04], '', () => read('plate', puzzle.writing.plate));
     addTarget(vec(handle.position.x, 1.45, -2.36), [0.13, 0.27, 0.12], () => (shown?.main ? '' : HOLD), () => {
       if (shown?.main) return;
       holdFrom = performance.now();
@@ -752,7 +751,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
       apply(state, previous) {
         clearTimeout(timer);
         warning = state.warning;
-        burnt = circuitsOf(state).findIndex((c) => c.burnt);
+        burnt = state.puzzle.circuits.findIndex((c) => c.burnt);
         props.burn(burnt);
         state.switches.forEach((on, i) => {
           if (previous && previous.switches[i] !== on) audio.play(on ? 'switch_on' : 'switch_off', { position: levers[i]!.position });
@@ -913,8 +912,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     feet.set(x, 0, z);
     yaw = roomInfo.spawn.yaw;
     ambience();
-    room = role === 'kitchen' ? makeKitchen(gltf.scene, light) : makeLiving(gltf.scene, light);
-    opening = createOpening({ role, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot });
+    // This game's answers are drawn into the room, so it can only be furnished once they are known.
+    const state = waiting ?? (await firstState);
+    if (disposed) return;
+    room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
+    opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot });
     if (muted) opening.setMuted(true);
     if (waiting) {
       opening.apply(waiting.opening, true);
@@ -1087,6 +1089,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
       const { breakers } = state;
       if (!room) {
         waiting = state;
+        arrived(state);
         return;
       }
       opening?.apply(state.opening, initial);

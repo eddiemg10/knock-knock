@@ -31,9 +31,6 @@ export function variantFor(seed: number): OpeningPuzzle {
   };
 }
 
-/** Placeholders until the 3D rooms draw from the state. */
-export const { chart: CHART, hanging: HANGING, tin: TIN } = variantFor(0);
-
 export type { Picture };
 
 export const OPENING_WRITING = {

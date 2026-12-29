@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import type { Intent, OpeningState, Role } from '../core/types';
-import { CHART, HANGING, OPENING_WRITING, TIN, canTalk, type Picture } from '../puzzles/opening';
+import type { Intent, OpeningPuzzle, OpeningState, Picture, Role } from '../core/types';
+import { OPENING_WRITING, canTalk } from '../puzzles/opening';
 import type { CabinAudio } from './audio';
 
 /**
@@ -14,6 +14,8 @@ import type { CabinAudio } from './audio';
 type AddTarget = (at: THREE.Vector3, size: [number, number, number], name: string | (() => string), press: () => void) => THREE.Object3D;
 interface Deps {
   role: Role;
+  /** This game's counts, tins and drawing. They never change once a game has started. */
+  puzzle: OpeningPuzzle;
   scene: THREE.Scene;
   /** The baked room, to borrow its timber from. */
   room: THREE.Object3D;
@@ -26,14 +28,6 @@ interface Deps {
   /** Something worth leaning in to: its middle, how wide and tall it is, and which way it faces. */
   addSpot(at: THREE.Vector3, w: number, h: number, facing: 'south' | 'west' | 'east', rise?: number): void;
 }
-
-/** Everything about this puzzle that can differ from one game to the next. */
-export interface OpeningPuzzle {
-  hanging: Record<Role, Partial<Record<Picture, number>>>;
-  tin: Record<Role, readonly Picture[]>;
-  chart: readonly Picture[];
-}
-const puzzleOf = (_state: OpeningState): OpeningPuzzle => ({ hanging: HANGING, tin: TIN, chart: CHART });
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -281,7 +275,7 @@ const drawing = (order: readonly Picture[]) =>
 const COVER_DEPTH = 0.05;
 const DIGIT = (Math.PI * 2) / 10;
 
-export function createOpening({ role, scene, room, audio, puff, addTarget, onIntent, onToggleMute, addSpot }: Deps) {
+export function createOpening({ role, puzzle, scene, room, audio, puff, addTarget, onIntent, onToggleMute, addSpot }: Deps) {
   const other: Role = role === 'living' ? 'kitchen' : 'living';
   const place = PLACE[role];
   const doorAt = vec(place.wall - 0.06, 1.35, place.door);
@@ -342,21 +336,14 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
     scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, sag ? 0.0028 : 0.005, 8), sag ? twine : brass));
     addSpot(from.clone().lerp(to, 0.5).add(vec(0, -sag * 0.6 - 0.1, 0)), from.distanceTo(to) + 0.1, 0.45, Math.abs(from.x - to.x) > 0.1 ? 'south' : 'east');
   }
-  const hang = (counts: Partial<Record<Picture, number>>) => {
-    for (const { pivot } of swinging) {
-      pivot.removeFromParent();
-      pivot.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
-    }
-    swinging.length = 0;
-    const order = arrange(counts);
-    const space = STRINGS[role].reduce((sum, s) => sum + s.room, 0);
-    let used = 0;
-    let room = 0;
+  {
+    // Every picture hangs on both strings, so nobody can finish counting from one spot.
+    const hanging = Object.entries(puzzle.hanging[role]) as [Picture, number][];
+    const [first, second] = STRINGS[role] as unknown as [{ room: number }, { room: number }];
+    const onSecond = hanging.map(([, n]) => THREE.MathUtils.clamp(Math.round((n * second.room) / (first.room + second.room)), n > 1 ? 1 : 0, n - 1));
     for (const string of STRINGS[role]) {
       const { from, to, wall } = string;
-      room += string.room;
-      const items = order.slice(used, Math.round((order.length * room) / space));
-      used += items.length;
+      const items = arrange(Object.fromEntries(hanging.map(([picture, n], i) => [picture, string === second ? onSecond[i]! : n - onSecond[i]!])));
       const size = Math.min(role === 'living' ? 0.16 : 0.13, (from.distanceTo(to) / Math.max(1, items.length)) * 0.72);
       const facing = Math.atan2(to.z - from.z, to.x - from.x);
       items.forEach((picture, i) => {
@@ -377,7 +364,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
         swinging.push({ pivot, phase: i * 1.7 });
       });
     }
-  };
+  }
 
   // --- the drawing beside the door ---
   const chart = new THREE.Group();
@@ -390,7 +377,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
     points.setZ(i, 0.0015 + 0.014 * down ** 3 * x * x + 0.003 * down);
   }
   curl.computeVertexNormals();
-  const page = new THREE.Mesh(curl, lit(drawing(CHART), 0.14));
+  const page = new THREE.Mesh(curl, lit(drawing(puzzle.chart), 0.14));
   page.position.y = -0.24;
   const pin = new THREE.Mesh(new THREE.SphereGeometry(0.009, 20, 14), brass);
   pin.scale.z = 0.6;
@@ -447,7 +434,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
         c.fill();
       });
     });
-  const face = lit(front(TIN[role]), 0.18, 0.4);
+  const face = lit(front(puzzle.tin[role]), 0.18, 0.4);
   // Hollow, so the walkie-talkie can stand in it.
   const walls = frame(W, D, 0.005, H, 0.016);
   walls.rotateX(-Math.PI / 2);
@@ -617,22 +604,6 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
     });
   }
 
-  let drawn = '';
-  const repaint = (mesh: THREE.Mesh, map: THREE.Texture) => {
-    const m = mesh.material as THREE.MeshStandardMaterial;
-    m.map?.dispose();
-    m.map = m.emissiveMap = map;
-  };
-  /** Draws this game's counts, tin and drawing. Cheap to call again with the same ones. */
-  const setPuzzle = (puzzle: OpeningPuzzle) => {
-    const now = JSON.stringify([puzzle.hanging[role], puzzle.tin[role], puzzle.chart]);
-    if (now === drawn) return;
-    drawn = now;
-    hang(puzzle.hanging[role]);
-    repaint(panel, front(puzzle.tin[role]));
-    repaint(page, drawing(puzzle.chart));
-  };
-
   let thud = 0;
   let shake = 0;
   let rattle = 0;
@@ -648,7 +619,6 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
     },
     apply(next: OpeningState, initial: boolean) {
       const last = initial ? null : state;
-      setPuzzle(puzzleOf(next));
       state = next;
       if (last) {
         if (next.knocks[role] > last.knocks[role]) audio.play('knock', { position: doorAt });
