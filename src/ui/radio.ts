@@ -54,7 +54,7 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     if (briefly) quiet = window.setTimeout(() => (text.textContent = ''), CAPTION_MS);
   };
   const draw = () => {
-    panel.hidden = !mine;
+    panel.hidden = !mine || !connected; // the status bar already says the other player is missing
     mute.hidden = !mic || !linked;
     mute.textContent = `Microphone ${muted ? 'off' : 'on'}${usingTouch() ? '' : ' (M)'}`;
     type.hidden = !linked || solo || !usingTouch();
@@ -62,7 +62,6 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     if (!mine) return;
     if (solo) return show(linked ? 'Both walkie-talkies work. With two players, your voices start here.' : 'Static. The other tin is still shut.', linked);
     if (asked && !mic && !problem) return show('Your browser is asking to use your microphone, so you can talk over the walkie-talkie.');
-    if (open && !connected) return show('Static. The other player is not connected.');
     if (!linked) return show('Static. Nobody has picked up the other one yet.');
     if (problem) return show(`${problem === 'refused' ? 'The microphone is blocked.' : 'No microphone found.'} ${usingTouch() ? 'Tap Type to write' : 'Press Enter to type'} instead.`);
     show('The walkie-talkies work. Just talk.' + (usingTouch() ? '' : ' Enter types instead.'), true);
