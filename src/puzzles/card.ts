@@ -60,12 +60,18 @@ export function answer({ letter }: CardPuzzle): Flame[] {
 export const initial = (puzzle: CardPuzzle): CardState => ({ puzzle, onStove: false, flames: [], fades: 0, revealed: false });
 
 /** Who has what when the tins open. */
-export const startingItems = (): Record<ItemId, Role> => ({ card: 'living', key: 'kitchen' });
+export const startingItems = (): Record<ItemId, Role> => ({ card: 'living', key: 'kitchen', deskKey: 'kitchen', candles: 'kitchen' });
 
 /** Push something under the door. Only what you hold, and not a card that is lying on the stove. */
-export function slide({ items, card, opening }: GameState, role: Role, item: ItemId): Pick<GameState, 'items'> {
-  const stuck = (item === 'card' && card.onStove) || (item === 'key' && opening.panelOpen);
-  if (!Object.hasOwn(items, item) || items[item] !== role || stuck || !(opening.open.kitchen && opening.open.living)) return { items };
+export function slide({ items, card, opening, photos, oven, ending }: GameState, role: Role, item: ItemId): Pick<GameState, 'items'> {
+  const free: Record<ItemId, boolean> = {
+    card: !card.onStove,
+    key: !opening.panelOpen,
+    // Behind the cupboard door until the photos are solved.
+    deskKey: photos.open && !photos.desk,
+    candles: oven.baking && !ending.won,
+  };
+  if (!Object.hasOwn(items, item) || items[item] !== role || !free[item] || !(opening.open.kitchen && opening.open.living)) return { items };
   return { items: { ...items, [item]: role === 'kitchen' ? 'living' : 'kitchen' } };
 }
 

@@ -27,6 +27,35 @@ export type Intent =
   | { type: 'card/place' }
   /** Kitchen. Warms the card on the lit stove with a small, middle or large flame. */
   | { type: 'stove/flame'; flame: Flame }
+  /** Kitchen. Turns one of the cupboard's four picture wheels on by one cake. */
+  | { type: 'cupboard/turn'; index: number }
+  | { type: 'cupboard/try' }
+  /** Living room. Uses the rose key, which has to come from the kitchen's cupboard. */
+  | { type: 'desk/unlock' }
+  /** Kitchen. One scoop of an ingredient, with one of the four whole cups. */
+  | { type: 'cups/scoop'; into: Dry; cup: Cup }
+  /** Kitchen. Tips all three bowls out again. */
+  | { type: 'cups/empty' }
+  /** Kitchen. Tries all three amounts at once. */
+  | { type: 'cups/try' }
+  /** Kitchen. Hangs a page at a place on the string, 0 to 6; the others make room. */
+  | { type: 'pages/move'; page: Stain; to: number }
+  | { type: 'pages/try' }
+  /** Living room. Lays a tile (by its index in this round's tiles) in the tray, or takes one out with null. */
+  | { type: 'tray/lay'; slot: number; tile: number | null }
+  | { type: 'tray/try' }
+  /** Kitchen, last round only. */
+  | { type: 'jar/pick'; index: number }
+  /** Living room. Granny's kitchen timer, in fives. */
+  | { type: 'timer/set'; minutes: number }
+  /** Kitchen. The oven dial, 1 to 12. */
+  | { type: 'oven/turn'; mark: number }
+  /** Either room. Send true when they start holding and false when they let go. */
+  | { type: 'oven/hold'; on: boolean }
+  /** Living room. At the fire, while holding the candles. */
+  | { type: 'candles/light' }
+  /** Either room. Send true when they start blowing and false when they stop. */
+  | { type: 'candles/blow'; on: boolean }
   /** Living room. Uses the key on the cover of the breaker panel. It has to come from the kitchen first. */
   | { type: 'panel/unlock' }
   /** Living room. Switches are numbered 0 to 7, left to right. */
@@ -107,7 +136,7 @@ export interface OpeningState {
 }
 
 /** Things that go under the door. */
-export type ItemId = 'card' | 'key';
+export type ItemId = 'card' | 'key' | 'deskKey' | 'candles';
 
 /** The animals painted up the growth chart. */
 export type Animal = 'snail' | 'rabbit' | 'fox' | 'sheep' | 'deer' | 'bear' | 'giraffe';
@@ -132,7 +161,119 @@ export interface CardState {
   revealed: boolean;
 }
 
-export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat';
+export type Child = 'girl' | 'boy';
+export type Cake = 'train' | 'crown' | 'boat' | 'house' | 'castle' | 'windmill';
+
+export interface PhotosPuzzle {
+  /** On the living room wall, left to right. Never draw these in the kitchen. */
+  photos: readonly { child: Child; reaches: Animal; cake: Cake }[];
+  /** Marks beside the kitchen's growth chart. Never draw these in the living room. */
+  marks: readonly { child: Child; reaches: Animal; year: number }[];
+  /** The year under each of the cupboard's wheels, left to right. */
+  wheels: readonly number[];
+}
+export interface PhotosState {
+  puzzle: PhotosPuzzle;
+  /** What each wheel shows, as an index into CAKES. */
+  wheels: number[];
+  tries: number;
+  /** The cupboard is open: cups, pages and the rose key. */
+  open: boolean;
+  /** The living room's desk is open: the sketch of the cups and the baking photos. */
+  desk: boolean;
+}
+
+export type Cup = 'blue' | 'striped' | 'gold' | 'dotted';
+export type Dry = 'flour' | 'sugar' | 'milk';
+
+export interface CupsPuzzle {
+  /** What each cup holds, in roses. Never show it: working it out is the puzzle. */
+  holds: Record<Cup, number>;
+  /** Granny's scales, in the living room's desk: both sides weigh the same. */
+  scales: readonly { left: readonly (Cup | 'rose')[]; right: readonly (Cup | 'rose')[] }[];
+  /** Drawn as roses on the second line of the card. */
+  amounts: Record<Dry, number>;
+}
+export interface CupsState {
+  puzzle: CupsPuzzle;
+  /** Up to two scoops in each bowl. */
+  bowls: Record<Dry, Cup[]>;
+  tries: number;
+  solved: boolean;
+}
+
+export type Stain = 'egg' | 'cocoa' | 'raspberry' | 'pistachio' | 'blueberry' | 'cream' | 'poppy';
+
+export interface MixingPuzzle {
+  /** The answer. Never show it. */
+  order: readonly Stain[];
+  /** For each page, the stains lying under its own. Kitchen only. */
+  under: Record<Stain, readonly Stain[]>;
+  /** Granny's apron in each photo. `carrot` is the other cake: it has an orange stain too. Living room only. */
+  photos: readonly { stains: readonly Stain[]; carrot: boolean }[];
+}
+export interface MixingState {
+  puzzle: MixingPuzzle;
+  /** The pages on the string, left to right. */
+  string: Stain[];
+  tries: number;
+  solved: boolean;
+}
+
+/** One of granny's little fellows. Each number picks a look; see TRAITS in puzzles/fellows.ts. */
+export interface Fellow {
+  body: number;
+  hat: number;
+  eyes: number;
+  holds: number;
+}
+export interface FellowsPuzzle {
+  /** Two rounds: the kitchen's jars, left to right, and the living room's tiles. */
+  rounds: readonly { jars: readonly Fellow[]; tiles: readonly Fellow[] }[];
+  /** The last round: the kitchen's jars, and the order the living room's drawing goes through them. */
+  last: { jars: readonly Fellow[]; targets: readonly number[] };
+}
+export interface FellowsState {
+  puzzle: FellowsPuzzle;
+  /** 0 and 1: the tray. 2: the swapped round. */
+  round: number;
+  tray: (number | null)[];
+  tries: number;
+  /** Wrong jars so far. The living room's drawing is last.jars[last.targets[sneezes % targets.length]]. */
+  sneezes: number;
+  solved: boolean;
+}
+
+export type Programme = 'news' | 'play' | 'music' | 'football' | 'garden' | 'story' | 'dance';
+export type Dish = 'biscuits' | 'pie' | 'roast';
+export interface OvenPuzzle {
+  /** The living room's radio guide. `at` is minutes after midnight. */
+  guide: readonly { programme: Programme; at: number }[];
+  /** On the kitchen's fridge. */
+  dishes: readonly { dish: Dish; mark: number; minutes: number }[];
+  /** The answer. Never show it. */
+  minutes: number;
+  mark: number;
+}
+export interface OvenState {
+  puzzle: OvenPuzzle;
+  /** The living room's timer. */
+  timer: number;
+  /** The kitchen's dial. 0 is off. */
+  mark: number;
+  holding: Record<Role, boolean>;
+  tries: number;
+  /** The cake is in, for good. */
+  baking: boolean;
+}
+export interface EndingState {
+  lit: boolean;
+  blowing: Record<Role, boolean>;
+  /** The candles are out: the level is won. */
+  won: boolean;
+}
+
+export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat' | 'photos' | 'cups' | 'mixing' | 'fellows' | 'oven';
 
 /** Hints for the puzzle in play. Rules in core/hints.ts. */
 export interface HintState {
@@ -157,6 +298,12 @@ export interface GameState {
   /** Which room each thing is in. Before both tins are open, it is still inside that room's tin. */
   items: Record<ItemId, Role>;
   card: CardState;
+  photos: PhotosState;
+  cups: CupsState;
+  mixing: MixingState;
+  fellows: FellowsState;
+  oven: OvenState;
+  ending: EndingState;
 }
 
 /** Where a player stands and looks. Cosmetic: never affects the rules. */

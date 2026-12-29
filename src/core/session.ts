@@ -4,7 +4,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 
 type Message =
   | { t: 'hello'; v: number; token: string }
@@ -93,7 +93,7 @@ function voiceLink(transport: Transport, events: SessionEvents) {
   };
 }
 
-function describe(intent: Intent, role: Role, { breakers, card, opening }: GameState): string {
+function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fellows, mixing, opening, oven, photos }: GameState): string {
   switch (intent.type) {
     case 'hint/ask':
       return 'hint yes';
@@ -111,6 +111,38 @@ function describe(intent: Intent, role: Role, { breakers, card, opening }: GameS
       return card.onStove ? 'card on stove' : 'card off stove';
     case 'stove/flame':
       return `flame ${intent.flame + 1} ${card.revealed ? 'REVEALED' : card.flames.length ? '' : 'faded'}`.trim();
+    case 'cupboard/turn':
+      return `cupboard ${photos.wheels.join('')}`;
+    case 'cupboard/try':
+      return `cupboard ${photos.wheels.join('')} ${photos.open ? 'OPEN' : 'shut'}`;
+    case 'desk/unlock':
+      return 'unlock desk';
+    case 'cups/scoop':
+      return `${intent.into} + ${intent.cup}`;
+    case 'cups/empty':
+      return 'tip the bowls out';
+    case 'cups/try':
+      return `amounts ${cups.solved ? 'RIGHT' : 'wrong'}`;
+    case 'pages/move':
+      return `pages ${mixing.string.join(' ')}`;
+    case 'pages/try':
+      return `pages ${mixing.solved ? 'RIGHT' : 'wrong'}`;
+    case 'tray/lay':
+      return `tray ${fellows.tray.map((tile) => tile ?? '-').join(' ')}`;
+    case 'tray/try':
+      return `tray tried, now round ${fellows.round + 1}`;
+    case 'jar/pick':
+      return `jar ${intent.index + 1} ${fellows.solved ? 'RIGHT' : 'wrong'}`;
+    case 'timer/set':
+      return `timer ${oven.timer}`;
+    case 'oven/turn':
+      return `oven mark ${oven.mark}`;
+    case 'oven/hold':
+      return `oven ${intent.on ? 'hold' : 'let go'}${oven.baking ? ' BAKING' : ''}`;
+    case 'candles/light':
+      return 'light candles';
+    case 'candles/blow':
+      return `blow ${intent.on ? 'on' : 'off'}${ending.won ? ' WON' : ''}`;
     case 'panel/unlock':
       return 'unlock panel';
     case 'breaker/toggle':

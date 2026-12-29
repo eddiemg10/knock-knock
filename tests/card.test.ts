@@ -63,7 +63,7 @@ test('the right flames show the recipe for good, wrong ones let the ink fade', (
   expect(currentPuzzle(wrong)).toBe('heat');
   let done = flames(wrong, right);
   expect(done.card.revealed).toBe(true);
-  expect(currentPuzzle(done)).toBe(null);
+  expect(currentPuzzle(done)).toBe('photos');
   expect(flames(done, [0])).toBe(done);
   done = act(act(done, 'kitchen', { type: 'card/place' }), 'kitchen', { type: 'item/slide', item: 'card' });
   expect(done).toMatchObject({ items: { card: 'living' }, card: { revealed: true } });
