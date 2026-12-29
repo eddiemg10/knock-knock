@@ -1,22 +1,27 @@
 import * as breakers from '../puzzles/breakers';
 import * as opening from '../puzzles/opening';
+import * as hints from './hints';
 import type { GameState, Intent, Role } from './types';
 
-export const initialState = (): GameState => ({ opening: opening.initial(), breakers: breakers.initial() });
+export const initialState = (): GameState => ({ hints: hints.initial(), opening: opening.initial(), breakers: breakers.initial() });
 /** Starts at the breakers, with the opening already solved. */
 export const skippedState = (): GameState => ({ ...initialState(), opening: opening.solved() });
 
 /** When the game next changes by itself, or null. The host sets a timer for it and calls `tick`. */
-export const nextTick = (state: GameState): number | null => state.breakers.surgeUntil;
+export function nextTick(state: GameState): number | null {
+  const due = [state.breakers.surgeUntil, hints.nextDue(state)].filter((at) => at !== null);
+  return due.length ? Math.min(...due) : null;
+}
 
 export function tick(state: GameState, now: number): GameState {
   const next = breakers.tick(state.breakers, now);
-  return next === state.breakers ? state : { ...state, breakers: next };
+  return hints.tick(next === state.breakers ? state : { ...state, breakers: next }, now);
 }
 
 /** Which room each action can be done from. */
 const ROOM: Record<Intent['type'], Role | 'either'> = {
   'door/knock': 'either',
+  'hint/ask': 'either',
   'tin/turn': 'either',
   'tin/try': 'either',
   'panel/unlock': 'living',
@@ -28,6 +33,8 @@ const ROOM: Record<Intent['type'], Role | 'either'> = {
 
 function step(state: GameState, role: Role, intent: Intent, now: number): Partial<GameState> {
   switch (intent.type) {
+    case 'hint/ask':
+      return hints.ask(state, role);
     case 'door/knock':
       return { opening: opening.knock(state.opening, role, now) };
     case 'tin/turn':
@@ -57,5 +64,6 @@ export function reduce(state: GameState, role: Role, intent: Intent, now: number
   if (!room || (room !== 'either' && room !== role)) return state;
   if (intent.type.startsWith('breaker/') && !state.opening.panelOpen) return state;
   const next = { ...state, ...step(state, role, intent, now) };
-  return next.opening === state.opening && next.breakers === state.breakers ? state : next;
+  const same = next.opening === state.opening && next.breakers === state.breakers && next.hints === state.hints;
+  return same ? state : hints.follow(next, now);
 }

@@ -121,7 +121,7 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
     knob.dataset.knob = '';
     const note = document.createElement('blockquote');
     for (const [place, lines] of [['On the stove', WRITING.stove], ['On the fridge', WRITING.fridge], ['On the hood', WRITING.hood]] as const)
-      note.append(Object.assign(line(`${place}: ${lines.join(' ')}`), { className: place === 'On the fridge' ? 'fridge-note' : '' }));
+      note.append(line(`${place}: ${lines.join(' ')}`));
     list.before(note);
     list.after(knob);
     let stove: number | null = null;
@@ -138,7 +138,6 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
         item.textContent = `${id}: ${on ? 'ON' : 'off'}`;
       }
       const feeds = CIRCUITS.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
-      note.querySelector('.fridge-note')?.classList.toggle('highlight', state.fridgeHint);
       const clunk = stove === null || feeds === stove ? '' : feeds > stove ? 'A metal clunk inside the stove.' : 'A softer click inside the stove.';
       stove = feeds;
       event.textContent =

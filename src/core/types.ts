@@ -13,6 +13,8 @@ export const otherRole = (role: Role): Role => (role === 'kitchen' ? 'living' : 
 export type Intent =
   /** Either room. One knock on the door between them. */
   | { type: 'door/knock' }
+  /** Either room. Ask for an unlocked hint, or take the request back. */
+  | { type: 'hint/ask' }
   /** Either room, on its own tin. Turns wheel 0 to 2 on by one. */
   | { type: 'tin/turn'; index: number }
   /** Either room. Tries the tin's catch. */
@@ -50,10 +52,6 @@ export interface BreakersState {
   warning: 'LOW' | 'HIGH' | null;
   /** Goes up by one each time the main drops. */
   trips: number;
-  /** How many of those trips the stove knob caused. */
-  knobTrips: number;
-  /** Give the fridge note a soft highlight. Set when a pair shows it missed that note's point, cleared by the win. */
-  fridgeHint: boolean;
   /** `turns` goes up by one per turn; play `result` when it changes. `at` is the host's clock. */
   knob: { turns: number; result: KnobResult | null; at: number };
   /** The stove is lit, for good. */
@@ -75,7 +73,22 @@ export interface OpeningState {
   panelOpen: boolean;
 }
 
+export type PuzzleId = 'opening' | 'breakers';
+
+/** Hints for the puzzle in play. Rules in core/hints.ts. */
+export interface HintState {
+  puzzle: PuzzleId | null;
+  /** Host's clock when this puzzle started. */
+  since: number | null;
+  /** How many hints time has unlocked. */
+  unlocked: number;
+  asking: Record<Role, boolean>;
+  /** The lines each player has been given, oldest first. */
+  given: Record<Role, string[]>;
+}
+
 export interface GameState {
+  hints: HintState;
   opening: OpeningState;
   breakers: BreakersState;
 }

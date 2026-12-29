@@ -98,13 +98,3 @@ test('the lamps say why the main dropped, and clear once it holds', () => {
   expect(flip(live(0, 3, 7), 4).warning).toBe('HIGH');
   expect(turn(live(1, 3, 5, 6)).warning).toBe(null);
 });
-
-test('the fridge hint appears for pairs who missed that the stove draws power', () => {
-  expect(turn(live(0, 2, 3, 4)).fridgeHint).toBe(true); // needle in the green, knob fails
-  const once = turnKnob(live(1, 5, 6), 0);
-  expect(once).toMatchObject({ knobTrips: 1, fridgeHint: false });
-  const twice = turnKnob(liftMain(once, 5000), 5000);
-  expect(twice).toMatchObject({ knobTrips: 2, fridgeHint: true });
-  expect(turnKnob(liftMain(flip(twice, 4, 7), 10_000), 10_000)).toMatchObject({ solved: true, fridgeHint: false });
-  expect(tick(liftMain(initial(), 0), SURGE_MS).fridgeHint).toBe(false); // an overload alone does not count
-});
