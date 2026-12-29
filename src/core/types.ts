@@ -313,6 +313,8 @@ export interface Pose {
   pitch: number;
   /** Vertical field of view in degrees. It narrows when they look closely. */
   fov: number;
+  /** Width of their view divided by its height. */
+  aspect: number;
 }
 
 /**

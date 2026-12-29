@@ -1,6 +1,6 @@
 /**
  * Two real browsers, a real WebRTC connection, and a relay on localhost.
- * Run with `npm run e2e`, or one part alone: `npm run e2e -- opening` (with voice), `-- breakers`, `-- level` or `-- blocked`. Needs Playwright and Chromium installed globally.
+ * Run with `npm run e2e`, or one part alone: `npm run e2e -- opening` (with voice), `-- breakers`, `-- level`, `-- watch` or `-- blocked`. Needs Playwright and Chromium installed globally.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -117,13 +117,14 @@ async function blocked(browser, base) {
     await a.page.goto(`${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
-    await b.page.goto(a.page.url());
+    await arrive(b.page, a.page.url());
     await Promise.any([a, b].map(({ page }) => says(page, 'uses a VPN, turn it off', 50_000))).catch((e) => assert.fail(e.errors.join('\n')));
     const start = performance.now();
     const stuck = (await bar(a.page).getByText('uses a VPN').count()) ? a : b;
     assert.match(await bar(stuck.page).locator('details').textContent(), /network (same|unknown); you offered host.*they offered host.*relay not set up/);
     for (const { page } of [a, b]) await page.evaluate(() => (window.blocked = false));
     await stuck.page.getByRole('button', { name: 'Allow microphone and try again' }).click();
+    await letIn(a.page);
     await Promise.all([playing(a.page), playing(b.page)]);
     await Promise.all([a.context.close(), b.context.close()]);
     return `connected ${Math.round(performance.now() - start)} ms after the block was lifted`;
@@ -138,7 +139,7 @@ async function opening(browser, base) {
     await a.page.goto(`${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
-    await b.page.goto(a.page.url());
+    await comeIn(a.page, b.page);
     await Promise.all([playing(a.page), playing(b.page)]);
     for (let i = 0; i < 5; i++) {
       await b.page.locator('[data-knock]').click();
@@ -166,7 +167,7 @@ async function opening(browser, base) {
     const effect = await Promise.all([spoken(a.page), spoken(b.page)]);
     assert.ok(effect.every((n) => n > 0.01), `the radio effect is silent: ${effect}`);
     const c = await newPlayer(browser, 'C2');
-    await c.page.goto(a.page.url());
+    await arrive(c.page, a.page.url());
     await says(c.page, 'already has two players');
     await c.page.waitForTimeout(1500);
     assert.equal(await voiceTracks(c.page), 0);
@@ -235,7 +236,7 @@ async function hints(browser, base) {
     await a.page.goto(`${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
-    await b.page.goto(a.page.url());
+    await comeIn(a.page, b.page);
     await Promise.all([playing(a.page), playing(b.page)]);
     await b.page.locator('[data-knock]').click();
     await h(a.page);
@@ -301,7 +302,7 @@ async function hints(browser, base) {
     await c.page.goto(`${base}?text&skip`);
     await c.page.getByRole('button', { name: 'Start in the living room' }).tap();
     await says(c.page, 'Waiting for the other player');
-    await d.page.goto(c.page.url());
+    await comeIn(c.page, d.page);
     await Promise.all([playing(c.page), playing(d.page)]);
     await c.page.locator('[data-switch="0"]').tap();
     await icon(c.page).tap();
@@ -339,7 +340,7 @@ async function level(browser, base) {
     await living.goto(`${base}?text&skip&seed=1`);
     await living.getByRole('button', { name: 'Start in the living room' }).click();
     await says(living, 'Waiting for the other player');
-    await kitchen.goto(living.url());
+    await comeIn(living, kitchen);
     await Promise.all([playing(living), playing(kitchen)]);
     await liftFirstTime(living, kitchen);
     await solve(living, kitchen);
@@ -474,6 +475,119 @@ async function level(browser, base) {
   await Promise.all([a.context.close(), b.context.close()]);
 }
 
+/** A third browser that watches, in every order of coming and going. */
+async function watch(browser, base) {
+  const [a, b, c] = [await newPlayer(browser, 'A7'), await newPlayer(browser, 'B7'), await newPlayer(browser, 'C7')];
+  const voices = (page, n) => page.waitForFunction((want) => document.querySelectorAll('.view[data-voice="true"]').length === want, n);
+  const sign = (page) => page.locator('.watched-by:visible');
+  const twoVoices = async () => {
+    await voices(c.page, 2);
+    const heard = await loudness(c.page);
+    assert.ok(heard > 0.01, `the spectator hears ${heard}`);
+  };
+  /** The spectator's copy of one room moves when that player does. */
+  const follows = async (player, role, to) => {
+    await scene(player.page, role).evaluate((node, y) => (node.scrollTop = y), to);
+    await c.page.locator(`.debug-scene[data-role="${role}"][data-pose="${to}"]`).waitFor();
+  };
+  await step('30 someone who wants to watch gets nothing until the host agrees', async () => {
+    await a.page.goto(`${base}?text&seed=1`);
+    await a.page.getByRole('button', { name: 'Start in the living room' }).click();
+    await says(a.page, 'Waiting for the other player');
+    await comeIn(a.page, b.page);
+    await Promise.all([playing(a.page), playing(b.page)]);
+    const codes = [await codeFor(a.page, b.page), await codeFor(b.page, a.page)];
+    await openTin(a.page, codes[0]);
+    await openTin(b.page, codes[1]);
+    await Promise.all([a, b].map(({ page }) => page.locator('.game[data-voice="true"]').waitFor()));
+    await arrive(c.page, a.page.url(), { name: '<i>Kim</i>', watch: true });
+    await a.page.getByText('<i>Kim</i> wants to watch and listen').waitFor();
+    await says(c.page, 'Waiting for them to let you in');
+    await c.page.waitForTimeout(1500);
+    assert.equal(await voiceTracks(c.page), 0, 'no voice');
+    assert.equal(await c.page.locator('.debug-scene').count(), 0, 'no room');
+    assert.equal(await sign(b.page).count(), 0, 'not watched yet');
+    await a.page.locator('h2').click();
+    await a.page.keyboard.press('x');
+    await says(c.page, "They'd rather not");
+    await c.page.getByRole('button', { name: 'Ask again' }).click();
+    await a.page.getByText('<i>Kim</i> wants to watch and listen').waitFor();
+  });
+  await step('31 let in, they see both rooms, hear both players, and both players know', async () => {
+    await a.page.keyboard.press('l');
+    await playing(c.page);
+    await Promise.all(['living', 'kitchen'].map((role) => scene(c.page, role).waitFor()));
+    await Promise.all([a, b].map(({ page }) => sign(page).waitFor()));
+    await twoVoices();
+    await follows(a, 'living', 40);
+    await follows(b, 'kitchen', 55);
+    await b.page.locator('[data-slide="key"]').click();
+    await c.page.locator('.debug-scene[data-role="living"][data-key="true"]').waitFor();
+    await a.page.locator('[aria-label="Label for switch 1"]').pressSequentially('kett');
+    await c.page.locator('.debug-scene[data-role="living"][data-sees="kett"]').waitFor();
+    await b.page.locator('h2').click();
+    await b.page.keyboard.press('Enter');
+    await b.page.locator('.radio-say input').fill('hello');
+    await b.page.keyboard.press('Enter');
+    await c.page.locator('.view[data-role="kitchen"] .radio-captions p', { hasText: 'hello' }).waitFor();
+  });
+  await step('32 the spectator changes nothing, and there is only one', async () => {
+    const before = await scene(a.page, 'living').locator('[data-heard]').textContent();
+    await scene(c.page, 'kitchen').locator('[data-knock]').dispatchEvent('click');
+    await a.page.waitForTimeout(400);
+    assert.equal(await scene(a.page, 'living').locator('[data-heard]').textContent(), before);
+    const d = await newPlayer(browser, 'D7');
+    await arrive(d.page, a.page.url(), { name: 'Late', watch: true });
+    await says(d.page, 'already watching');
+    await d.context.close();
+    await c.page.locator('.views[data-focus="kitchen"]').waitFor(); // the press on that room made it bigger
+    assert.ok(await scene(c.page, 'living').isHidden());
+    await c.page.keyboard.press('1');
+    await c.page.locator('.views[data-focus="living"]').waitFor();
+    await c.page.keyboard.press('1');
+    await c.page.locator('.views[data-focus="both"]').waitFor();
+  });
+  await step('33 anyone can reload, and everyone is back without being asked', async () => {
+    let n = 60;
+    for (const { page } of [c, b, a]) {
+      await page.reload();
+      await Promise.all([a, b, c].map((p) => playing(p.page)));
+      await Promise.all([a, b].map((p) => sign(p.page).waitFor()));
+      await twoVoices();
+      await Promise.all([a, b].map((p) => p.page.locator('.game[data-voice="true"]').waitFor()));
+      await follows(a, 'living', (n += 5));
+      await follows(b, 'kitchen', (n += 5));
+      assert.equal(await a.page.locator('.visitor:visible').count(), 0, 'nobody is asked again');
+    }
+  });
+  await step('34 what watching costs one player', async () => {
+    const sent = (page) =>
+      page.evaluate(async () => {
+        const total = { quick: 0, packets: 0, voice: 0 };
+        for (const c of window.peerConnections.filter((x) => x.connectionState === 'connected'))
+          for (const r of (await c.getStats()).values()) {
+            if (r.type === 'data-channel' && r.label === 'quick') (total.quick += r.bytesSent), (total.packets += r.messagesSent);
+            if (r.type === 'outbound-rtp' && r.kind === 'audio') total.voice += r.bytesSent + (r.headerBytesSent ?? 0);
+          }
+        return total;
+      });
+    const walk = setInterval(() => void scene(b.page, 'kitchen').evaluate((node) => (node.scrollTop = 20 + Math.random() * 60)).catch(() => {}), 40);
+    const [before] = [await sent(b.page), await b.page.waitForTimeout(5000)];
+    const after = await sent(b.page);
+    clearInterval(walk);
+    const kbps = (bytes) => ((bytes * 8) / 5000).toFixed(1);
+    assert.ok(after.packets > before.packets, 'movement is sent');
+    return `movement ${kbps(after.quick - before.quick)} kbps in ${((after.packets - before.packets) / 5).toFixed(1)} messages a second before packet overhead, voice ${kbps((after.voice - before.voice) / 2)} kbps per listener`;
+  });
+  await step('35 when the spectator leaves, the players carry on and nothing more is sent', async () => {
+    await c.context.close();
+    await Promise.all([a, b].map(({ page }) => sign(page).waitFor({ state: 'detached' }).catch(() => assert.equal(1, 0, 'the sign stays'))));
+    assert.ok((await bar(a.page).isHidden()) && (await bar(b.page).isHidden()), 'both still playing');
+    assert.ok((await loudness(b.page)) > 0.01, 'and still talking');
+  });
+  await Promise.all([a.context.close(), b.context.close()]);
+}
+
 const results = [];
 const pageErrors = [];
 async function step(name, run) {
@@ -552,6 +666,18 @@ async function newPlayer(browser, name, options = {}) {
   return { name, page, context };
 }
 
+/** Open the link like an invited friend, up to the moment the host is asked. */
+async function arrive(page, url, { name = 'Sam', watch = false } = {}) {
+  await page.goto(url);
+  await page.getByLabel('Your name').fill(name);
+  await page.getByRole('button', { name: watch ? 'Just watch' : 'Come in and play' }).click();
+}
+const letIn = (page) => page.getByRole('button', { name: 'Let them in' }).click();
+async function comeIn(hostPage, page, options) {
+  await arrive(page, hostPage.url(), options);
+  await letIn(hostPage);
+}
+
 const scene = (page, role) => page.locator(`.debug-scene[data-role="${role}"]`);
 const bar = (page) => page.locator('.status');
 /** The status bar is hidden only while both players are connected. */
@@ -605,6 +731,8 @@ async function main() {
   if (only === 'blocked') return noErrors();
   if (!only || only === 'level') await level(browser, base);
   if (only === 'level') return noErrors();
+  if (!only || only === 'watch') await watch(browser, base);
+  if (only === 'watch') return noErrors();
   if (only !== 'breakers') await opening(browser, base);
   if (only !== 'breakers') await hints(browser, base);
   if (only === 'opening') return noErrors();
@@ -620,7 +748,7 @@ async function main() {
     assert.match(link, /#[a-z0-9]{8}$/);
 
     const start = performance.now();
-    await b.page.goto(link);
+    await comeIn(a.page, b.page);
     await scene(b.page, 'kitchen').waitFor();
     await Promise.all([playing(a.page), playing(b.page)]);
     const ms = Math.round(performance.now() - start);
@@ -670,7 +798,7 @@ async function main() {
   await step('5 a third person is told the room is full, and the game goes on', async () => {
     const c = await newPlayer(browser, 'C');
     const start = performance.now();
-    await c.page.goto(a.page.url());
+    await arrive(c.page, a.page.url());
     await says(c.page, 'already has two players');
     const ms = Math.round(performance.now() - start);
     assert.equal(await c.page.locator('.debug-scene').count(), 0, 'C sees no room');
@@ -683,7 +811,7 @@ async function main() {
 
   await step('5b a refused person who stays cannot take the seat while A reloads', async () => {
     const c = await newPlayer(browser, 'C');
-    await c.page.goto(a.page.url());
+    await arrive(c.page, a.page.url());
     await says(c.page, 'already has two players');
     for (let i = 0; i < 6; i++) {
       await a.page.reload();

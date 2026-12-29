@@ -23,6 +23,8 @@ a { color: inherit; touch-action: manipulation; }
 
 /* --- words ------------------------------------------------------------- */
 .w { display: inline-block; animation: lit .95s cubic-bezier(.2, .6, .3, 1) both; animation-delay: calc(var(--i) * 75ms + var(--after, 0s)); }
+/* A press belongs to the button: its words may be redrawn before the finger lifts. */
+button .w { pointer-events: none; }
 .leave .w, [hidden] .w { animation: smoke .75s ease-in both; animation-delay: calc(var(--i) * 28ms); }
 @keyframes lit {
   0% { opacity: 0; color: #ff7a2e; text-shadow: 0 0 1.1em #ff7a2e; transform: translateY(.12em); }
@@ -143,6 +145,34 @@ h1 { font: 400 clamp(3.1rem, 10.5cqmin, 7rem)/1 var(--display); }
 .radio-say[hidden] { display: none; }
 .radio-say input { width: 100%; font-size: 1.25rem; text-align: center; }
 .touch .radio-say { top: 22%; bottom: auto; }
+
+/* --- coming in, and being watched ------------------------------------------ */
+.who { display: grid; justify-items: center; margin-top: 5cqh; }
+.who .line { width: min(17rem, 80cqw); font-size: 1.4rem; text-align: center; }
+.who .rooms { flex-wrap: wrap; margin-top: 4cqh; }
+.visitor { position: absolute; z-index: 14; top: calc(1.4rem + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(34rem, calc(100% - 3rem)); display: grid; justify-items: center; gap: .3rem; text-align: center; font-size: clamp(1.14rem, 3cqmin, 1.4rem); line-height: 1.35; }
+.visitor[hidden] { display: none; }
+.visitor p { overflow-wrap: anywhere; }
+.away .visitor { top: auto; bottom: calc(9cqh + env(safe-area-inset-bottom)); }
+.game:has(.visitor:not([hidden])):not(.away) .radio { top: calc(8.5rem + env(safe-area-inset-top)); }
+.watched-by { position: absolute; z-index: 9; top: calc(clamp(.8rem, 2.2cqw, 1.6rem) + env(safe-area-inset-top)); left: calc(clamp(.8rem, 2.2cqw, 1.6rem) + env(safe-area-inset-left)); max-width: min(15rem, 34cqw); display: flex; align-items: center; gap: .5rem; color: var(--soft); font-size: 1rem; line-height: 1.25; pointer-events: none; text-shadow: 0 1px .5em #0d0705; }
+/* Apple's own close button sits in this corner. */
+.full-apple :is(.watched-by, .view-name) { margin-top: 3.6rem; }
+.watched-by[hidden] { display: none; }
+.watched-by svg { display: block; width: 22px; height: 22px; fill: none; stroke: var(--ember); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --- the spectator's screen: both rooms, or one ------------------------------- */
+.views { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.view { position: relative; min-width: 0; min-height: 0; overflow: hidden; container-type: size; cursor: zoom-in; }
+.views[data-focus='living'] .view, .views[data-focus='kitchen'] .view { grid-area: 1 / 1 / -1 / -1; }
+.views[data-focus='living'] [data-role='kitchen'].view, .views[data-focus='kitchen'] [data-role='living'].view { visibility: hidden; }
+.views[data-focus='living'] .view, .views[data-focus='kitchen'] .view { cursor: zoom-out; }
+.view .cabin { pointer-events: none; }
+.view-name { position: absolute; z-index: 6; left: 1.2rem; top: calc(1rem + env(safe-area-inset-top)); max-width: calc(100% - 2.4rem); color: var(--soft); overflow-wrap: anywhere; pointer-events: none; }
+.view-empty { position: absolute; z-index: 5; inset: 0; display: grid; place-content: center; background: #0d0705b0; pointer-events: none; }
+.view-empty[hidden] { display: none; }
+.view .radio-captions { max-width: calc(100% - 3rem); }
+@media (max-width: 700px) { .views { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 
 /* --- plain text rooms, for tests ------------------------------------------ */
 .debug-scene { height: 100%; overflow: auto; padding: 5rem 1.25rem 1.25rem; }

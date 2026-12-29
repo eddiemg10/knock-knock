@@ -1,9 +1,12 @@
-import { expect, test } from 'vitest';
+import { beforeAll, expect, test } from 'vitest';
 import { PROTOCOL, guestSession, hostSession, newHostSave as freshSave, spectatorSession, type HostSave, type Newcomer, type SessionEvents, type SpectatorEvents, type Status, type Visitor } from '../src/core/session';
 import type { GameState, Pose, Role, Seen } from '../src/core/types';
 import { loopbackPair, loopbackRoom, type Transport } from '../src/net/transport';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 25));
+
+/** The first use of the crypto library is slow to load. */
+beforeAll(() => crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign']).then((key) => crypto.subtle.sign('HMAC', key, new Uint8Array(1))));
 
 const known = (token: string): Newcomer => ({ token, name: token, known: true });
 const stranger = (token: string): Newcomer => ({ token, name: token, known: false });
@@ -108,7 +111,7 @@ function tapped(transport: Transport) {
   return { got, streams };
 }
 const mic = (name: string) => ({ name }) as unknown as MediaStream;
-const pose = (x: number): Pose => ({ position: [x, 1.5, 0], yaw: 1, pitch: 0, fov: 62 });
+const pose = (x: number): Pose => ({ position: [x, 1.5, 0], yaw: 1, pitch: 0, fov: 62, aspect: 1.5 });
 
 test('a stranger gets nothing until the host says yes, and is not asked about twice', async () => {
   const room = loopbackRoom();

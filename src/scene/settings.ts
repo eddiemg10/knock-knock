@@ -49,14 +49,14 @@ function change(key: keyof Settings, value: number) {
 const SLIDERS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>';
 
 /** The button, and what it opens: three sliders over the darkened room. Shown while the mouse is free, so Escape leads here. */
-export function settingsPanel() {
+export function settingsPanel({ watching = false } = {}) {
   const button = Object.assign(document.createElement('button'), { type: 'button', className: 'gear', title: 'Settings' });
   button.innerHTML = SLIDERS; // our own drawing
   button.setAttribute('aria-label', 'Settings');
   const panel = Object.assign(document.createElement('div'), { className: 'cabin-settings', hidden: true });
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Settings');
-  const names: Record<keyof Settings, string> = { volume: 'Volume', ambience: 'Cabin sounds', sensitivity: 'Look speed' };
+  const names: Partial<Record<keyof Settings, string>> = { volume: 'Volume', ambience: 'Cabin sounds', ...(!watching && { sensitivity: 'Look speed' }) };
   const show = (input: HTMLInputElement, key: keyof Settings) => {
     const [min, max] = LIMITS[key];
     input.value = String(settings[key]);
@@ -71,11 +71,11 @@ export function settingsPanel() {
       show(input, key);
     };
     const label = document.createElement('label');
-    label.append(glow(document.createElement('span'), names[key]), input);
+    label.append(glow(document.createElement('span'), names[key]!), input);
     panel.append(label);
     return { key, input };
   });
-  const keys = glow(Object.assign(document.createElement('p'), { className: 'keys' }), '[W][A][S][D] walk, [H] hint, [M] mute, [Enter] type, [F] full screen');
+  const keys = glow(Object.assign(document.createElement('p'), { className: 'keys' }), watching ? '[1] living room, [2] kitchen, [F] full screen' : '[W][A][S][D] walk, [H] hint, [M] mute, [Enter] type, [F] full screen');
   const back = Object.assign(document.createElement('button'), { type: 'button', className: 'act', textContent: 'Back to the cabin' });
   panel.append(back, keys);
   const set = (open: boolean) => {

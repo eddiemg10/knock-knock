@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import '@fontsource/caveat/600.css';
 import '@fontsource/caveat/700.css';
 import './cabin.css';
-import type { BreakersPuzzle, BreakersState, DeviceId, GameState, KnobResult, Pose } from '../core/types';
+import type { BreakersPuzzle, BreakersState, DeviceId, GameState, KnobResult, Pose, Seen } from '../core/types';
 import { LABEL_MAX } from '../puzzles/breakers';
 import type { CreateScene } from './api';
 import { CabinAudio } from './audio';
@@ -79,13 +79,19 @@ interface Spot {
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
-export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute }) => {
+export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute, watching }) => {
   const id = Symbol(role);
-  if (active === null) active = id;
+  if (active === null && !watching) active = id;
+  /** Watching only: a hidden room is not drawn. */
+  let visible = true;
 
   // --- page -----------------------------------------------------------------
   const root = div('cabin idle');
   root.dataset.role = role;
+  if (watching) {
+    root.classList.add('watched');
+    root.inert = true; // presses go to the page around it
+  }
   const dot = div('cabin-dot');
   const ring = div('cabin-ring');
   const nameTag = whisper('cabin-name');
@@ -99,7 +105,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const full = fullButton(() => read('fridge', ['To fill the screen on this phone, use Share, then “Add to Home Screen”.', 'Open Knock Knock from there and join with the same code.']));
   const corner = div('corner');
   corner.append(full.button, settingsBox.button);
-  (controls ?? root).append(corner);
+  if (!watching) (controls ?? root).append(corner);
   const closer = Object.assign(document.createElement('button'), { type: 'button', className: 'cabin-closer act' });
   closer.onclick = () => (spot || zoomed ? stand() : inspect(spotAt()));
 
@@ -163,13 +169,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const LOOK = 'Click to look around';
   const THUMBS = 'Left thumb to walk, right thumb to look. Tap things to use them.';
   const greet = () => {
+    if (watching) return;
     root.classList.toggle('new', !taught.has('walk'));
     if (!taught.has('look')) help.set(usingTouch() ? THUMBS : LOOK);
   };
   greet();
   const offTouch = onTouchChange(greet);
   const syncActive = () => {
-    audio.setActive(active === id);
+    audio.setActive(watching ? visible : active === id);
     if (taught.has('look') && active !== id) help.set('');
     if (active !== id) {
       keys.clear();
@@ -215,7 +222,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   };
 
   // --- reading and labelling ------------------------------------------------
+  /** For a spectator: a new object each time it changes. */
+  let seen: Seen = {};
   const read = (kind: string, lines: readonly string[]) => {
+    seen = { sheet: { kind, lines } };
     const card = div(kind);
     for (const text of lines) card.append(Object.assign(document.createElement('p'), { textContent: text }));
     sheet.replaceChildren(card);
@@ -226,6 +236,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   };
   const closeSheet = () => {
     if (sheet.hidden) return;
+    seen = {};
     sheet.hidden = true;
     root.classList.remove('reading');
     audio.play('paper_put');
@@ -485,6 +496,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
+  /** Browsers keep sound off until the page is touched, and a watched room gets no presses of its own. */
+  const wake = () => audio.resume();
+  if (watching) for (const event of ['pointerup', 'keydown']) window.addEventListener(event, wake);
   document.addEventListener('pointerlockchange', onLock);
 
   // --- the rooms ------------------------------------------------------------
@@ -987,17 +1001,31 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const observer = new ResizeObserver(resize);
   observer.observe(root);
 
+  /** Watching: the player's camera, widened where this view is narrower than theirs, so little is cut off at the sides. */
+  const follow = (pose: Pose | null) => {
+    if (!pose) return;
+    camera.position.fromArray(pose.position);
+    camera.rotation.set(pose.pitch, pose.yaw, 0);
+    const narrower = Math.max(1, (0.75 * pose.aspect) / camera.aspect);
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(pose.fov / 2)) * narrower));
+    camera.updateProjectionMatrix();
+  };
+  /** Draws a few frames even while hidden, so that switching to it later does not stutter. */
+  const WARM_FRAMES = 10;
+  let warmth = 0;
+
   let last = performance.now();
   let frame = 0;
   const forward = new THREE.Vector3();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     // The half of a shared page nobody is using draws less often.
-    if (active !== id && ++frame % 3 !== 0) return;
+    if (watching ? !visible && warmth > WARM_FRAMES : active !== id && ++frame % 3 !== 0) return;
     const real = (now - last) / 1000;
     const dt = Math.min(real, 0.1);
     last = now;
     if (!room) return;
+    if (watching) warmth++;
     time.value += dt;
     const walking = fingers.stick.x || fingers.stick.y || [...keys].some((k) => /^(Key[WASD]|Arrow)/.test(k));
     if (walking && active === id) stand();
@@ -1018,12 +1046,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     turn.yaw -= turn.yaw * part;
     turn.pitch -= turn.pitch * part;
     camera.rotation.set(pitch, yaw, 0);
+    if (watching) follow(watching.pose());
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     audio.setListener(camera.position, forward);
 
     const previous = hovered;
-    hovered = sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
+    hovered = !watching && sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
     if (hovered !== previous) {
       if (hovered && active === id) audio.play('hover');
       if (!hovered && !fingers.holding()) releaseHold();
@@ -1056,7 +1085,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     composer.render(dt);
 
     // Trade sharpness for smoothness on slower machines.
-    if (active === id && document.hasFocus()) {
+    if (active === id ? document.hasFocus() : watching && visible) {
       // Phones saving battery draw 30 frames a second however little there is to do.
       slow = real > (usingTouch() ? 0.037 : 0.026) ? slow + 1 : Math.max(0, slow - 0.5);
       fast = real < 0.4 ? fast + 1 : 0;
@@ -1111,12 +1140,22 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       root.dataset.solved = String(breakers.solved);
       reflectAt = time.value + 1.1;
     },
-    setRemotePlayer() {}, // the other player is in another room, out of sight
     setMuted(now) {
       muted = now;
       opening?.setMuted(now);
     },
-    getPose: (): Pose => ({ position: [feet.x, EYE, feet.z], yaw, pitch }),
+    getPose: (): Pose => ({ position: camera.position.toArray(), yaw, pitch, fov: camera.fov, aspect: camera.aspect }),
+    getSeen: () => seen,
+    setSeen({ sheet: open }) {
+      const { kind, lines } = (open ?? {}) as { kind?: unknown; lines?: unknown };
+      if (typeof kind !== 'string' || !/^[a-z-]+$/.test(kind) || !Array.isArray(lines)) return closeSheet();
+      read(kind, lines.slice(0, 20).map(String));
+    },
+    show(now) {
+      visible = now;
+      slow = fast = 0;
+      syncActive();
+    },
     dispose() {
       disposed = true;
       renderer.setAnimationLoop(null);
@@ -1134,6 +1173,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      for (const event of ['pointerup', 'keydown']) window.removeEventListener(event, wake);
       document.removeEventListener('pointerlockchange', onLock);
       clearTimeout(helpTimer);
       audio.dispose();

@@ -1,51 +1,21 @@
-import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
-import type { GameState, Role } from '../core/types';
+import { POSE_IDLE_MS, POSE_MS } from '../core/pose';
+import { NAME_MAX, PROTOCOL, cleanName, guestSession, hostSession, newHostSave, type HostSave, type Newcomer, type Part, type Session, type SessionEvents, type Status } from '../core/session';
+import type { GameState, Pose, Role, Seen } from '../core/types';
 import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
 import { createScene } from '../scene';
 import type { Scene } from '../scene/api';
-import { glow } from './glow';
+import { createDoor, createWatchedSign } from './door';
 import { createHints } from './hints';
+import { act, el, hearth, notice, store, words } from './page';
 import { createRadio } from './radio';
+import { mountSpectator } from './watch';
 
 /** No look-alike characters, because people read these out loud. 32^8 rooms, so they cannot be guessed. */
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789x';
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => ALPHABET[n % 32]).join('');
 const cleanCode = (text: string) => (text.split('#').pop() ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-
-/** Per-tab, so two tabs can be two players and a reload keeps its seat. */
-const store = {
-  get<T>(key: string): T | null {
-    try {
-      return JSON.parse(sessionStorage.getItem(key) ?? 'null') as T | null;
-    } catch {
-      return null;
-    }
-  },
-  set(key: string, value: unknown) {
-    try {
-      sessionStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      /* storage blocked: the game still works, it just won't survive a reload */
-    }
-  },
-};
-
-/** Tiny element helper. Text only, never HTML. */
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: (Node | string)[]) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
-const words = (tag: 'p' | 'h1' | 'h2', className: string, text: string) => glow(el(tag, { className }), text);
-const act = (text: string, onclick?: (this: HTMLButtonElement) => void) => el('button', { type: 'button', className: 'act soft', onclick }, text);
-const hearth = () => {
-  const node = el('div', { className: 'hearth' });
-  node.setAttribute('aria-hidden', 'true');
-  return node;
-};
 
 export function startApp(app: HTMLElement) {
   const solo = new URLSearchParams(location.search).has('solo');
@@ -111,26 +81,43 @@ function showLobby(app: HTMLElement) {
 }
 
 /** One player's screen: a scene, a status bar and the session joining them. */
-function mountPlayer(parent: HTMLElement, roomCode: string | null) {
+function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (status: Status) => void, onWatchInstead?: () => void) {
   const stage = el('div', { className: 'stage' });
-  const bar = el('div', { className: 'status', hidden: true });
-  bar.setAttribute('role', 'status');
   const hud = el('div', { className: 'hud' });
-  const game = el('div', { className: 'game' }, stage, hud, hearth(), el('div', { className: 'dusk' }), bar);
+  const game = el('div', { className: 'game' }, stage, hud);
+  /** A message over the dark, or none. */
+  const say = notice(game);
   parent.append(game);
   const radio = createRadio(game, hud, () => session, roomCode === null, (muted) => scene?.setMuted?.(muted));
   const hints = createHints(game, hud, (type) => session?.dispatch({ type }));
 
+  const door = createDoor(game, (id, yes) => session?.answer(id, yes));
+  const showWatched = createWatchedSign(game);
+
   let scene: Scene | null = null;
   let session: Session | null = null;
 
-  /** A message over the dark, or none. The old words stay in place while they drift off. */
-  const say = (...content: (Node | string)[]) => {
-    if (content.length) bar.replaceChildren(...content.map((part) => (typeof part === 'string' ? words('p', '', part) : part)));
-    bar.hidden = content.length === 0;
-    game.classList.toggle('away', content.length > 0);
-    game.classList.remove('over');
+  /** Only while someone watches: this player's camera, and whatever else only this screen knows. */
+  let reporting = 0;
+  const report = (on: boolean) => {
+    clearInterval(reporting);
+    if (!on) return;
+    let last: { key: string; at: number } | null = null;
+    let seen: Seen | undefined;
+    reporting = window.setInterval(() => {
+      if (!scene || !session) return;
+      const pose: Pose = scene.getPose();
+      const key = JSON.stringify(pose);
+      const now = performance.now();
+      if (key !== last?.key || now - last.at >= POSE_IDLE_MS) {
+        last = { key, at: now };
+        session.sendPose(pose);
+      }
+      const next = scene.getSeen?.();
+      if (next && next !== seen) session.sendSeen((seen = next));
+    }, POSE_MS);
   };
+
   const copying = (label: string, text: () => string, failed: (button: HTMLButtonElement, text: string) => void) =>
     act(label, async function () {
       try {
@@ -169,16 +156,18 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes > 0 ? ` in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : ''}`, actions);
     game.classList.replace('away', 'over'); // the room itself goes dark, not the start page's fire
   };
-  let playing = false;
   const show = (status: Status) => {
-    playing = status === 'playing';
+    onStatus?.(status);
     radio.setConnected(status === 'playing');
     if (status === 'playing') {
       say();
       if (!store.get(beganKey)) store.set(beganKey, Date.now());
-    } else if (status === 'waiting') say('Waiting for the other player', code(), invite());
+    } else if (status === 'waiting') say('Waiting for the other player', code(), invite(), el('p', { className: 'small soft' }, 'Friends can play or watch with this link. You decide who comes in.'));
     else if (status === 'partner-left') say('The other player lost connection. They can rejoin with the same link.', code(), invite());
-    else if (status === 'full') say('This room already has two players.', el('a', { href: './', className: 'act soft' }, 'Start a new one'));
+    else if (status === 'asking') say('Waiting for them to let you in');
+    else if (status === 'declined') say("They can't have you in right now.", act('Ask again', () => location.reload()));
+    else if (status === 'full')
+      say('This room already has two players.', el('div', { className: 'acts' }, act('Watch instead', () => onWatchInstead?.()), el('a', { href: './', className: 'act soft' }, 'Start a new one')));
     else say('The two of you have different versions of the game. Both of you, please reload.');
   };
 
@@ -194,25 +183,27 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       if (state.ending.won && !wasSolved && !initial) showEnding();
       wasSolved = state.ending.won;
     },
-    onPose: (pose) => scene?.setRemotePlayer(pose),
     onVoice: (stream) => radio.setVoice(stream),
     onSay: (text) => radio.heard(text),
+    onVisitors: door.set,
+    onWatched(name) {
+      showWatched(name);
+      report(name !== null);
+    },
   };
   let pendingRole: Role | null = null;
   let wasSolved = false;
 
-  // Nobody sends poses yet: the players can't see each other, and a relay's free allowance is small.
   window.addEventListener('pagehide', () => {
     radio.close();
     hints.close();
+    door.close();
+    report(false);
     session?.close();
   });
 
   return {
     say,
-    get playing() {
-      return playing;
-    },
     /** The game state and the scene stay; only the connection goes. */
     disconnect: () => session?.close(),
     host(transport: Transport, from: HostSave, onSave?: (save: HostSave) => void) {
@@ -225,51 +216,100 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
         },
       });
     },
-    join(transport: Transport, token: string) {
-      session = guestSession(transport, token, events);
+    join(transport: Transport, me: Newcomer) {
+      session = guestSession(transport, me, events);
     },
   };
 }
 
-async function playOnline(app: HTMLElement, code: string) {
-  app.replaceChildren();
-  const player = mountPlayer(app, code);
-  player.say('Connecting');
-  const { trysteroTransport } = await import('../net/trystero');
+/** Someone who opened a link: who they are and what they came for. */
+type Seat = Newcomer & { as: Part };
 
+function askName(app: HTMLElement, done: (name: string, as: Part) => void) {
+  const input = el('input', { name: 'name', className: 'line', placeholder: 'Your name', autocomplete: 'nickname', maxLength: NAME_MAX, value: store.get<string>('name') ?? '' });
+  input.setAttribute('aria-label', 'Your name');
+  const enter = (as: Part) => {
+    const name = cleanName(input.value);
+    if (!name) return input.focus();
+    store.set('name', name);
+    done(name, as);
+  };
+  const form = el(
+    'form',
+    { className: 'who' },
+    input,
+    el('div', { className: 'rooms' }, el('button', { type: 'submit', className: 'act soft' }, 'Come in and play'), act('Just watch', () => enter('spectator'))),
+  );
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    enter('player');
+  };
+  app.replaceChildren(
+    el(
+      'div',
+      { className: 'lobby' },
+      hearth(),
+      el('main', {}, el('div', {}, words('h1', '', 'Knock Knock'), words('p', 'lede', "You've been invited to a cabin. Who should we say is at the door?"), form)),
+    ),
+  );
+  input.focus();
+}
+
+async function playOnline(app: HTMLElement, code: string) {
   const hostKey = `host:${code}`;
+  const seatKey = `seat:${code}`;
   let save = store.get<HostSave>(hostKey);
-  // After an update an old save can't be read, but the room and the chosen side still stand.
-  if (save && save.v !== PROTOCOL) save = newHostSave(save.role, chosenSeed(), skipping());
-  const token = store.get<string>('token') ?? crypto.randomUUID();
-  if (!save) store.set('token', token);
+  // After an update an old save can't be read, but the room, the chosen side and the people in it still stand.
+  if (save && save.v !== PROTOCOL) save = { ...newHostSave(save.role, chosenSeed(), skipping()), guest: save.guest ?? null, spectator: save.spectator ?? null };
+  let seat = store.get<Seat>(seatKey);
+  if (!save && !seat)
+    seat = await new Promise<Seat>((resolve) => askName(app, (name, as) => resolve({ token: crypto.randomUUID(), name, as, known: false })));
+
+  app.replaceChildren();
+  let status: Status = 'waiting';
+  const onStatus = (next: Status) => {
+    status = next;
+    if (!seat) return;
+    if (next === 'playing') store.set(seatKey, (seat = { ...seat, known: true }));
+    if (next === 'full' || next === 'watched') store.set(seatKey, null);
+  };
+  const watchInstead = () => {
+    store.set(seatKey, { ...seat!, token: crypto.randomUUID(), as: 'spectator', known: false } satisfies Seat);
+    location.reload();
+  };
+  const spectator = seat?.as === 'spectator' ? mountSpectator(app, onStatus) : null;
+  const player = spectator ? null : mountPlayer(app, code, onStatus, watchInstead);
+  const screen = (spectator ?? player)!;
+  screen.say('Connecting');
+  if (seat) store.set(seatKey, seat);
+  const { trysteroTransport } = await import('../net/trystero');
 
   const connect = () => {
     const transport = trysteroTransport(code);
     transport.onError((error) => {
-      if (player.playing) return; // someone else's trouble, such as a third person who can't get in
+      if (status === 'playing' || status === 'asking') return; // someone else's trouble, such as a third person who can't get in
       if (error.kind === 'no-relay')
-        player.say('Could not reach the internet services that introduce players. Check your connection, then reload.');
-      else if (error.kind === 'no-route') player.say(...explainNoRoute(error, retry));
+        screen.say('Could not reach the internet services that introduce players. Check your connection, then reload.');
+      else if (error.kind === 'no-route') screen.say(...explainNoRoute(error, retry));
       else console.warn(error.message);
     });
     if (save)
-      player.host(transport, save, (next) => {
+      player!.host(transport, save, (next) => {
         save = next;
         store.set(hostKey, next);
       });
-    else player.join(transport, token);
+    else (spectator ?? player!).join(transport, seat!);
   };
   /** With `microphone`, browsers stop hiding this device's local address, which gets past many home routers. */
   const retry = async (microphone: boolean) => {
     const mic = microphone ? await openMicrophone() : null;
-    player.say('Trying again');
-    await player.disconnect();
+    screen.say('Trying again');
+    await screen.disconnect();
     connect();
     if (!(mic instanceof MediaStream)) return;
     // Safari hides the address again once the microphone is off, so hold it until they are connected.
     const release = setInterval(() => {
-      if (!player.playing) return;
+      if (status !== 'playing') return;
       clearInterval(release);
       mic.getTracks().forEach((track) => track.stop());
     }, 1000);
@@ -302,6 +342,7 @@ function playSolo(app: HTMLElement) {
   const board = el('div', { className: 'solo' });
   app.replaceChildren(board);
   const [a, b] = loopbackPair();
-  mountPlayer(board, null).host(a, newHostSave('living', chosenSeed(), skipping()));
-  mountPlayer(board, null).join(b, 'solo');
+  const me = { token: 'solo', name: '' };
+  mountPlayer(board, null).host(a, { ...newHostSave('living', chosenSeed(), skipping()), guest: me });
+  mountPlayer(board, null).join(b, { ...me, known: true });
 }

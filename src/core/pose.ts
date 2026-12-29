@@ -9,13 +9,13 @@ const DELAY_MS = 200;
 /** A bigger gap than this is a pause, not a movement. */
 const GAP_MS = 400;
 
-/** 8 numbers, 32 bytes. The first says whose camera it is, for when the host passes it on. */
-export const packPose = (role: number, at: number, { position: [x, y, z], yaw, pitch, fov }: Pose) => new Float32Array([role, at, x, y, z, yaw, pitch, fov]);
+/** 9 numbers, 36 bytes. The first says whose camera it is, for when the host passes it on. */
+export const packPose = (role: number, at: number, { position: [x, y, z], yaw, pitch, fov, aspect }: Pose) => new Float32Array([role, at, x, y, z, yaw, pitch, fov, aspect]);
 
 export function unpackPose(numbers: Float32Array): { role: number; at: number; pose: Pose } | null {
-  if (numbers.length !== 8 || !numbers.every(Number.isFinite)) return null;
-  const [role, at, x, y, z, yaw, pitch, fov] = numbers as unknown as [number, number, number, number, number, number, number, number];
-  return { role, at, pose: { position: [x, y, z], yaw, pitch, fov: Math.min(120, Math.max(10, fov)) } };
+  if (numbers.length !== 9 || !numbers.every(Number.isFinite)) return null;
+  const [role, at, x, y, z, yaw, pitch, fov, aspect] = numbers as unknown as [number, number, number, number, number, number, number, number, number];
+  return { role, at, pose: { position: [x, y, z], yaw, pitch, fov: Math.min(120, Math.max(10, fov)), aspect: Math.min(5, Math.max(0.2, aspect)) } };
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -25,6 +25,8 @@ export function poseTrack() {
   let samples: { at: number; pose: Pose }[] = [];
   /** This clock minus the sender's, by the quickest delivery lately. */
   let offset = 0;
+  /** What is used: it follows `offset` gently, so a correction never shows as a jerk. */
+  let steady = 0;
   return {
     /** `at` is the sender's clock. */
     push(at: number, pose: Pose, now: number) {
@@ -34,14 +36,16 @@ export function poseTrack() {
       if (last && at <= last.at) samples = [];
       const seen = now - at;
       // Creeping up slowly lets a clock that drifts, or a connection that got slower, correct itself.
-      offset = samples.length ? Math.min(seen, offset + 1) : seen;
+      offset = samples.length ? Math.min(seen, offset + 0.5) : seen;
+      if (!samples.length) steady = offset;
       if (last && samples.length && at - last.at > GAP_MS) samples.push({ at: at - POSE_MS, pose: last.pose });
       samples.push({ at, pose });
       if (samples.length > 40) samples.shift();
     },
     /** Where the camera is now, or null before the first one arrives. */
     at(now: number): Pose | null {
-      const time = now - offset - DELAY_MS;
+      steady += (offset - steady) * 0.04;
+      const time = now - steady - DELAY_MS;
       while (samples.length > 1 && samples[1]!.at <= time) samples.shift();
       const [a, b] = samples;
       if (!a) return null;
@@ -53,6 +57,7 @@ export function poseTrack() {
         yaw: mix(p.yaw, q.yaw, t),
         pitch: mix(p.pitch, q.pitch, t),
         fov: mix(p.fov, q.fov, t),
+        aspect: q.aspect,
       };
     },
   };

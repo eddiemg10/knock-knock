@@ -1,5 +1,5 @@
 import { DIAL_MAX, KNOB_COOLDOWN_MS, LABEL_MAX } from '../puzzles/breakers';
-import type { BreakersState, Flame, GameState, ItemId, KnobResult, OpeningState } from '../core/types';
+import type { BreakersState, Flame, GameState, ItemId, KnobResult, OpeningState, Seen } from '../core/types';
 import { ANIMALS, CARD_WRITING, slide as slideItem } from '../puzzles/card';
 import { OPENING_WRITING } from '../puzzles/opening';
 import type { CreateScene } from './api';
@@ -19,7 +19,7 @@ const button = (text: string, onclick: () => void) => Object.assign(document.cre
 const line = (text = '') => Object.assign(document.createElement('p'), { textContent: text });
 
 /** Plain HTML stand-in for the 3D scene: enough to play the whole puzzle and to test it. */
-export const createDebugScene: CreateScene = (container, { role, onIntent }) => {
+export const createDebugScene: CreateScene = (container, { role, onIntent, watching }) => {
   const root = document.createElement('div');
   root.className = 'debug-scene';
   root.dataset.role = role;
@@ -109,6 +109,11 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
   };
 
   const updateLevel = createDebugLevel(root, role, onIntent);
+
+  // For the spectator's test: what they are typing, and where they are.
+  let seen: Seen = {};
+  root.addEventListener('input', (event) => (seen = { label: (event.target as HTMLInputElement).value }));
+  const follow = watching && setInterval(() => (root.dataset.pose = String(Math.round(watching.pose()?.position[0] ?? -1))), 50);
 
   let trips = 0;
   let turns = 0;
@@ -211,8 +216,13 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
       turns = breakers.knob.turns;
       root.dataset.solved = String(breakers.solved);
     },
-    setRemotePlayer() {},
-    getPose: () => ({ position: [0, 1.6, 0], yaw: 0, pitch: 0 }),
-    dispose: () => root.remove(),
+    // There is no camera here, so how far down the page they are stands in for it.
+    getPose: () => ({ position: [root.scrollTop, 1.6, 0], yaw: 0, pitch: 0, fov: 62, aspect: 1 }),
+    getSeen: () => seen,
+    setSeen: (next) => void (root.dataset.sees = String(next.label ?? '')),
+    dispose: () => {
+      clearInterval(follow);
+      root.remove();
+    },
   };
 };

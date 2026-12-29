@@ -2,14 +2,14 @@ import { expect, test } from 'vitest';
 import { POSE_MS, packPose, poseTrack, unpackPose } from '../src/core/pose';
 import type { Pose } from '../src/core/types';
 
-const pose = (x: number): Pose => ({ position: [x, 1.5, 0], yaw: x, pitch: 0, fov: 62 });
+const pose = (x: number): Pose => ({ position: [x, 1.5, 0], yaw: x, pitch: 0, fov: 62, aspect: 1.5 });
 
-test('a pose survives the trip in 32 bytes, and anything else is refused', () => {
+test('a pose survives the trip in 36 bytes, and anything else is refused', () => {
   const packed = packPose(1, 1234, pose(2));
-  expect(packed.byteLength).toBe(32);
+  expect(packed.byteLength).toBe(36);
   expect(unpackPose(packed)).toEqual({ role: 1, at: 1234, pose: pose(2) });
   expect(unpackPose(new Float32Array(3))).toBe(null);
-  expect(unpackPose(new Float32Array([0, 0, NaN, 0, 0, 0, 0, 62]))).toBe(null);
+  expect(unpackPose(new Float32Array([0, 0, NaN, 0, 0, 0, 0, 62, 1]))).toBe(null);
 });
 
 test('uneven, late and lost deliveries still play as even movement', () => {

@@ -1,4 +1,4 @@
-import type { GameState, Intent, Pose, Role } from '../core/types';
+import type { GameState, Intent, Pose, Role, Seen } from '../core/types';
 
 /**
  * The seam between the game core and the 3D scene.
@@ -11,6 +11,11 @@ export interface SceneOptions {
   onToggleMute?(): void;
   /** The column of small buttons, for the scene to add its own to. */
   controls?: HTMLElement;
+  /**
+   * For a spectator. The scene takes no input and shows no prompts; its camera is the player's own,
+   * asked for on every frame (null until the first one arrives).
+   */
+  watching?: { pose(): Pose | null };
 }
 
 export interface Scene {
@@ -19,11 +24,15 @@ export interface Scene {
    * last one. `initial: true` means snap silently (first draw, late join, reconnect).
    */
   applyState(state: GameState, options: { initial: boolean }): void;
-  /** The other player's position, or null when they are not connected. */
-  setRemotePlayer(pose: Pose | null): void;
   setMuted?(muted: boolean): void;
+  /** This player's camera, exactly as it is drawn. */
   getPose(): Pose;
-  setMuted?(muted: boolean): void;
+  /** What only this screen knows: the note being read, for example. A new object whenever it changes. */
+  getSeen?(): Seen;
+  /** Watching only. Show what `getSeen` gave on the player's own screen. It crossed the network, so check it. */
+  setSeen?(seen: Seen): void;
+  /** Watching only. A hidden room stops drawing and falls silent, but stays ready. */
+  show?(visible: boolean): void;
   dispose(): void;
 }
 

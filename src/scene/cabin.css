@@ -56,3 +56,5 @@
 .touch .cabin-closer.on { opacity: 1; pointer-events: auto; }
 /* Below this the walking thumb needs the bottom of the screen. */
 @container (max-width: 760px) { .touch .whisper.cabin-help { bottom: calc(12.5rem + env(safe-area-inset-bottom)); } }
+/* A spectator's view: the room alone. */
+.cabin.watched :is(.cabin-dot, .cabin-ring, .cabin-stick, .cabin-closer, .cabin-help, .cabin-name) { display: none; }
