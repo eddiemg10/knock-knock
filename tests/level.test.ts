@@ -150,6 +150,11 @@ test('the whole level can be played from the tins to the candles, for many seeds
     expect(s.ending).toMatchObject({ lit: true, blowing: { living: false } });
     s = act(s, L, { type: 'item/slide', item: 'candles' }, { type: 'candles/blow', on: true });
     expect(s.ending.won).toBe(false);
+    // Letting go works even after the candles have left the cake.
+    s = act(s, K, { type: 'item/slide', item: 'candles' });
+    s = act(s, L, { type: 'candles/blow', on: false }, { type: 'item/slide', item: 'candles' });
+    expect(s.ending.blowing).toEqual({ kitchen: false, living: false });
+    s = act(s, L, { type: 'candles/blow', on: true });
     s = act(s, K, { type: 'candles/blow', on: true });
     expect(s.ending.won).toBe(true);
   }

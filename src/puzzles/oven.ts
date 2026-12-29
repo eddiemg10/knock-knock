@@ -72,9 +72,9 @@ export function hold(state: OvenState, role: Role, on: boolean): OvenState {
 export const ending = (): EndingState => ({ lit: false, blowing: nobody(), won: false });
 /** Only the living room has a fire. */
 export const lightCandles = (state: EndingState, hasCandles: boolean): EndingState => (hasCandles && !state.lit ? { ...state, lit: true } : state);
-/** The lit candles have to be back on the cake, in the kitchen. */
+/** The lit candles have to be back on the cake, in the kitchen. Letting go always counts. */
 export function blow(state: EndingState, role: Role, on: boolean, onCake: boolean): EndingState {
-  if (state.won || !state.lit || !onCake || typeof on !== 'boolean' || state.blowing[role] === on) return state;
+  if (state.won || !state.lit || (on && !onCake) || typeof on !== 'boolean' || state.blowing[role] === on) return state;
   const blowing = { ...state.blowing, [role]: on };
   return { ...state, blowing, won: blowing.kitchen && blowing.living };
 }
