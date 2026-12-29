@@ -16,7 +16,9 @@ import { makeOutside, trimWindowSides } from './outside';
 import { makeFingers, onTouchChange, usingTouch } from './touch';
 import { onSettings, settings, settingsPanel } from './settings';
 import { makeFlame, useLightmaps, type LightRig } from './materials';
+import { createCupboard } from './cupboard';
 import { decorate } from './decor';
+import { createDesk } from './desk';
 import { createLevel } from './level';
 import { createOpening, type Facing, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
@@ -124,6 +126,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   const firstState = new Promise<GameState>((resolve) => (arrived = resolve));
   let opening: ReturnType<typeof createOpening> | null = null;
   let level: ReturnType<typeof createLevel> | null = null;
+  /** The later puzzles' props, all driven the same way. */
+  const parts: { apply(state: GameState, initial: boolean): void; update(dt: number, now: number): void }[] = [];
   const targets: Target[] = [];
   const time = { value: 0 };
 
@@ -933,12 +937,17 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     const state = waiting ?? (await firstState);
     if (disposed) return;
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
-    decorate({ role, scene, room: gltf.scene, addTarget, addSpot, show, block: (rect) => info!.colliders.push(rect) });
-    level = createLevel({ role, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, show, say, touch: usingTouch }, state.card.puzzle);
-    opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => level!.hasKey() });
+    const holding = () => level?.holding() ?? null;
+    decorate({ role, scene, room: gltf.scene, addTarget, addSpot, show, marks: state.photos.puzzle.marks });
+    const cupboard = role === 'kitchen' ? createCupboard({ scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent }, state) : null;
+    const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, show, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
+    level = createLevel({ role, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, show, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook } : {} }, state);
+    for (const part of [cupboard, desk]) if (part) parts.push(part);
+    opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => holding() === 'key' });
     if (muted) opening.setMuted(true);
     if (waiting) {
       level.apply(waiting, true);
+      for (const part of parts) part.apply(waiting, true);
       opening.apply(waiting.opening, true);
       room.apply(waiting.breakers, null);
       shown = waiting.breakers;
@@ -1056,6 +1065,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     room.update(dt, time.value);
     opening?.update(dt, time.value);
     level?.update(dt, time.value, near());
+    for (const part of parts) part.update(dt, time.value);
     if (time.value >= reflectAt) {
       reflect();
       reflectAt = Infinity;
@@ -1097,6 +1107,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
         scene,
         opening: () => opening,
         breakers: () => shown,
+        intent: onIntent,
         /** What could be pressed from here, by the size of its box: the browser test finds things that way. */
         targets: () => targets.map((t) => ({ size: Object.values((t.hit.geometry as THREE.BoxGeometry).parameters).slice(0, 3), at: t.hit.getWorldPosition(new THREE.Vector3()).toArray(), on: t.hit.layers.isEnabled(0), prompt: t.prompt() })),
       },
@@ -1116,6 +1127,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
         return;
       }
       level?.apply(state, initial);
+      for (const part of parts) part.apply(state, initial);
       opening?.apply(state.opening, initial);
       room.apply(breakers, initial ? null : shown);
       shown = breakers;

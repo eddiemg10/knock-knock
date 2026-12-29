@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { Animal, CardPuzzle, Flame, GameState, Intent, ItemId, Role } from '../core/types';
+import type { Animal, CardPuzzle, CupsPuzzle, Flame, GameState, Intent, ItemId, PhotosPuzzle, Role } from '../core/types';
 import { ANIMALS, CARD_WRITING, FLAMES } from '../puzzles/card';
+import { DRY } from '../puzzles/cups';
 import type { CabinAudio } from './audio';
-import { HAND, animal, paper, sign, wrap, type Sign } from './ink';
+import { CHART, HAND, animal, childSign, dryGoods, roseHead, paper, sign, wrap, type Sign } from './ink';
 import { makeFlame } from './materials';
 import { PLACE, box, frame, lit, makeKey, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
 
@@ -26,6 +27,8 @@ export interface LevelDeps {
   show(page: HTMLCanvasElement): void;
   say(text: string): void;
   touch(): boolean;
+  /** Where a thing waits until it is first taken, if not in the tin: a hook in the kitchen's cupboard for the desk's key. */
+  homes: Partial<Record<ItemId, THREE.Object3D>>;
 }
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -47,7 +50,7 @@ export const flat = (mesh: THREE.Object3D, x: number, y: number, z: number, turn
 };
 
 /** The recipe card. `warmth` is how far the ink has started to show, `lines` how many lines can be read. */
-function drawCard(c: CanvasRenderingContext2D, warmth: number, lines: number) {
+function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amounts'], warmth: number, lines: number) {
   const W = 760;
   const H = 1040;
   c.globalAlpha = 1;
@@ -88,9 +91,15 @@ function drawCard(c: CanvasRenderingContext2D, warmth: number, lines: number) {
     c.fillStyle = brown;
     c.textAlign = 'left';
     c.font = `700 56px ${HAND}`;
-    // The second line keeps its lower half free: what the cups are for is written there later.
     const rows = wrap(c, text, 500);
-    rows.forEach((row, k) => c.fillText(row, 192, y + (rows.length > 1 ? 66 : 74) + k * 52));
+    rows.forEach((row, k) => c.fillText(row, 192, y + (rows.length > 1 || i === 1 ? 62 : 84) + k * 52));
+    // How much of each, in rose cups: a rose for every one.
+    if (i === 1)
+      DRY.forEach((dry, k) => {
+        const x = 176 + k * 184;
+        dryGoods(c, dry, x + 20, y + 146, 60);
+        for (let n = 0; n < amounts[dry]; n++) roseHead(c, x + 60 + (n % 5) * 24, y + 92 + Math.floor(n / 5) * 25, 10.5, '#94402a');
+      });
     c.textAlign = 'center';
   });
   c.globalAlpha = 1;
@@ -141,36 +150,46 @@ const scrapPage = () =>
     c.restore();
   });
 
-/** The board on the kitchen's door frame, from the floor up. */
-export const chartPage = () =>
-  texture(360, 2560, (c) => {
+/** The board on the kitchen's door frame, from the floor up, with the birthdays marked beside it. */
+export const chartPage = (marks: PhotosPuzzle['marks']) =>
+  texture(440, 2200, (c) => {
+    const y = (metres: number) => 2200 - ((metres - CHART.foot) / CHART.height) * 2200;
     c.fillStyle = '#e9dcc0';
-    c.fillRect(0, 0, 360, 2560);
-    for (let i = 0; i < 260; i++) {
+    c.fillRect(0, 0, 440, 2200);
+    for (let i = 0; i < 300; i++) {
       c.fillStyle = `rgba(110,75,35,${Math.random() * 0.07})`;
-      c.fillRect(Math.random() * 360, 0, 1 + Math.random() * 3, 2560);
+      c.fillRect(Math.random() * 440, 0, 1 + Math.random() * 3, 2200);
     }
     c.strokeStyle = '#6b4a30';
-    for (let i = 0; i < 64; i++) {
-      c.lineWidth = i % 4 ? 3 : 5;
+    for (let i = 1; i < 62; i++) {
+      c.lineWidth = i % 5 ? 3 : 5;
       c.beginPath();
-      c.moveTo(0, 2540 - i * 40);
-      c.lineTo(i % 4 ? 26 : 52, 2540 - i * 40);
+      c.moveTo(0, i * 35.5);
+      c.lineTo(i % 5 ? 20 : 38, i * 35.5);
       c.stroke();
     }
+    c.font = `700 68px ${HAND}`;
+    c.textAlign = 'left';
     ANIMALS.forEach((which, i) => {
-      const y = 2500 - i * 370;
+      const line = y(CHART.line(i));
       c.lineWidth = 6;
       c.strokeStyle = '#a4502f';
       c.beginPath();
-      c.moveTo(70, y);
-      c.lineTo(340, y - 3);
+      c.moveTo(50, line);
+      c.lineTo(424, line - 3);
       c.stroke();
-      animal(c, which, 205, y - 4, 240);
+      animal(c, which, 126, line - 4, 190);
+      marks
+        .filter((mark) => mark.reaches === which)
+        .forEach((mark, k) => {
+          childSign(c, mark.child, 248, line - 122 + k * 104, 70);
+          c.fillStyle = '#2b2f45';
+          c.fillText(String(mark.year), 280, line - 134 + k * 104);
+        });
     });
   });
 
-export function createLevel({ role, scene, camera, audio, puff, time, addTarget, addSpot, onIntent, show, say, touch }: LevelDeps, puzzle: CardPuzzle) {
+export function createLevel({ role, scene, camera, audio, puff, time, addTarget, addSpot, onIntent, show, say, touch, homes }: LevelDeps, { card: { puzzle }, cups: { puzzle: { amounts } } }: GameState) {
   const place = PLACE[role];
   const doorAt = vec(place.wall, 0.02, place.door);
   let state: GameState | null = null;
@@ -202,7 +221,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   );
 
   // --- things to carry ---
-  const cardMap = texture(760, 1040, (c) => drawCard(c, 0, 0));
+  const cardMap = texture(760, 1040, (c) => drawCard(c, amounts, 0, 0));
   const cream = warm(0xe9dcc0, 0.1, 0.9);
   const cardFace = lit(cardMap, 0.28);
   const card = new THREE.Group();
@@ -220,14 +239,32 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     tail.rotation.z = 0.25;
     key.add(metal, loop, tail);
   }
-  const model: Record<'card' | 'key', THREE.Group> = { card, key };
-  const IDS = ['card', 'key'] as const;
+  const deskKey = new THREE.Group();
+  {
+    const metal = makeKey();
+    metal.scale.setScalar(1.35);
+    metal.children[0]!.visible = false;
+    const petals = warm(0xa8323a, 0.12, 0.4);
+    for (let i = 0; i < 5; i++) {
+      const petal = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 16, 12), petals);
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      petal.scale.z = 0.4;
+      petal.position.set(Math.cos(a) * 0.0125, 0.066 + Math.sin(a) * 0.0125, 0);
+      deskKey.add(petal);
+    }
+    const heart = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 16, 12), warm(0xb08d57, 0.1, 0.3, 0.85));
+    heart.scale.z = 0.8;
+    heart.position.y = 0.066;
+    deskKey.add(metal, heart);
+  }
+  const model = { card, key, deskKey };
+  const IDS = ['card', 'key', 'deskKey'] as const;
   type Id = (typeof IDS)[number];
-  const ORIGIN: Record<Id, Role> = { card: 'living', key: 'kitchen' };
-  const NAME: Record<Id, string> = { card: 'Take the card', key: 'Take the key' };
-  const where: Record<Id, Where> = { card: 'away', key: 'away' };
+  const ORIGIN: Record<Id, Role> = { card: 'living', key: 'kitchen', deskKey: 'kitchen' };
+  const NAME: Record<Id, string> = { card: 'Take the card', key: 'Take the key', deskKey: 'Take the rose key' };
+  const where: Record<Id, Where> = { card: 'away', key: 'away', deskKey: 'away' };
   /** 0 under the door, 1 in its place on the floor. */
-  const slid: Record<Id, number> = { card: 1, key: 1 };
+  const slid: Record<Id, number> = { card: 1, key: 1, deskKey: 1 };
   let hand: Id | null = null;
   let told = false;
 
@@ -239,8 +276,8 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   scene.add(tinSpace, camera);
   tinSpace.updateMatrixWorld(true);
 
-  const floorAt: Record<Id, THREE.Vector3> = { card: vec(place.wall - 0.42, 0.004, place.door - 0.12), key: vec(place.wall - 0.36, 0.008, place.door + 0.17) };
-  const floorShadow: Record<Id, THREE.Mesh> = { card: shadow(CARD_W, CARD_H, 0.008, 0.55), key: shadow(0.03, 0.1, 0.008, 0.6) };
+  const floorAt: Record<Id, THREE.Vector3> = { card: vec(place.wall - 0.42, 0.004, place.door - 0.12), key: vec(place.wall - 0.36, 0.008, place.door + 0.17), deskKey: vec(place.wall - 0.5, 0.008, place.door + 0.1) };
+  const floorShadow: Record<Id, THREE.Mesh> = { card: shadow(CARD_W, CARD_H, 0.008, 0.55), key: shadow(0.03, 0.1, 0.008, 0.6), deskKey: shadow(0.03, 0.1, 0.008, 0.6) };
   for (const id of IDS) scene.add(flat(floorShadow[id], floorAt[id].x + 0.003, 0.002, floorAt[id].z, -Math.PI / 2));
 
   const put = (id: Id, to: Where) => {
@@ -248,17 +285,22 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     const it = model[id];
     it.visible = to !== 'away' || slid[id] < 1;
     floorShadow[id].visible = to === 'floor';
-    if (to === 'tin') {
+    const home = homes[id];
+    if (to === 'tin' && home) {
+      home.add(it);
+      it.position.set(0, -0.045, 0);
+      it.rotation.set(0, 0, 0.06);
+    } else if (to === 'tin') {
       tinSpace.add(it);
-      it.rotation.set(-0.1, 0, id === 'key' ? 0.12 : -0.05);
+      it.rotation.set(-0.1, 0, id !== 'card' ? 0.12 : -0.05);
     } else if (to === 'hand') {
       grip.add(it);
-      it.position.set(0, id === 'key' ? -0.01 : 0, 0);
-      it.rotation.set(-0.25, id === 'key' ? 0.5 : -0.2, id === 'key' ? -0.5 : -0.08);
+      it.position.set(0, id !== 'card' ? -0.01 : 0, 0);
+      it.rotation.set(-0.25, id !== 'card' ? 0.5 : -0.2, id !== 'card' ? -0.5 : -0.08);
     } else {
       scene.add(it);
       if (to === 'stove') flat(it, BURNER.x, BURNER.y + 0.003, BURNER.z, 0.06);
-      else flat(it, floorAt[id].x, floorAt[id].y, floorAt[id].z, -Math.PI / 2 + (id === 'key' ? 0.5 : 0.12));
+      else flat(it, floorAt[id].x, floorAt[id].y, floorAt[id].z, -Math.PI / 2 + (id !== 'card' ? 0.5 : 0.12));
     }
     if (to === 'hand') hand = id;
     else if (hand === id) hand = null;
@@ -269,7 +311,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
       put(hand, 'floor');
     }
     put(id, 'hand');
-    if (id === 'key') audio.play('switch_off', { gain: 0.4, rate: 1.9 });
+    if (id !== 'card') audio.play('switch_off', { gain: 0.4, rate: 1.9 });
     else {
       audio.play('paper_pick');
       if (!told) window.setTimeout(() => hand === 'card' && say(touch() ? 'Tap the card to read it' : 'Right-click to read the card'), 500);
@@ -284,8 +326,9 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
 
   const inTin = tinSpace.localToWorld(vec(0.08, 0.2, 0.012));
   const tinHit = addTarget(inTin, [0.05, 0.17, 0.1], () => NAME[role === 'living' ? 'card' : 'key'], () => take(role === 'living' ? 'card' : 'key'));
+  const homeHit = homes.deskKey && addTarget(homes.deskKey.getWorldPosition(vec(0, 0, 0)).add(vec(0, -0.01, 0.03)), [0.1, 0.13, 0.08], NAME.deskKey, () => take('deskKey'));
   const floorHit = Object.fromEntries(
-    IDS.map((id) => [id, addTarget(floorAt[id].clone().setY(0.03), id === 'card' ? [0.22, 0.06, 0.2] : [0.2, 0.06, 0.18], NAME[id], () => take(id))]),
+    IDS.map((id) => [id, addTarget(floorAt[id].clone().setY(0.03), ({ card: [0.22, 0.06, 0.2], key: [0.2, 0.06, 0.18], deskKey: [0.19, 0.06, 0.17] } as const)[id] as unknown as [number, number, number], NAME[id], () => take(id))]),
   ) as Record<Id, THREE.Object3D>;
   // Held low in the corner. Only a fingertip can reach it there; the mouse has its right button.
   const heldHit = addTarget(vec(0, 0, 0), [0.13, 0.17, 0.012], 'Read the recipe', readHand);
@@ -413,7 +456,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     const now = `${warmth.toFixed(2)} ${lines.toFixed(1)}`;
     if (now === drawn) return;
     drawn = now;
-    drawCard(page(cardMap).getContext('2d')!, warmth, lines);
+    drawCard(page(cardMap).getContext('2d')!, amounts, warmth, lines);
     cardMap.needsUpdate = true;
   };
 
@@ -428,6 +471,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     const mine = role === 'living' ? 'card' : 'key';
     live(tinHit, opening.open[role] && where[mine] === 'tin');
     for (const id of IDS) live(floorHit[id], where[id] === 'floor');
+    if (homeHit) live(homeHit, where.deskKey === 'tin' && state.photos.open);
     live(gapHit, hand !== null);
     live(heldHit, hand === 'card');
     if (letterHit) live(letterHit, opening.open.living);
@@ -436,7 +480,8 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   };
 
   return {
-    hasKey: () => hand === 'key',
+    /** What the player has in hand. */
+    holding: () => hand,
     readHand,
     /** There is something in hand that can be held up and read. */
     canRead: () => hand === 'card',
@@ -444,7 +489,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
       const last = initial ? null : state;
       state = next;
       for (const id of IDS) {
-        const used = id === 'key' && next.opening.panelOpen;
+        const used = id === 'key' ? next.opening.panelOpen : id === 'deskKey' && next.photos.desk;
         const here = next.items[id as ItemId] === role && !used;
         const onStove = id === 'card' && next.card.onStove && role === 'kitchen';
         if (!last) put(id, !here ? 'away' : onStove ? 'stove' : ORIGIN[id] === role ? 'tin' : 'floor');
@@ -454,11 +499,11 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
         } else if (!here && where[id] !== 'away') {
           slid[id] = 0;
           put(id, 'away');
-          audio.play(id === 'key' ? 'switch_off' : 'paper_put', { position: doorAt, rate: id === 'key' ? 1.6 : 0.8 });
+          audio.play(id !== 'card' ? 'switch_off' : 'paper_put', { position: doorAt, rate: id !== 'card' ? 1.6 : 0.8 });
         } else if (here && where[id] === 'away') {
           slid[id] = 0;
           put(id, 'floor');
-          audio.play(id === 'key' ? 'switch_off' : 'paper_pick', { position: doorAt, gain: 1.3, rate: id === 'key' ? 1.6 : 0.8 });
+          audio.play(id !== 'card' ? 'switch_off' : 'paper_pick', { position: doorAt, gain: 1.3, rate: id !== 'card' ? 1.6 : 0.8 });
         } else if (onStove && where[id] !== 'stove') {
           put(id, 'stove');
           audio.play('paper_put', { position: BURNER });
