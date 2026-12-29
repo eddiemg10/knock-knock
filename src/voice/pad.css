@@ -1,0 +1,25 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #15120f; color: #f3ece2; line-height: 1.45; }
+body { margin: 0; }
+main { max-width: 34rem; margin: 0 auto; padding: 1.5rem max(1rem, env(safe-area-inset-left)) 3rem; }
+h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+q { color: #ffcf70; }
+p { margin: .6rem 0; }
+button { font: inherit; color: inherit; background: #2a2520; border: 1px solid #6b5f52; border-radius: 8px; padding: .7rem 1.2rem; min-height: 44px; cursor: pointer; }
+button.main { background: #e8b45a; border-color: #e8b45a; color: #1d150a; font-weight: 600; }
+button.on { background: #b3402e; border-color: #b3402e; color: #fff; }
+button:disabled, fieldset:disabled, input:disabled + *, .check:has(:disabled) { opacity: .45; cursor: default; }
+:focus-visible, label:has(input:focus-visible) { outline: 2px solid #e8b45a; outline-offset: 2px; }
+.row { display: flex; gap: .6rem; margin: 1rem 0 .4rem; }
+#status { min-height: 1.45em; }
+fieldset { border: 0; padding: 0; margin: 1.1rem 0; display: grid; gap: .5rem; min-width: 0; }
+legend { padding: 0; margin-bottom: .4rem; font-weight: 600; }
+fieldset label { display: block; border: 1px solid #4a4138; border-radius: 10px; padding: .65rem .9rem; cursor: pointer; }
+fieldset label:has(:checked) { border-color: #e8b45a; background: #2d2417; }
+fieldset input { position: absolute; opacity: 0; }
+fieldset small { display: block; color: #cdbfa8; font-size: .9rem; }
+.inline { grid-template-columns: repeat(3, 1fr); text-align: center; }
+.inline legend { text-align: left; }
+.check { display: flex; gap: .6rem; align-items: center; min-height: 44px; }
+.check input { width: 1.2rem; height: 1.2rem; accent-color: #e8b45a; }
+#choice { padding: .8rem 1rem; border-radius: 10px; background: #2a2520; }
+.small { color: #a89a86; font-size: .85rem; }

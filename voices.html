@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Radio voices · Knock Knock</title>
+  </head>
+  <body>
+    <main>
+      <h1>Radio voices</h1>
+      <p id="script">Record yourself reading this: <q>Okay, I can see four switches. The second one says stove, and there’s a note under it. What do you have on your side?</q></p>
+      <div class="row">
+        <button id="record" type="button" class="main">Record</button>
+        <button id="play" type="button" disabled>Play</button>
+      </div>
+      <p id="status" role="status"></p>
+      <fieldset id="effects" disabled><legend>Voice</legend></fieldset>
+      <fieldset id="strength" class="inline" disabled><legend>Strength</legend></fieldset>
+      <label class="check"><input id="clicks" type="checkbox" checked disabled /> A short “kssht” when someone stops talking</label>
+      <p id="choice" hidden></p>
+      <p id="path" class="small"></p>
+    </main>
+    <script type="module" src="/src/voice/pad.ts"></script>
+  </body>
+</html>
