@@ -35,9 +35,6 @@ export const WRITING = {
   plate: ['WATER TURBINE', 'When the stove is lit, the needle must land in the green.', 'Too little or too much, and the main drops.'],
 } as const;
 
-/** Placeholder until the breaker design's generator is merged: the same answers every game. */
-export const variantFor = (_seed: number): BreakersPuzzle => ({ circuits: CIRCUITS, stoveDraw: STOVE_DRAW, green: GREEN, writing: WRITING });
-
 /** What a stuck pair is told if they ask, once `fridgeHint` is set. */
 export const FRIDGE_HINT = 'The stove draws power too. Grandma wrote down how much.';
 /** After this many trips caused by the knob, point at the fridge note. */

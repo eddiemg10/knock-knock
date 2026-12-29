@@ -1,3 +1,4 @@
+import { variantFor as breakersFor } from '../puzzles/breaker-variants';
 import * as breakers from '../puzzles/breakers';
 import * as opening from '../puzzles/opening';
 import type { GameState, Intent, Role } from './types';
@@ -6,7 +7,7 @@ import type { GameState, Intent, Role } from './types';
 export const initialState = (seed: number): GameState => ({
   seed,
   opening: opening.initial(opening.variantFor(seed)),
-  breakers: breakers.initial(breakers.variantFor(seed)),
+  breakers: breakers.initial(breakersFor(seed)),
 });
 /** Starts at the breakers, with the opening already solved. */
 export const skippedState = (seed: number): GameState => ({ ...initialState(seed), opening: opening.solved(opening.variantFor(seed)) });
