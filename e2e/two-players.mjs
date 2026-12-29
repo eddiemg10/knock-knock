@@ -63,6 +63,21 @@ const loudness = (page) =>
     await ctx.close();
     return peak;
   });
+/** How loud this page's own sound is where it leaves for the speakers. The test pages play nothing but the voice this way. */
+const spoken = (page) =>
+  page.evaluate(async () => {
+    let peak = 0;
+    for (let i = 0; i < 60; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      for (const meter of window.speakerMeters) {
+        const data = new Float32Array(meter.fftSize);
+        meter.getFloatTimeDomainData(data);
+        peak = Math.max(peak, ...data.map(Math.abs));
+      }
+    }
+    return peak;
+  });
+const radioEffect = ({ page }) => page.locator('.game[data-voice-effect="true"]').waitFor();
 const voiceTracks = (page) =>
   page.evaluate(() => window.peerConnections.flatMap((c) => c.getReceivers()).filter((r) => r.track.kind === 'audio').length);
 /** Work out a tin's code the way players do: its pictures, counted in the other room. */
@@ -147,6 +162,9 @@ async function opening(browser, base) {
     await Promise.all([a, b].map(({ page }) => page.locator('.game[data-voice="true"]').waitFor()));
     const [toA, toB] = await Promise.all([loudness(a.page), loudness(b.page)]);
     assert.ok(toA > 0.01 && toB > 0.01, `silent: ${toA}, ${toB}`);
+    await Promise.all([a, b].map(radioEffect));
+    const effect = await Promise.all([spoken(a.page), spoken(b.page)]);
+    assert.ok(effect.every((n) => n > 0.01), `the radio effect is silent: ${effect}`);
     const c = await newPlayer(browser, 'C2');
     await c.page.goto(a.page.url());
     await says(c.page, 'already has two players');
@@ -166,6 +184,7 @@ async function opening(browser, base) {
       await page.reload();
       await Promise.all([playing(a.page), playing(b.page)]);
       await Promise.all([a, b].map((p) => p.page.locator('.game[data-voice="true"]').waitFor()));
+      await Promise.all([a, b].map(radioEffect));
       const heard = await Promise.all([loudness(a.page), loudness(b.page)]);
       assert.ok(heard.every((n) => n > 0.01), `after a reload: ${heard}`);
     }
@@ -284,6 +303,17 @@ async function newPlayer(browser, name) {
         super(...args);
         window.peerConnections.push(this);
       }
+    };
+    // And of everything that is sent to the speakers through Web Audio.
+    window.speakerMeters = [];
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (to, ...rest) {
+      if (to instanceof AudioDestinationNode) {
+        const meter = this.context.createAnalyser();
+        connect.call(this, meter);
+        window.speakerMeters.push(meter);
+      }
+      return connect.call(this, to, ...rest);
     };
   });
   const page = await context.newPage();

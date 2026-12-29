@@ -59,9 +59,9 @@ export const EFFECTS = {
   },
   military: {
     name: 'Field radio',
-    about: 'The roughest: hard crunch and a loud “kssht” at the end',
+    about: 'The roughest: hard crunch, with a soft “kssht” at the end',
     low: [350, 520], high: [3500, 2700], ring: { at: 2000, boost: [5, 8], q: 1.2 },
-    drive: [5, 14], bias: 0.15, hiss: [0.015, 0.045], rumble: [0, 0], crackle: [0.02, 0.05], tail: 0.24,
+    drive: [5, 14], bias: 0.15, hiss: [0.015, 0.045], rumble: [0, 0], crackle: [0.02, 0.05], tail: 0.12,
     level: [0.22, 0.16, 0.14],
   },
 } satisfies Record<string, Recipe>;
