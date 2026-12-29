@@ -34,3 +34,10 @@ a { color: #ffcf70; }
 .radio-captions { position: absolute; z-index: 9; left: 50%; bottom: 8.5rem; transform: translateX(-50%); width: min(34rem, calc(100% - 2rem)); text-align: center; pointer-events: none; }
 .radio-captions p { margin: .3rem 0; padding: .3rem .7rem; background: #15120fd9; border-radius: 8px; overflow-wrap: anywhere; }
 .debug-scene ol { padding-left: 1.4rem; }
+html, body { overflow: hidden; overscroll-behavior: none; }
+#app { overflow: auto; }
+button, a, input { touch-action: manipulation; }
+.touch .radio { left: calc(.6rem + env(safe-area-inset-left)); top: calc(.6rem + env(safe-area-inset-top)); max-width: min(24rem, calc(100% - 8.5rem)); }
+.touch .radio button { padding: .6rem .8rem; }
+.touch .radio-say { top: 22%; bottom: auto; }
+.touch .hint { right: calc(1rem + env(safe-area-inset-right)); bottom: calc(1rem + env(safe-area-inset-bottom)); }

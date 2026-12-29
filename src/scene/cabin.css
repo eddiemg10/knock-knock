@@ -30,3 +30,19 @@
 .cabin-settings summary::-webkit-details-marker { display: none; }
 .cabin-settings label { display: grid; gap: .25rem; margin: .8rem 0 .3rem; width: 12rem; }
 .cabin-settings input { padding: 0; width: 100%; accent-color: #e8b45a; }
+
+/* Fingers instead of a mouse. */
+.cabin-stick { display: none; }
+.touch .cabin-stick { display: block; position: absolute; left: calc(6rem + env(safe-area-inset-left)); top: calc(100% - 6.5rem - env(safe-area-inset-bottom)); width: 104px; height: 104px; margin: -52px; border: 1.5px solid #fff6e440; border-radius: 50%; opacity: 0; transition: opacity .4s; pointer-events: none; }
+.touch .cabin-stick i { position: absolute; inset: 31px; border-radius: 50%; background: #fff6e44d; }
+.touch .new .cabin-stick, .touch .new.cabin .cabin-stick { opacity: .8; }
+.touch .cabin-stick.on { opacity: .55; transition: none; }
+.touch .cabin.idle:not(.reading) .cabin-dot { opacity: 1; }
+.touch .cabin-ring { width: 120px; height: 120px; margin: -60px; mask: radial-gradient(circle, #0000 51px, #000 52px); }
+.touch .cabin-label { top: 22%; }
+.touch .cabin-settings { top: calc(.6rem + env(safe-area-inset-top)); right: calc(.6rem + env(safe-area-inset-right)); padding: 0; background: #15120f80; }
+.touch .cabin-settings summary { padding: .75rem 1rem; }
+.touch .cabin-settings[open] { padding: 0 1rem .6rem; background: #15120fe6; }
+.touch .cabin-settings[open] summary { padding-inline: 0; }
+.touch .cabin-settings input { height: 2.5rem; }
+.cabin { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }

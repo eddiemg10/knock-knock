@@ -3,6 +3,7 @@ import { SAY_MAX } from '../core/session';
 import type { OpeningState, Role } from '../core/types';
 import { openMicrophone } from '../net/microphone';
 import { canTalk } from '../puzzles/opening';
+import { onTouchChange, usingTouch } from '../scene/touch';
 import { onSettings, settings } from '../scene/settings';
 
 const CAPTION_MS = 9000;
@@ -18,13 +19,14 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   const text = document.createElement('span');
   const mute = Object.assign(document.createElement('button'), { type: 'button', hidden: true });
   const retry = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Try the microphone again', hidden: true });
+  const type = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Type', hidden: true });
   const form = Object.assign(document.createElement('form'), { className: 'radio-say', hidden: true });
-  const input = Object.assign(document.createElement('input'), { maxLength: SAY_MAX, placeholder: 'Say something, then Enter', autocomplete: 'off' });
+  const input = Object.assign(document.createElement('input'), { maxLength: SAY_MAX, placeholder: 'Say something, then Enter', autocomplete: 'off', enterKeyHint: 'send' });
   input.setAttribute('aria-label', 'Say something over the radio');
   form.append(input);
   const captions = Object.assign(document.createElement('div'), { className: 'radio-captions' });
   captions.setAttribute('aria-live', 'polite');
-  panel.append(text, mute, retry);
+  panel.append(text, mute, type, retry);
   root.append(captions, panel, form);
 
   const speaker = new Audio();
@@ -54,15 +56,16 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   const draw = () => {
     panel.hidden = !mine;
     mute.hidden = !mic || !linked;
-    mute.textContent = muted ? 'Microphone off (M)' : 'Microphone on (M)';
+    mute.textContent = `Microphone ${muted ? 'off' : 'on'}${usingTouch() ? '' : ' (M)'}`;
+    type.hidden = !linked || solo || !usingTouch();
     retry.hidden = !problem;
     if (!mine) return;
     if (solo) return show(linked ? 'Both walkie-talkies work. With two players, your voices start here.' : 'Static. The other tin is still shut.', linked);
     if (asked && !mic && !problem) return show('Your browser is asking to use your microphone, so you can talk over the walkie-talkie.');
     if (open && !connected) return show('Static. The other player is not connected.');
     if (!linked) return show('Static. Nobody has picked up the other one yet.');
-    if (problem) return show(`${problem === 'refused' ? 'The microphone is blocked.' : 'No microphone found.'} Press Enter to type instead.`);
-    show('The walkie-talkies work. Just talk. Enter types instead.', true);
+    if (problem) return show(`${problem === 'refused' ? 'The microphone is blocked.' : 'No microphone found.'} ${usingTouch() ? 'Tap Type to write' : 'Press Enter to type'} instead.`);
+    show('The walkie-talkies work. Just talk.' + (usingTouch() ? '' : ' Enter types instead.'), true);
   };
   const ask = async () => {
     asked = true;
@@ -91,6 +94,11 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     toggleMute();
     mute.blur(); // so Enter types again instead of pressing this
   };
+  type.onclick = () => {
+    form.hidden = false;
+    input.focus();
+  };
+  const offTouch = onTouchChange(draw);
   retry.onclick = () => void ask();
 
   const play = () => void (voice && speaker.paused && speaker.play().catch(() => undefined));
@@ -112,7 +120,10 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     else if (input.value.trim()) caption('Not sent', 'the other player is not connected');
     closeForm();
   };
-  input.onblur = () => (form.hidden = true);
+  input.onblur = () => {
+    form.hidden = true;
+    window.scrollTo(0, 0); // iOS leaves the page where its keyboard pushed it
+  };
 
   const onKey = (event: KeyboardEvent) => {
     if (event.target === input) {
@@ -130,6 +141,7 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   };
   window.addEventListener('keydown', onKey);
   window.addEventListener('pointerdown', play);
+  window.addEventListener('pointerup', play); // on a touch screen, only lifting counts as asking for sound
 
   return {
     apply(state: OpeningState, role: Role) {
@@ -166,7 +178,9 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
       speaker.srcObject = null;
       offSettings();
       window.removeEventListener('keydown', onKey);
+      offTouch();
       window.removeEventListener('pointerdown', play);
+      window.removeEventListener('pointerup', play);
     },
   };
 }

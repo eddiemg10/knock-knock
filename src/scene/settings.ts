@@ -4,7 +4,7 @@ export interface Settings {
   volume: number;
   /** Wind, fire and clock, 0 to 1. */
   ambience: number;
-  /** Mouse look, as a multiple of normal. */
+  /** Looking around, as a multiple of normal. */
   sensitivity: number;
 }
 
@@ -45,11 +45,11 @@ function change(key: keyof Settings, value: number) {
 }
 
 /** A small button that opens three sliders. Shown while the mouse is free, so Escape leads here. */
-export function settingsPanel(): HTMLElement {
+export function settingsPanel(): HTMLDetailsElement {
   const panel = document.createElement('details');
   panel.className = 'cabin-settings';
   panel.append(Object.assign(document.createElement('summary'), { textContent: 'Settings' }));
-  const names: Record<keyof Settings, string> = { volume: 'Volume', ambience: 'Wind, fire and clock', sensitivity: 'Mouse sensitivity' };
+  const names: Record<keyof Settings, string> = { volume: 'Volume', ambience: 'Wind, fire and clock', sensitivity: 'Look sensitivity' };
   const inputs = (Object.keys(names) as (keyof Settings)[]).map((key) => {
     const [min, max] = LIMITS[key];
     const input = Object.assign(document.createElement('input'), { type: 'range', min: String(min), max: String(max), step: '0.05', value: String(settings[key]) });

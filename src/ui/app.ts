@@ -1,3 +1,4 @@
+import { usingTouch } from '../scene/touch';
 import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
 import { loopbackPair, type Transport } from '../net/transport';
@@ -81,16 +82,18 @@ function showLobby(app: HTMLElement) {
   );
 }
 
+const hintName = () => (usingTouch() ? 'Hint' : 'Hint (H)');
+
 /** One player's screen: a scene, a status bar and the session joining them. */
 function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const stage = el('div', { className: 'stage' });
   const bar = el('div', { className: 'status', hidden: true });
   bar.setAttribute('role', 'status');
-  const hint = el('button', { type: 'button', className: 'hint', hidden: true }, 'Hint (H)');
+  const hint = el('button', { type: 'button', className: 'hint', hidden: true }, hintName());
   let openingHint = 0;
   hint.onclick = () => {
     if (tinShut) {
-      hint.textContent = `${OPENING_HINTS[openingHint]}${openingHint + 1 < OPENING_HINTS.length ? ' (H for more)' : ''}`;
+      hint.textContent = `${OPENING_HINTS[openingHint]}${openingHint + 1 < OPENING_HINTS.length ? usingTouch() ? ' (tap for more)' : ' (H for more)' : ''}`;
       openingHint = Math.min(openingHint + 1, OPENING_HINTS.length - 1);
     } else hint.textContent = FRIDGE_HINT;
   };
@@ -168,7 +171,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent) });
       scene.applyState(state, { initial });
       const shut = !state.opening.open[role];
-      if (shut !== tinShut) hint.textContent = 'Hint (H)';
+      if (shut !== tinShut) hint.textContent = hintName();
       tinShut = shut;
       hint.hidden = shut ? !tinHintDue : role !== 'kitchen' || !state.breakers.fridgeHint;
       radio.apply(state.opening, role);

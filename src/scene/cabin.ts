@@ -13,6 +13,7 @@ import { CIRCUITS, LABEL_MAX, WRITING } from '../puzzles/breakers';
 import type { CreateScene } from './api';
 import { CabinAudio } from './audio';
 import { makeOutside, trimWindowSides } from './outside';
+import { makeFingers, onTouchChange, usingTouch } from './touch';
 import { onSettings, settings, settingsPanel } from './settings';
 import { makeFlame, useLightmaps, type LightRig } from './materials';
 import { createOpening } from './opening';
@@ -81,12 +82,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   const loading = div('cabin-loading', 'Lighting the lantern…');
   container.append(root);
 
+  const settingsBox = settingsPanel();
+
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = role === 'kitchen' ? 1.75 : 1.15;
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute('aria-label', role === 'kitchen' ? 'The kitchen' : 'The living room');
-  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, loading, settingsPanel());
+  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, loading, settingsBox);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d14);
@@ -131,12 +134,20 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     help.textContent = text;
     help.classList.toggle('off', !text);
   };
-  if (!taught.has('look')) setHelp('Click to look around');
+  const LOOK = 'Click to look around';
+  const THUMBS = 'Left thumb to walk, right thumb to look. Tap things to use them.';
+  const greet = () => {
+    root.classList.toggle('new', !taught.has('walk'));
+    if (!taught.has('look')) setHelp(usingTouch() ? THUMBS : LOOK);
+  };
+  greet();
+  const offTouch = onTouchChange(greet);
   const syncActive = () => {
     audio.setActive(active === id);
     if (taught.has('look') && active !== id) setHelp('');
     if (active !== id) {
       keys.clear();
+      fingers.drop();
       releaseHold();
     }
   };
@@ -160,10 +171,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   };
 
   const walk = (dt: number) => {
-    const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
-    const side = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+    const forward = fingers.stick.y + Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
+    const side = fingers.stick.x + Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
     if ((!forward && !side) || !sheet.hidden) return;
-    const length = (SPEED * dt) / Math.hypot(forward, side);
+    // Gently pushed, the stick walks slower.
+    const length = (SPEED * dt) / Math.max(1, Math.hypot(forward, side));
     const dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * side) * length;
     const dz = (-Math.cos(yaw) * forward - Math.sin(yaw) * side) * length;
     const before = feet.clone();
@@ -201,7 +213,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     form.className = 'cabin-label';
     const input = Object.assign(document.createElement('input'), { maxLength: LABEL_MAX, value: shown?.labels[index] ?? '', autocomplete: 'off' });
     input.setAttribute('aria-label', `Label for switch ${index + 1}`);
-    form.append(`Switch ${index + 1}. Enter to save.`, input);
+    form.append(`Switch ${index + 1}. ${usingTouch() ? 'Tap outside' : 'Enter'} to save.`, input);
     let done = false;
     const finish = (save: boolean) => {
       if (done) return;
@@ -210,7 +222,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       form.remove();
       editor = null;
       renderer.domElement.focus();
-      if (save) lock();
+      if (save && !usingTouch()) lock();
+      window.scrollTo(0, 0); // iOS leaves the page where its keyboard pushed it
     };
     form.onsubmit = (event) => {
       event.preventDefault();
@@ -233,6 +246,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   const releaseHold = () => {
     holdFrom = null;
     ring.style.opacity = '0';
+    ring.style.left = ring.style.top = '';
   };
   const lock = () => {
     // Rejected on touch devices and when asked again too soon after Escape; dragging still works then.
@@ -242,17 +256,67 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       /* not supported */
     }
   };
-  const aim = () => {
-    ray.setFromCamera(locked() ? new THREE.Vector2() : cursor, camera);
+  const middle = new THREE.Vector2();
+  const aim = (at = locked() || usingTouch() ? middle : cursor) => {
+    ray.setFromCamera(at, camera);
     const hits = ray.intersectObjects(targets.map((t) => t.hit), false);
     return targets.find((t) => t.hit === hits[0]?.object) ?? null;
   };
   let drag: { x: number; y: number; moved: number; fresh: boolean } | null = null;
-  const place = (event: PointerEvent) => {
+  const onScreen = (x: number, y: number, to = new THREE.Vector2()) => {
     const box = renderer.domElement.getBoundingClientRect();
-    cursor.set(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2);
+    return to.set(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2);
   };
+  const place = (event: PointerEvent) => onScreen(event.clientX, event.clientY, cursor);
+
+  /** What a fingertip is on: exactly under it, or failing that, just beside it. */
+  const under = (x: number, y: number) => {
+    let found = aim(onScreen(x, y));
+    for (let i = 0; !found && i < 16; i++) {
+      const r = i < 8 ? 12 : 24;
+      found = aim(onScreen(x + Math.cos((i * Math.PI) / 4) * r, y + Math.sin((i * Math.PI) / 4) * r));
+    }
+    return found;
+  };
+  const say = (text: string) => {
+    nameTag.textContent = text;
+    nameTag.classList.add('on');
+    clearTimeout(promptTimer);
+    promptTimer = window.setTimeout(() => nameTag.classList.remove('on'), 1500);
+  };
+  const fingers = makeFingers(root, renderer.domElement, {
+    hold(x, y) {
+      const it = under(x, y);
+      if (it?.prompt() !== HOLD) return false;
+      it.press();
+      const box = root.getBoundingClientRect();
+      ring.style.left = `${x - box.left}px`;
+      ring.style.top = `${y - box.top}px`;
+      return true;
+    },
+    release: () => releaseHold(),
+    tap(x, y) {
+      const it = under(x, y);
+      if (it) return it.press();
+      ray.far = 8;
+      const beyond = aim(onScreen(x, y));
+      ray.far = REACH;
+      if (beyond) say('Step closer');
+    },
+    look: (dx, dy) => look(dx, dy, (3.2 * THREE.MathUtils.degToRad(62)) / Math.max(320, renderer.domElement.clientHeight)),
+    zoom: (near) => (zoomed = near),
+  });
   renderer.domElement.addEventListener('pointerdown', (event) => {
+    settingsBox.open = false;
+    if (event.pointerType !== 'mouse') {
+      activate(id);
+      if (!taught.has('look')) {
+        taught.add('look');
+        clearTimeout(helpTimer);
+        helpTimer = window.setTimeout(() => setHelp(''), 4000);
+      }
+      return;
+    }
     const fresh = active !== id || !taught.has('look');
     taught.add('look');
     activate(id);
@@ -275,10 +339,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       setHelp('WASD to walk. Right-click to look closer. Esc for settings.');
       clearTimeout(helpTimer);
       helpTimer = window.setTimeout(() => setHelp(''), 5000);
-    } else if (help.textContent === 'Click to look around') setHelp('');
+    } else if (help.textContent === LOOK) setHelp('');
   });
   let helpTimer = 0;
   const onMove = (event: PointerEvent) => {
+    if (event.pointerType !== 'mouse') return;
     if (locked()) look(event.movementX, event.movementY, 0.0018);
     else if (drag) {
       drag.moved += Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
@@ -289,6 +354,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     } else if (event.target === renderer.domElement) place(event);
   };
   const onUp = (event: PointerEvent) => {
+    if (event.pointerType !== 'mouse') {
+      // Phones only allow sound once a finger lifts, not when it lands.
+      if (active === id) audio.resume();
+      return;
+    }
     if (event.button === 2) zoomed = false;
     drag = null;
     releaseHold();
@@ -310,6 +380,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   };
   const onBlur = () => {
     keys.clear();
+    fingers.drop();
     zoomed = false;
     releaseHold();
   };
@@ -797,6 +868,15 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     environment = next;
   };
 
+  // A phone may take the graphics away while the game is in the background. The room itself is safe.
+  renderer.domElement.addEventListener('webglcontextlost', () => {
+    if (disposed) return;
+    loading.textContent = 'Tap to come back in';
+    loading.classList.remove('off');
+    loading.style.pointerEvents = 'auto';
+    loading.onclick = () => location.reload();
+  });
+
   // --- frame ----------------------------------------------------------------
   let quality = Math.min(window.devicePixelRatio || 1, 1.75);
   let slow = 0;
@@ -826,6 +906,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     if (!room) return;
     time.value += dt;
     if (active === id) walk(dt);
+    if (fingers.stick.x || fingers.stick.y) {
+      zoomed = false;
+      taught.add('walk');
+      root.classList.remove('new');
+    }
     const wide = camera.aspect < 1 ? 74 : 62;
     camera.fov = ease(camera.fov, zoomed ? 26 : wide, 11, dt);
     camera.updateProjectionMatrix();
@@ -839,7 +924,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     hovered = sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
     if (hovered !== previous) {
       if (hovered && active === id) audio.play('hover');
-      if (!hovered) releaseHold();
+      if (!hovered && !fingers.holding()) releaseHold();
       dot.classList.toggle('on', hovered !== null);
       const prompt = hovered?.prompt() ?? '';
       // Holding is easy to miss, so that one stays until it has worked once.
@@ -865,7 +950,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
 
     // Trade sharpness for smoothness on slower machines.
     if (active === id && document.hasFocus()) {
-      slow = real > 0.026 ? slow + 1 : Math.max(0, slow - 0.5);
+      // Phones saving battery draw 30 frames a second however little there is to do.
+      slow = real > (usingTouch() ? 0.037 : 0.026) ? slow + 1 : Math.max(0, slow - 0.5);
       fast = real < 0.4 ? fast + 1 : 0;
       if (slow > 45 && fast > 90 && quality > 0.65) {
         quality = Math.max(0.65, quality * 0.8);
@@ -885,6 +971,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
           pitch = Math.atan2(at[1] - EYE, Math.hypot(at[0] - x, at[2] - z));
         },
         free,
+        feet: () => [feet.x, feet.z, yaw, pitch],
+        /** Where a target is on the screen, for the touch test. */
+        where(index: number) {
+          const p = targets[index]!.hit.getWorldPosition(new THREE.Vector3()).project(camera);
+          const box = renderer.domElement.getBoundingClientRect();
+          return [box.left + ((p.x + 1) / 2) * box.width, box.top + ((1 - p.y) / 2) * box.height];
+        },
         hovered: () => (hovered ? targets.indexOf(hovered) : -1),
         info: () => renderer.info.render,
         scene,
@@ -918,6 +1011,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       observer.disconnect();
       listeners.delete(syncActive);
       offSettings();
+      offTouch();
+      fingers.dispose();
       if (active === id) active = null;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
