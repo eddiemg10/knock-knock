@@ -72,6 +72,41 @@ async function openTin(page, code) {
   await page.locator('.debug-scene[data-tin="true"]').waitFor();
 }
 
+/** A real network block takes the browser 20 seconds or so to give up on. */
+async function blocked(browser, base) {
+  await step('13 a blocked connection says what to try, and trying again works', async () => {
+    const a = await newPlayer(browser, 'A3');
+    const b = await newPlayer(browser, 'B3');
+    // Throw away every address the other side offers, until the test lifts the block.
+    for (const { context } of [a, b])
+      await context.addInitScript(() => {
+        window.blocked = true;
+        const strip = (sdp) => sdp.replace(/a=candidate:.*\r\n/g, '');
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          addIceCandidate(candidate) {
+            return window.blocked ? Promise.resolve() : super.addIceCandidate(candidate);
+          }
+          setRemoteDescription(d) {
+            return super.setRemoteDescription(window.blocked ? { type: d.type, sdp: strip(d.sdp) } : d);
+          }
+        };
+      });
+    await a.page.goto(`${base}?text`);
+    await a.page.getByRole('button', { name: 'Start in the living room' }).click();
+    await says(a.page, 'Waiting for the other player');
+    await b.page.goto(a.page.url());
+    await Promise.any([a, b].map(({ page }) => says(page, 'uses a VPN, turn it off', 50_000))).catch((e) => assert.fail(e.errors.join('\n')));
+    const start = performance.now();
+    const stuck = (await bar(a.page).getByText('uses a VPN').count()) ? a : b;
+    assert.match(await bar(stuck.page).locator('details').textContent(), /network (same|unknown); you offered host.*they offered host.*relay not set up/);
+    for (const { page } of [a, b]) await page.evaluate(() => (window.blocked = false));
+    await stuck.page.getByRole('button', { name: 'Allow microphone and try again' }).click();
+    await Promise.all([playing(a.page), playing(b.page)]);
+    await Promise.all([a.context.close(), b.context.close()]);
+    return `connected ${Math.round(performance.now() - start)} ms after the block was lifted`;
+  });
+}
+
 async function opening(browser, base) {
   const a = await newPlayer(browser, 'A2');
   const b = await newPlayer(browser, 'B2');
@@ -201,7 +236,7 @@ const scene = (page, role) => page.locator(`.debug-scene[data-role="${role}"]`);
 const bar = (page) => page.locator('.status');
 /** The status bar is hidden only while both players are connected. */
 const playing = (page) => bar(page).waitFor({ state: 'hidden' });
-const says = (page, text) => bar(page).filter({ hasText: text, visible: true }).waitFor();
+const says = (page, text, timeout) => bar(page).filter({ hasText: text, visible: true }).waitFor({ timeout });
 const directLinks = (page) => page.evaluate(() => window.peerConnections.filter((c) => c.connectionState === 'connected').length);
 const switches = (page) =>
   page.locator('[data-switch]').evaluateAll((all) => all.map((s) => s.getAttribute('aria-pressed') === 'true'));
@@ -245,6 +280,8 @@ async function main() {
   cleanups.push(() => browser.close());
   const only = process.argv[2];
   const noErrors = () => step('8 no uncaught errors in any page', async () => assert.deepEqual(pageErrors, []));
+  if (!only || only === 'blocked') await blocked(browser, base);
+  if (only === 'blocked') return noErrors();
   if (only !== 'breakers') await opening(browser, base);
   if (only === 'opening') return noErrors();
   const a = await newPlayer(browser, 'A');

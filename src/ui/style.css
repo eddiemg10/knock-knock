@@ -34,6 +34,8 @@ a { color: #ffcf70; }
 .radio-captions { position: absolute; z-index: 9; left: 50%; bottom: 8.5rem; transform: translateX(-50%); width: min(34rem, calc(100% - 2rem)); text-align: center; pointer-events: none; }
 .radio-captions p { margin: .3rem 0; padding: .3rem .7rem; background: #15120fd9; border-radius: 8px; overflow-wrap: anywhere; }
 .debug-scene ol { padding-left: 1.4rem; }
+.status p { margin: 0; flex-basis: 100%; max-width: 34rem; line-height: 1.45; }
+.status .small { font-size: 0.85rem; opacity: 0.8; flex-basis: 100%; }
 html, body { overflow: hidden; overscroll-behavior: none; }
 #app { overflow: auto; }
 button, a, input { touch-action: manipulation; }

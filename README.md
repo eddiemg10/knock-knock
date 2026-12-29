@@ -24,7 +24,7 @@ A click in the scene becomes an `Intent`. The player who made the room runs `red
 
 ## Networking
 
-Players connect over WebRTC with [Trystero](https://github.com/dmotz/trystero), which introduces them through several public Nostr relays, so one relay being down does not stop a game. No server, account or bill is involved. Some pairs of networks cannot connect directly and need a TURN relay. `VITE_TURN` takes a JSON array of ICE servers at build time; only use a plan that has no way to charge.
+Players connect over WebRTC with [Trystero](https://github.com/dmotz/trystero), which introduces them through several public Nostr relays, so one relay being down does not stop a game. No server, account or bill is involved. Some pairs of networks cannot connect directly and need a TURN relay. The build reads its login from the repository secrets `TURN_USERNAME` and `TURN_PASSWORD`; without them there is no relay. The login ends up in the public page, so only use a plan that has no card and no balance to charge.
 
 Voice chat uses the same connection. It is sent only to the other player, and only once both have opened their tins in the opening puzzle. A player without a microphone can type.
 

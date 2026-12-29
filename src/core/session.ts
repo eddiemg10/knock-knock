@@ -122,7 +122,8 @@ export interface Session {
   setVoice(stream: MediaStream): void;
   /** Send typed words. Returns what was sent, or an empty string if nothing was. */
   say(text: string): string;
-  close(): void;
+  /** Resolves once the room can be joined again. */
+  close(): void | Promise<void>;
 }
 
 /**
@@ -207,7 +208,7 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
     },
     close() {
       clearTimeout(timer);
-      transport.close();
+      return transport.close();
     },
   };
 }
