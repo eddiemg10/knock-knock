@@ -1,26 +1,40 @@
-import type { OpeningState, Role } from '../core/types';
+import { seeded, shuffled } from '../core/random';
+import type { OpeningPuzzle, OpeningState, Picture, Role } from '../core/types';
 
 /**
  * Puzzle 0, the opening. Implements design/opening.md.
  * The door is stuck and knocking is the only way to talk. Each tin asks how many
  * there are of three things, and those things are all in the other room.
  */
-export type Picture = 'star' | 'heart' | 'bell' | 'fish' | 'bird' | 'moon';
+const PICTURES: readonly Picture[] = ['star', 'heart', 'bell', 'fish', 'bird', 'moon'];
+/** Every set of three different counts from 2 to 6 that fits on a room's strings and takes some looking for. */
+const COUNTS = [2, 3, 4, 5, 6].flatMap((a) =>
+  [2, 3, 4, 5, 6].flatMap((b) => [2, 3, 4, 5, 6].map((c) => [a, b, c])),
+).filter(([a, b, c]) => a !== b && b !== c && a !== c && a! + b! + c! >= 9 && a! + b! + c! <= 12);
 
-/** The child's drawing, the same in both rooms: knock once for a star, twice for a heart... */
-export const CHART: readonly Picture[] = ['star', 'heart', 'bell', 'fish', 'bird', 'moon'];
+/** This seed's answers. The rules for a fair one are tested in tests/opening.test.ts. */
+export function variantFor(seed: number): OpeningPuzzle {
+  const random = seeded(seed, 'opening');
+  const chart = shuffled(PICTURES, random);
+  const split = shuffled(PICTURES, random);
+  const hang = (pictures: Picture[]) => {
+    // A count must differ from the picture's own knocks, or repeating the question would be the answer.
+    const counts = shuffled(COUNTS, random).find((set) => set.every((n, i) => n !== chart.indexOf(pictures[i]!) + 1))!;
+    return Object.fromEntries(pictures.map((picture, i) => [picture, counts[i]!]));
+  };
+  const living = split.slice(0, 3);
+  const kitchen = split.slice(3);
+  return {
+    chart,
+    hanging: { living: hang(living), kitchen: hang(kitchen) },
+    tin: { living: shuffled(kitchen, random), kitchen: shuffled(living, random) },
+  };
+}
 
-/** What hangs in each room. Never use these six shapes for decoration: players count them. */
-export const HANGING: Record<Role, Partial<Record<Picture, number>>> = {
-  living: { star: 4, bell: 2, bird: 6 },
-  kitchen: { heart: 5, fish: 3, moon: 2 },
-};
+/** Placeholders until the 3D rooms draw from the state. */
+export const { chart: CHART, hanging: HANGING, tin: TIN } = variantFor(0);
 
-/** The pictures over each tin's three wheels, left to right. */
-export const TIN: Record<Role, readonly Picture[]> = {
-  kitchen: ['bird', 'star', 'bell'],
-  living: ['moon', 'heart', 'fish'],
-};
+export type { Picture };
 
 export const OPENING_WRITING = {
   title: 'KNOCK KNOCK',
@@ -38,9 +52,10 @@ export const OPENING_HINTS = [
 export const KNOCK_GAP_MS = 90;
 
 const other = (role: Role): Role => (role === 'kitchen' ? 'living' : 'kitchen');
-export const answer = (role: Role): number[] => TIN[role].map((picture) => HANGING[other(role)][picture]!);
+export const answer = ({ tin, hanging }: OpeningPuzzle, role: Role): number[] => tin[role].map((picture) => hanging[other(role)][picture]!);
 
-export const initial = (): OpeningState => ({
+export const initial = (puzzle: OpeningPuzzle): OpeningState => ({
+  puzzle,
   knocks: { kitchen: 0, living: 0 },
   lastKnock: { kitchen: 0, living: 0 },
   wheels: { kitchen: [0, 0, 0], living: [0, 0, 0] },
@@ -50,9 +65,9 @@ export const initial = (): OpeningState => ({
 });
 
 /** The state once this puzzle is behind them, for starting at the breakers. */
-export const solved = (): OpeningState => ({
-  ...initial(),
-  wheels: { kitchen: answer('kitchen'), living: answer('living') },
+export const solved = (puzzle: OpeningPuzzle): OpeningState => ({
+  ...initial(puzzle),
+  wheels: { kitchen: answer(puzzle, 'kitchen'), living: answer(puzzle, 'living') },
   open: { kitchen: true, living: true },
   panelOpen: true,
 });
@@ -78,7 +93,7 @@ export function turnWheel(state: OpeningState, role: Role, index: number): Openi
 
 export function tryTin(state: OpeningState, role: Role): OpeningState {
   if (state.open[role]) return state;
-  const right = answer(role).every((n, i) => state.wheels[role][i] === n);
+  const right = answer(state.puzzle, role).every((n, i) => state.wheels[role][i] === n);
   return {
     ...state,
     tries: { ...state.tries, [role]: state.tries[role] + 1 },
