@@ -27,7 +27,6 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, block }:
   const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, roughness: 0.6 });
   const green = warm(0x2f4238, 0.18, 0.4);
-  const twine = warm(0x8a7350, 0.06, 0.95);
   const china = warm(0xe9e2d2, role === 'kitchen' ? 0.035 : 0.12, 0.3);
 
   /** A sheet or board flat on a wall, with its shadow. Clicking it holds it up. */
@@ -78,30 +77,6 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, block }:
     railCast.position.set(0.01, -0.03, -0.0435);
     rail.add(railCast);
     scene.add(rail);
-
-    // A line for seven pages, with its pegs still on it.
-    const from = vec(0.82, 1.82, 1.96);
-    const to = vec(2.14, 1.82, 1.96);
-    const along = (t: number) => from.clone().lerp(to, t).add(vec(0, -0.2 * t * (1 - t), 0));
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => along(i / 8))), 32, 0.0024, 6), twine));
-    for (const end of [from, to]) {
-      const nail = rod(0.006, 0.006, 0.03, brass, end.x, end.y, end.z + 0.02);
-      nail.rotation.x = Math.PI / 2;
-      scene.add(nail);
-    }
-    const peg = warm(0xc79c66, 0.1, 0.8);
-    for (let i = 0; i < 7; i++) {
-      const at = along((i + 0.7) / 7.4);
-      const g = new THREE.Group();
-      g.position.copy(at);
-      g.rotation.z = Math.sin(i * 2.3) * 0.12;
-      g.add(rounded(0.011, 0.062, 0.008, 0.002, peg, 0, -0.012, -0.006), rounded(0.011, 0.062, 0.008, 0.002, peg, 0, -0.012, 0.006), box(0.014, 0.004, 0.021, brass, 0, -0.004, 0));
-      const cast = shadow(0.012, 0.06, 0.01, 0.4);
-      cast.rotation.y = Math.PI;
-      cast.position.set(0, -0.03, 0.037);
-      g.add(cast);
-      scene.add(g);
-    }
 
     const dishes = texture(640, 480, (c) => {
       paper(c, 640, 480, '#efe6d0');

@@ -1,0 +1,19 @@
+<!doctype html><html><body style="margin:0"><div id="s" style="position:fixed;inset:0"></div><script type="module">
+import { createCabinScene } from '/src/scene/cabin.ts';
+import { initialState, reduce, tick } from '/src/core/reduce.ts';
+import * as opening from '/src/puzzles/opening.ts';
+import '/src/ui/style.css';
+const q=new URLSearchParams(location.search), role=q.get('role')??'kitchen', at=q.get('at')??'mixing', seed=Number(q.get('seed')??1);
+let s=initialState(seed); const order=['breakers','photos','cups','mixing','fellows','oven','ending']; const n=order.indexOf(at);
+s={...s,opening:opening.solved(s.opening.puzzle),items:{...s.items,card:'kitchen',key:'living'}};
+if(n>0)s={...s,breakers:{...s.breakers,solved:true,main:true},card:{...s.card,revealed:true}};
+if(n>1)s={...s,photos:{...s.photos,open:true,desk:true},items:{...s.items,deskKey:'living'}};
+if(n>2)s={...s,cups:{...s.cups,solved:true}};
+if(n>3)s={...s,mixing:{...s.mixing,string:[...s.mixing.puzzle.order],solved:true}};
+if(n>4)s={...s,fellows:{...s.fellows,round:2,tray:[],solved:true}};
+const scene=createCabinScene(document.getElementById('s'),{role,onIntent:(i)=>{window.log.push(i);window.dispatch(role,i)}});
+window.log=[];window.scene=scene;window.get=()=>s;
+window.dispatch=(r,i)=>{const next=reduce(s,r,i,Date.now());if(next!==s){s=next;scene.applyState(s,{initial:false})}};
+window.set=(f)=>{s=f(s);scene.applyState(s,{initial:false})};
+scene.applyState(s,{initial:true});
+</script></body></html>

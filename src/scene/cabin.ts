@@ -17,7 +17,9 @@ import { makeFingers, onTouchChange, usingTouch } from './touch';
 import { onSettings, settings, settingsPanel } from './settings';
 import { makeFlame, useLightmaps, type LightRig } from './materials';
 import { decorate } from './decor';
+import { createFellows } from './fellows';
 import { createLevel } from './level';
+import { createMixing } from './mixing';
 import { createOpening, type Facing, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { glow as light, whisper } from '../ui/glow';
@@ -126,6 +128,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const firstState = new Promise<GameState>((resolve) => (arrived = resolve));
   let opening: ReturnType<typeof createOpening> | null = null;
   let level: ReturnType<typeof createLevel> | null = null;
+  /** Puzzles that only need the state and the time. */
+  const parts: { apply(state: GameState, initial: boolean): void; update(dt: number, now: number): void }[] = [];
   const targets: Target[] = [];
   const time = { value: 0 };
 
@@ -938,11 +942,16 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     if (disposed) return;
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
     decorate({ role, scene, room: gltf.scene, addTarget, addSpot, show, block: (rect) => info!.colliders.push(rect) });
+    parts.push(
+      createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, show }),
+      createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }),
+    );
     level = createLevel({ role, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, show, say, touch: usingTouch }, state.card.puzzle);
     opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => level!.hasKey() });
     if (muted) opening.setMuted(true);
     if (waiting) {
       level.apply(waiting, true);
+      for (const part of parts) part.apply(waiting, true);
       opening.apply(waiting.opening, true);
       room.apply(waiting.breakers, null);
       shown = waiting.breakers;
@@ -1059,6 +1068,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     room.update(dt, time.value);
     opening?.update(dt, time.value);
     level?.update(dt, time.value, near());
+    for (const part of parts) part.update(dt, time.value);
     if (time.value >= reflectAt) {
       reflect();
       reflectAt = Infinity;
@@ -1119,6 +1129,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
         return;
       }
       level?.apply(state, initial);
+      for (const part of parts) part.apply(state, initial);
       opening?.apply(state.opening, initial);
       room.apply(breakers, initial ? null : shown);
       shown = breakers;

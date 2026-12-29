@@ -1,5 +1,6 @@
 import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
+import { ENDS_AFTER, finished } from '../core/hints';
 import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
@@ -148,7 +149,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const beganKey = `began:${roomCode}`;
   const showEnding = () => {
     const first = save?.log[0];
-    const won = save?.log.find((entry) => entry.did.endsWith('WON'));
+    const won = save?.log.at(-1); // called the moment it is won
     const began = store.get<number>(beganKey);
     const minutes = Math.round((first && won ? won.at - first.at : began ? Date.now() - began : 0) / 60_000);
     const log = () =>
@@ -166,7 +167,13 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       );
     actions.append(act('Stay in the cabin', () => say()));
     if (document.pointerLockElement) document.exitPointerLock();
-    say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes > 0 ? ` in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : ''}`, actions);
+    const time = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+    const baked = ENDS_AFTER === 'ending';
+    say(
+      words('h2', 'big', baked ? 'Happy birthday' : 'To be continued'),
+      baked ? `Baked together${minutes ? ` in ${time}` : ''}` : minutes ? `${time} together so far` : 'Solved together',
+      actions,
+    );
     game.classList.replace('away', 'over'); // the room itself goes dark, not the start page's fire
   };
   let playing = false;
@@ -191,8 +198,8 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       scene.applyState(state, { initial });
       hints.apply(state.hints, role, initial);
       radio.apply(state.opening, role);
-      if (state.ending.won && !wasSolved && !initial) showEnding();
-      wasSolved = state.ending.won;
+      if (finished(state) && !wasSolved && !initial) showEnding();
+      wasSolved = finished(state);
     },
     onPose: (pose) => scene?.setRemotePlayer(pose),
     onVoice: (stream) => radio.setVoice(stream),
