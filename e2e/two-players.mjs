@@ -429,6 +429,9 @@ async function level(browser, base) {
     await living.waitForFunction((old) => !document.querySelector('[data-level="drawing"]').textContent.endsWith(old), first);
     await jar(await drawing()).click();
     await lvl(living, 'timer').waitFor();
+    // The published game ends here for now. The rules, and this test, go on to the candles.
+    await says(living, 'Solved in');
+    await living.getByRole('button', { name: 'Close' }).click();
   });
   await step('25 the oven: a player who reloads while holding has let go, and both together start it', async () => {
     const guide = (await rows(living, 'guide')).map(([name, at]) => [name, at.split(':').reduce((h, m) => h * 60 + Number(m), 0)]);
@@ -469,7 +472,6 @@ async function level(browser, base) {
     assert.ok(await bar(living).isHidden(), 'not over yet');
     await press(kitchen, 'blow');
     await Promise.all([living, kitchen].map((page) => page.locator('.debug-scene[data-won="true"]').waitFor()));
-    await says(living, 'Solved in');
   });
   await Promise.all([a.context.close(), b.context.close()]);
 }

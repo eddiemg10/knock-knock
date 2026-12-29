@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { currentPuzzle } from '../src/core/hints';
+import { ENDS_AFTER, currentPuzzle, finished } from '../src/core/hints';
 import { initialState, reduce, skippedState } from '../src/core/reduce';
 import type { GameState, Intent, Role, Stain } from '../src/core/types';
 import * as cups from '../src/puzzles/cups';
@@ -137,7 +137,8 @@ test('the whole level can be played from the tins to the candles, for many seeds
     s = act(s, K, { type: 'jar/pick', index: (first + 1) % 6 });
     expect(fellows.target(s.fellows)).not.toBe(first);
     s = act(s, K, { type: 'jar/pick', index: fellows.target(s.fellows) });
-    expect(currentPuzzle(s)).toBe('oven');
+    expect(currentPuzzle(s)).toBe(ENDS_AFTER === 'fellows' ? null : 'oven');
+    expect([finished(s, 'fellows'), finished(s, 'ending')]).toEqual([true, false]);
     s = act(s, L, { type: 'timer/set', minutes: s.oven.puzzle.minutes }, { type: 'oven/hold', on: true });
     s = act(s, K, { type: 'oven/turn', mark: (s.oven.puzzle.mark % 12) + 1 }, { type: 'oven/hold', on: true });
     expect(s.oven).toMatchObject({ baking: false, tries: 1, holding: { kitchen: false, living: false } });
