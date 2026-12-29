@@ -43,3 +43,6 @@ button, a, input { touch-action: manipulation; }
 .touch .radio button { padding: .6rem .8rem; }
 .touch .radio-say { top: 22%; bottom: auto; }
 .touch .hint { right: calc(1rem + env(safe-area-inset-right)); bottom: calc(1rem + env(safe-area-inset-bottom)); }
+.status { width: max-content; max-height: calc(100% - 2rem); overflow: auto; }
+@media (max-width: 480px) { .touch .status { inset-block-start: 4rem; max-height: calc(100% - 5rem); } }
+@media (max-height: 480px) { .touch .status { inset-block-start: .6rem; max-height: calc(100% - 1.2rem); max-width: calc(100% - 13rem); } .status .small { margin: 0; } }

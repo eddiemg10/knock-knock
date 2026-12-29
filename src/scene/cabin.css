@@ -46,3 +46,5 @@
 .touch .cabin-settings[open] summary { padding-inline: 0; }
 .touch .cabin-settings input { height: 2.5rem; }
 .cabin { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.touch .cabin-help { width: max-content; bottom: calc(1.4rem + env(safe-area-inset-bottom)); }
+@media (max-width: 760px) { .touch .cabin-help { bottom: calc(12.5rem + env(safe-area-inset-bottom)); } }
