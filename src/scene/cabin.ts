@@ -17,12 +17,15 @@ import { makeOutside, trimWindowSides } from './outside';
 import { makeFingers, onTouchChange, usingTouch } from './touch';
 import { onSettings, settings, settingsPanel } from './settings';
 import { makeFlame, useLightmaps, type LightRig } from './materials';
+import { createCupboard } from './cupboard';
 import { decorate } from './decor';
+import { createDesk } from './desk';
 import { createFellows } from './fellows';
+import { createEnding } from './ending';
 import { createLevel } from './level';
 import { createMixing } from './mixing';
 import { createOven } from './oven';
-import { createOpening, type Facing, type Spot } from './opening';
+import { createOpening, type Facing, type Reads, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { glow as light, whisper } from '../ui/glow';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
@@ -46,6 +49,9 @@ interface RoomInfo {
   bounds: [number, number, number, number];
   colliders: [number, number, number, number][];
 }
+
+/** What only this screen knows: what is in hand, which page is open. Plain JSON. */
+type View = Record<string, unknown>;
 
 /** Prompts already shown, across both halves of a shared page. */
 const taught = new Set<string>();
@@ -139,7 +145,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   let opening: ReturnType<typeof createOpening> | null = null;
   let level: ReturnType<typeof createLevel> | null = null;
   /** Puzzles that only need the state and the time. */
-  const parts: { apply(state: GameState, initial: boolean): void; update(dt: number, now: number): void }[] = [];
+  const parts: { apply(state: GameState, initial: boolean): void; update(dt: number, now: number): void; view?(): View; setView?(view: View): void }[] = [];
+  let lastSeen = { text: '{}', seen: {} as Seen };
+  /** Watching: what the player's screen shows, from before this room was ready. */
+  let seenEarly: Seen | null = null;
   const targets: Target[] = [];
   const time = { value: 0 };
 
@@ -223,15 +232,16 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   };
 
   // --- reading and labelling ------------------------------------------------
-  /** For a spectator: a new object each time it changes. */
-  let seen: Seen = {};
+  /** The typed note being read. */
+  let note: { kind: string; lines: readonly string[] } | null = null;
   const read = (kind: string, lines: readonly string[]) => {
-    seen = { sheet: { kind, lines } };
     const card = div(kind);
     for (const text of lines) card.append(Object.assign(document.createElement('p'), { textContent: text }));
     hold(card);
+    note = { kind, lines };
   };
   const hold = (card: HTMLElement) => {
+    openPage = note = null;
     sheet.replaceChildren(card);
     sheet.hidden = false;
     root.classList.add('reading');
@@ -243,12 +253,35 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     page.className = 'cabin-page';
     hold(page);
   };
+  /** Every drawn page by name, so a watching copy can open the same one. */
+  const book = new Map<string, () => void>();
+  let openPage: string | null = null;
+  const reads: Reads = (name, map) => {
+    const open = () => {
+      show(map.image as HTMLCanvasElement);
+      openPage = name;
+    };
+    book.set(name, open);
+    return open;
+  };
   const closeSheet = () => {
     if (sheet.hidden) return;
-    seen = {};
+    openPage = note = null;
     sheet.hidden = true;
     root.classList.remove('reading');
     audio.play('paper_put');
+  };
+  /** Show what another screen's `getSeen` gave. It crossed the network: whatever is unknown is ignored. */
+  const showSeen = (seen: Seen) => {
+    level?.setView(seen);
+    for (const part of parts) part.setView?.(seen);
+    const { kind, lines } = (seen.note ?? {}) as { kind?: unknown; lines?: unknown };
+    const typed = typeof kind === 'string' && /^[a-z-]+$/.test(kind) && Array.isArray(lines) ? { kind, lines: lines.slice(0, 20).map(String) } : null;
+    const drawn = typeof seen.page === 'string' ? book.get(seen.page) : undefined;
+    if (typed) {
+      if (JSON.stringify(typed) !== JSON.stringify(note)) read(typed.kind, typed.lines);
+    } else if (!drawn) closeSheet();
+    else if (seen.page !== openPage) drawn();
   };
   let editor: HTMLElement | null = null;
   const editLabel = (index: number) => {
@@ -970,14 +1003,19 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     const state = waiting ?? (await firstState);
     if (disposed) return;
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
-    decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, show, block: (rect) => info!.colliders.push(rect) });
+    const holding = () => level?.holding() ?? null;
+    decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, reads, marks: state.photos.puzzle.marks });
+    const cupboard = role === 'kitchen' ? createCupboard({ scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent }, state) : null;
+    const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
+    const ending = createEnding({ role, scene, audio, puff: puff(), time, addTarget, addSpot, onIntent, grab, holding, setDown: () => level?.setDown(), reads, ...(desk ? { frame: desk.lastFrame } : {}) }, state);
+    level = createLevel({ role, cakeReady: ending.ready, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, reads, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook, candles: ending.candleHome! } : {} }, state);
+    for (const part of [cupboard, desk, ending]) if (part) parts.push(part);
     parts.push(
-      createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, show }),
-      createOven({ role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, show, grab }),
+      createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads }),
+      createOven({ role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, grab }),
       createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }),
     );
-    level = createLevel({ role, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, show, say, touch: usingTouch }, state.card.puzzle);
-    opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => level!.hasKey() });
+    opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => holding() === 'key' });
     if (muted) opening.setMuted(true);
     if (waiting) {
       level.apply(waiting, true);
@@ -987,6 +1025,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       shown = waiting.breakers;
       waiting = null;
     }
+    if (seenEarly) showSeen(seenEarly);
     root.dataset.ready = 'true';
     loading.classList.add('off');
     reflectAt = 0;
@@ -1151,10 +1190,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
           return [box.left + ((p.x + 1) / 2) * box.width, box.top + ((1 - p.y) / 2) * box.height];
         },
         hovered: () => (hovered ? targets.indexOf(hovered) : -1),
+        prompts: () => targets.map((t) => t.prompt()),
+        press: (prompt: string) => targets.find((t) => t.prompt() === prompt)!.press(),
+        seen: () => lastSeen.seen,
         info: () => renderer.info.render,
         scene,
         opening: () => opening,
         breakers: () => shown,
+        intent: onIntent,
         /** What could be pressed from here, by the size of its box: the browser test finds things that way. */
         targets: () => targets.map((t) => ({ size: Object.values((t.hit.geometry as THREE.BoxGeometry).parameters).slice(0, 3), at: t.hit.getWorldPosition(new THREE.Vector3()).toArray(), on: t.hit.layers.isEnabled(0), prompt: t.prompt() })),
       },
@@ -1187,11 +1230,17 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       opening?.setMuted(now);
     },
     getPose: (): Pose => ({ position: camera.position.toArray(), yaw, pitch, fov: camera.fov, aspect: camera.aspect }),
-    getSeen: () => seen,
-    setSeen({ sheet: open }) {
-      const { kind, lines } = (open ?? {}) as { kind?: unknown; lines?: unknown };
-      if (typeof kind !== 'string' || !/^[a-z-]+$/.test(kind) || !Array.isArray(lines)) return closeSheet();
-      read(kind, lines.slice(0, 20).map(String));
+    /** A new object only when something in it changed. */
+    getSeen(): Seen {
+      const seen: Seen = { note, page: openPage, ...level?.view() };
+      for (const part of parts) Object.assign(seen, part.view?.());
+      const text = JSON.stringify(seen);
+      if (text !== lastSeen.text) lastSeen = { text, seen };
+      return lastSeen.seen;
+    },
+    setSeen(seen) {
+      if (room) showSeen(seen);
+      else seenEarly = seen;
     },
     show(now) {
       visible = now;

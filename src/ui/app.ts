@@ -164,12 +164,12 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
     if (status === 'playing') {
       say();
       if (!store.get(beganKey)) store.set(beganKey, Date.now());
-    } else if (status === 'waiting') say('Waiting for the other player', code(), invite(), el('p', { className: 'small soft' }, 'Friends can play or watch with this link. You decide who comes in.'));
+    } else if (status === 'waiting') say('Waiting for the other player', code(), invite(), el('p', { className: 'small soft' }, 'You decide who comes in.'));
     else if (status === 'partner-left') say('The other player lost connection. They can rejoin with the same link.', code(), invite());
     else if (status === 'asking') say('Waiting for them to let you in');
     else if (status === 'declined') say("They can't have you in right now.", act('Ask again', () => location.reload()));
     else if (status === 'full')
-      say('This room already has two players.', el('div', { className: 'acts' }, act('Watch instead', () => onWatchInstead?.()), el('a', { href: './', className: 'act soft' }, 'Start a new one')));
+      say('This room already has two players.', el('div', { className: 'acts' }, ...(mayWatch() ? [act('Watch instead', () => onWatchInstead?.())] : []), el('a', { href: './', className: 'act soft' }, 'Start a new one')));
     else say('The two of you have different versions of the game. Both of you, please reload.');
   };
 
@@ -227,6 +227,13 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
 /** Someone who opened a link: who they are and what they came for. */
 type Seat = Newcomer & { as: Part };
 
+/**
+ * Typed as a name, this brings out "Just watch". Not a secret, since anyone can read this file: it
+ * only keeps watching out of the way of people who came to play. The host still has to say yes.
+ */
+const WATCH_PASSWORD = 'spy101';
+const mayWatch = () => store.get<boolean>('may-watch') === true;
+
 function askName(app: HTMLElement, done: (name: string, as: Part) => void) {
   const input = el('input', { name: 'name', className: 'line', placeholder: 'Your name', autocomplete: 'nickname', maxLength: NAME_MAX, value: store.get<string>('name') ?? '' });
   input.setAttribute('aria-label', 'Your name');
@@ -236,11 +243,19 @@ function askName(app: HTMLElement, done: (name: string, as: Part) => void) {
     store.set('name', name);
     done(name, as);
   };
+  const justWatch = act('Just watch', () => enter('spectator'));
+  justWatch.hidden = !mayWatch();
+  input.oninput = () => {
+    if (input.value.trim().toLowerCase() !== WATCH_PASSWORD) return;
+    store.set('may-watch', true);
+    input.value = '';
+    justWatch.hidden = false;
+  };
   const form = el(
     'form',
     { className: 'who' },
     input,
-    el('div', { className: 'rooms' }, el('button', { type: 'submit', className: 'act soft' }, 'Come in and play'), act('Just watch', () => enter('spectator'))),
+    el('div', { className: 'rooms' }, el('button', { type: 'submit', className: 'act soft' }, 'Come in and play'), justWatch),
   );
   form.onsubmit = (event) => {
     event.preventDefault();

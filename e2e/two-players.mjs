@@ -705,7 +705,15 @@ async function newPlayer(browser, name, options = {}) {
 /** Open the link like an invited friend, up to the moment the host is asked. */
 async function arrive(page, url, { name = 'Sam', watch = false } = {}) {
   await page.goto(url);
-  await page.getByLabel('Your name').fill(name);
+  const input = page.getByLabel('Your name');
+  const justWatch = page.getByRole('button', { name: 'Just watch' });
+  assert.equal(await justWatch.count(), 0, 'watching is not offered');
+  if (watch) {
+    await input.fill('Spy101'); // an iPad starts with a capital
+    await justWatch.waitFor();
+    assert.equal(await input.inputValue(), '', 'the password is not left as the name');
+  }
+  await input.fill(name);
   await page.getByRole('button', { name: watch ? 'Just watch' : 'Come in and play' }).click();
 }
 const letIn = (page) => page.getByRole('button', { name: 'Let them in' }).click();
