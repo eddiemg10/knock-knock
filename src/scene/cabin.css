@@ -10,7 +10,7 @@
 @supports (transition-behavior: allow-discrete) { .cabin-paper { transition: display .3s allow-discrete, opacity .3s; } .cabin-paper[hidden] { opacity: 0; pointer-events: none; } }
 @keyframes lift { from { opacity: 0; transform: translateY(1.6rem) rotate(1deg); } }
 .cabin-paper > div { max-width: min(30rem, 92%); padding: 2.2rem 2.4rem; background: #f1e7cf; color: #2b2f45; font: 600 clamp(1.3rem, 5cqw, 1.9rem)/1.25 Caveat, 'Segoe Print', cursive; box-shadow: 0 20px 60px #000a; transform: rotate(-1deg); border-radius: 2px; animation: lift .5s var(--ease) both; }
-.cabin-page { display: block; max-width: min(34rem, 94%); max-height: min(92vh, 52rem); width: auto; height: auto; filter: drop-shadow(0 20px 40px #000a); transform: rotate(-.6deg); animation: lift .5s var(--ease) both; }
+.cabin-page { display: block; max-width: min(34rem, 94%); max-height: min(92vh, 52rem); width: auto; height: auto; object-fit: contain; filter: drop-shadow(0 20px 40px #000a); transform: rotate(-.6deg); animation: lift .5s var(--ease) both; }
 .cabin-paper p { margin: 0 0 1rem; }
 .cabin-paper p:last-child { margin: 0; }
 .cabin-paper .fridge { background: #f3d977; }
@@ -57,3 +57,9 @@
 .touch .cabin-closer.on { opacity: 1; pointer-events: auto; }
 /* Below this the walking thumb needs the bottom of the screen. */
 @container (max-width: 760px) { .touch .whisper.cabin-help { bottom: calc(12.5rem + env(safe-area-inset-bottom)); } }
+/* Nothing covers what is being read. */
+.whisper, .hud { transition: opacity .3s; }
+.cabin.reading .whisper { opacity: 0; }
+@container (max-width: 760px) { .game:has(.cabin.reading) .hud { opacity: 0; } .game:has(.cabin.reading) .hud button { pointer-events: none; } }
+/* An open hint has its answers where "Look closer" sits. */
+.touch .game:has(.hint-card:not([hidden])) .cabin-closer.on { opacity: 0; pointer-events: none; }
