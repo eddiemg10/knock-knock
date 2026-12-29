@@ -1,7 +1,7 @@
 import type { BreakersState, DeviceId, KnobResult } from '../core/types';
 
 /**
- * Puzzle 1, the breakers. Implements design/breakers.md v0.5.
+ * Puzzle 1, the breakers. Implements design/breakers.md v0.6.
  * CIRCUITS and the numbers under it are the likeliest things to change after
  * playtesting; tests/breakers.test.ts proves there is still exactly one answer.
  */
@@ -34,6 +34,11 @@ export const WRITING = {
   hood: ['NO FAN, NO FLAME.'],
   plate: ['WATER TURBINE', 'When the stove is lit, the needle must land in the green.', 'Too little or too much, and the main drops.'],
 } as const;
+
+/** What a stuck pair is told if they ask, once `fridgeHint` is set. */
+export const FRIDGE_HINT = 'The stove draws power too. Grandma wrote down how much.';
+/** After this many trips caused by the knob, point at the fridge note. */
+const HINT_AFTER_KNOB_TRIPS = 2;
 
 /**
  * Work out everything that follows from the handle, the switches and the stove.
@@ -68,6 +73,8 @@ export const initial = (): BreakersState =>
     surgeUntil: null,
     warning: null,
     trips: 0,
+    knobTrips: 0,
+    fridgeHint: false,
     knob: { turns: 0, result: null, at: 0 },
     solved: false,
   });
@@ -114,7 +121,15 @@ export function turnKnob(state: BreakersState, now: number): BreakersState {
   const cooling = state.knob.turns > 0 && since >= 0 && since < KNOB_COOLDOWN_MS;
   if (state.solved || cooling) return state;
   const result = knobResult(state);
-  const next = { ...state, knob: { turns: state.knob.turns + 1, result, at: now } };
+  const knobTrips = state.knobTrips + (result === 'BURNT' || result === 'TOO_LITTLE' || result === 'TOO_MUCH' ? 1 : 0);
+  // Turning the knob with the needle already in the green means they missed that the stove draws power itself.
+  const missedIt = state.load === GREEN || knobTrips >= HINT_AFTER_KNOB_TRIPS;
+  const next = {
+    ...state,
+    knobTrips,
+    fridgeHint: result !== 'LIT' && (state.fridgeHint || missedIt),
+    knob: { turns: state.knob.turns + 1, result, at: now },
+  };
   if (result === 'LIT') return settle({ ...next, solved: true });
   if (result === 'BURNT') return trip(next, null);
   if (result === 'TOO_LITTLE') return trip(next, 'LOW');

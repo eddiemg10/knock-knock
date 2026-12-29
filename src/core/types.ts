@@ -42,6 +42,10 @@ export interface BreakersState {
   warning: 'LOW' | 'HIGH' | null;
   /** Goes up by one each time the main drops. */
   trips: number;
+  /** How many of those trips the stove knob caused. */
+  knobTrips: number;
+  /** Give the fridge note a soft highlight. Set when a pair shows it missed that note's point, cleared by the win. */
+  fridgeHint: boolean;
   /** `turns` goes up by one per turn; play `result` when it changes. `at` is the host's clock. */
   knob: { turns: number; result: KnobResult | null; at: number };
   /** The stove is lit, for good. */

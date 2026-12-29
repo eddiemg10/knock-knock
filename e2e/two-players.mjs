@@ -255,7 +255,17 @@ async function main() {
     await scene(solo.page, 'kitchen').waitFor();
     await liftFirstTime(solo.page, solo.page);
     const { ids } = await flip(solo.page, solo.page, 3);
+    // Needle in the green, then the knob: the kitchen is offered the hint, by key as well as by mouse.
+    await solo.page.locator('[data-switch="2"]').click();
+    for (const i of [0, 2, 3, 4]) await solo.page.locator(`[data-switch="${i}"]`).click();
+    await solo.page.locator('[data-load="16"]').waitFor();
+    assert.equal(await solo.page.locator('.hint:visible').count(), 0, 'no hint yet');
+    await solo.page.locator('[data-knob]').click();
+    await solo.page.locator('.hint:visible').waitFor();
+    await solo.page.keyboard.press('h');
+    await solo.page.locator('.hint:visible', { hasText: 'Grandma wrote down how much' }).waitFor();
     await solve(solo.page, solo.page);
+    assert.equal(await solo.page.locator('.hint:visible').count(), 0, 'the hint goes away after the win');
     await solo.context.close();
     return `changed: ${ids.join(', ')}`;
   });

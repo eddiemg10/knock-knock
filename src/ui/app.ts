@@ -1,6 +1,7 @@
 import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
 import { loopbackPair, type Transport } from '../net/transport';
+import { FRIDGE_HINT } from '../puzzles/breakers';
 import { createScene } from '../scene';
 import type { Scene } from '../scene/api';
 
@@ -77,7 +78,9 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const stage = el('div', { className: 'stage' });
   const bar = el('div', { className: 'status', hidden: true });
   bar.setAttribute('role', 'status');
-  parent.append(el('div', { className: 'game' }, stage, bar));
+  const hint = el('button', { type: 'button', className: 'hint', hidden: true }, 'Hint (H)');
+  hint.onclick = () => (hint.textContent = FRIDGE_HINT);
+  parent.append(el('div', { className: 'game' }, stage, bar, hint));
 
   let scene: Scene | null = null;
   let session: Session | null = null;
@@ -137,6 +140,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       if (!role) return;
       scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent) });
       scene.applyState(state, { initial });
+      hint.hidden = role !== 'kitchen' || !state.breakers.fridgeHint;
       if (state.breakers.solved && !wasSolved && !initial) showSolved();
       wasSolved = state.breakers.solved;
     },
@@ -144,6 +148,11 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   };
   let pendingRole: Role | null = null;
   let wasSolved = false;
+
+  // A key as well, because a first-person scene captures the mouse.
+  window.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() === 'h' && !(event.target instanceof HTMLInputElement) && !hint.hidden) hint.click();
+  });
 
   const timer = setInterval(() => scene && session?.sendPose(scene.getPose()), POSE_INTERVAL_MS);
   window.addEventListener('pagehide', () => {
