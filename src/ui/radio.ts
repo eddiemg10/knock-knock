@@ -5,6 +5,7 @@ import { openMicrophone } from '../net/microphone';
 import { canTalk } from '../puzzles/opening';
 import { onTouchChange, usingTouch } from '../scene/touch';
 import { onSettings, settings } from '../scene/settings';
+import { createSpeaker } from '../voice/speaker';
 
 const CAPTION_MS = 9000;
 
@@ -29,11 +30,8 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   panel.append(text, mute, type, retry);
   root.append(captions, panel, form);
 
-  const speaker = new Audio();
-  speaker.autoplay = true;
-  const setVolume = () => void (speaker.volume = settings.volume);
-  setVolume();
-  const offSettings = onSettings(setVolume);
+  const speaker = createSpeaker(settings.volume, (running) => void (root.dataset.voiceEffect = String(running)));
+  const offSettings = onSettings(() => speaker.setVolume(settings.volume));
 
   let mic: MediaStream | null = null;
   let problem: 'refused' | 'missing' | null = null;
@@ -100,7 +98,7 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
   const offTouch = onTouchChange(draw);
   retry.onclick = () => void ask();
 
-  const play = () => void (voice && speaker.paused && speaker.play().catch(() => undefined));
+  const play = () => speaker.play();
   const caption = (who: string, words: string) => {
     const line = Object.assign(document.createElement('p'), { textContent: `${who}: ${words}` });
     captions.append(line);
@@ -166,15 +164,14 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
     },
     setVoice(stream: MediaStream | null) {
       voice = stream !== null;
-      speaker.srcObject = stream;
+      speaker.setStream(stream);
       root.dataset.voice = String(voice);
-      play();
     },
     heard: (words: string) => caption('Radio', words),
     close() {
       closed = true;
       mic?.getTracks().forEach((track) => track.stop());
-      speaker.srcObject = null;
+      speaker.close();
       offSettings();
       window.removeEventListener('keydown', onKey);
       offTouch();
