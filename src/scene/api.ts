@@ -9,6 +9,8 @@ export interface SceneOptions {
   role: Role;
   onIntent(intent: Intent): void;
   onToggleMute?(): void;
+  /** The column of small buttons, for the scene to add its own to. */
+  controls?: HTMLElement;
 }
 
 export interface Scene {

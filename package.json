@@ -23,6 +23,8 @@
   },
   "dependencies": {
     "@fontsource/caveat": "^6.0.1",
+    "@fontsource/gilda-display": "^6.0.1",
+    "@fontsource/jost": "^6.0.0",
     "three": "0.188.0",
     "trystero": "0.27.0"
   }

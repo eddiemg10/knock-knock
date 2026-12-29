@@ -18,6 +18,7 @@ import { onSettings, settings, settingsPanel } from './settings';
 import { makeFlame, useLightmaps, type LightRig } from './materials';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { createOpening } from './opening';
+import { glow as light, whisper } from '../ui/glow';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
 
 const ASSETS = `${import.meta.env.BASE_URL}assets/`;
@@ -78,7 +79,7 @@ interface Spot {
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
-export const createCabinScene: CreateScene = (container, { role, onIntent, onToggleMute }) => {
+export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute }) => {
   const id = Symbol(role);
   if (active === null) active = id;
 
@@ -87,18 +88,19 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   root.dataset.role = role;
   const dot = div('cabin-dot');
   const ring = div('cabin-ring');
-  const nameTag = div('cabin-name');
-  const help = div('cabin-help');
+  const nameTag = whisper('cabin-name');
+  const help = whisper('cabin-help');
   const sheet = div('cabin-paper');
   sheet.hidden = true;
-  const loading = div('cabin-loading', 'Lighting the lantern…');
+  const loading = light(div('cabin-loading'), 'Lighting the lantern');
   container.append(root);
 
   const settingsBox = settingsPanel();
   const full = fullButton(() => read('fridge', ['To fill the screen on this phone, use Share, then “Add to Home Screen”.', 'Open Knock Knock from there and join with the same code.']));
-  const corner = div('cabin-corner');
-  corner.append(full.button, settingsBox);
-  const closer = Object.assign(document.createElement('button'), { type: 'button', className: 'cabin-closer' });
+  const corner = div('corner');
+  corner.append(full.button, settingsBox.button);
+  (controls ?? root).append(corner);
+  const closer = Object.assign(document.createElement('button'), { type: 'button', className: 'cabin-closer act' });
   closer.onclick = () => (spot || zoomed ? stand() : inspect(spotAt()));
 
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -106,7 +108,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   renderer.toneMappingExposure = role === 'kitchen' ? 1.75 : 1.15;
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute('aria-label', role === 'kitchen' ? 'The kitchen' : 'The living room');
-  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, closer, loading, corner);
+  root.append(renderer.domElement, ring, dot, nameTag.root, help.root, sheet, closer, loading, settingsBox.panel);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d14);
@@ -158,21 +160,17 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   let hovered: Target | null = null;
   let promptTimer = 0;
 
-  const setHelp = (text: string) => {
-    help.textContent = text;
-    help.classList.toggle('off', !text);
-  };
   const LOOK = 'Click to look around';
   const THUMBS = 'Left thumb to walk, right thumb to look. Tap things to use them.';
   const greet = () => {
     root.classList.toggle('new', !taught.has('walk'));
-    if (!taught.has('look')) setHelp(usingTouch() ? THUMBS : LOOK);
+    if (!taught.has('look')) help.set(usingTouch() ? THUMBS : LOOK);
   };
   greet();
   const offTouch = onTouchChange(greet);
   const syncActive = () => {
     audio.setActive(active === id);
-    if (taught.has('look') && active !== id) setHelp('');
+    if (taught.has('look') && active !== id) help.set('');
     if (active !== id) {
       keys.clear();
       fingers.drop();
@@ -241,7 +239,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     form.className = 'cabin-label';
     const input = Object.assign(document.createElement('input'), { maxLength: LABEL_MAX, value: shown?.labels[index] ?? '', autocomplete: 'off' });
     input.setAttribute('aria-label', `Label for switch ${index + 1}`);
-    form.append(`Switch ${index + 1}. ${usingTouch() ? 'Tap outside' : 'Enter'} to save.`, input);
+    form.append(light(document.createElement('p'), `Switch ${index + 1}. ${usingTouch() ? 'Tap outside' : '[Enter]'} to save.`), input);
     let done = false;
     const finish = (save: boolean) => {
       if (done) return;
@@ -359,10 +357,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     return found;
   };
   const say = (text: string) => {
-    nameTag.textContent = text;
-    nameTag.classList.add('on');
+    nameTag.set(text);
     clearTimeout(promptTimer);
-    promptTimer = window.setTimeout(() => nameTag.classList.remove('on'), 1500);
+    promptTimer = window.setTimeout(() => nameTag.set(''), 1800);
   };
   const fingers = makeFingers(root, renderer.domElement, {
     hold(x, y) {
@@ -387,13 +384,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     zoom: (near) => (near ? inspect(spotAt()) : stand()),
   });
   renderer.domElement.addEventListener('pointerdown', (event) => {
-    settingsBox.open = false;
+    settingsBox.close();
     if (event.pointerType !== 'mouse') {
       activate(id);
       if (!taught.has('look')) {
         taught.add('look');
         clearTimeout(helpTimer);
-        helpTimer = window.setTimeout(() => setHelp(''), 4000);
+        helpTimer = window.setTimeout(() => help.set(''), 4000);
       }
       return;
     }
@@ -412,10 +409,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     }
     if (!taught.has('walk')) {
       taught.add('walk');
-      setHelp('WASD to walk. Hold right-click to look closer. F for full screen, Esc for settings.');
+      help.set('[W][A][S][D] to walk. Hold right-click to look closer.');
       clearTimeout(helpTimer);
-      helpTimer = window.setTimeout(() => setHelp(''), 5000);
-    } else if (help.textContent === LOOK) setHelp('');
+      helpTimer = window.setTimeout(() => {
+        help.set('[F] for full screen, [Esc] for settings.');
+        helpTimer = window.setTimeout(() => help.set(''), 4500);
+      }, 5000);
+    } else if (help.text === LOOK) help.set('');
   });
   let helpTimer = 0;
   const onMove = (event: PointerEvent) => {
@@ -445,7 +445,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // In full screen Chrome leaves Escape to the game: first it frees the mouse, then it leaves.
     if (event.code === 'Escape') {
-      if (locked()) document.exitPointerLock();
+      if (settingsBox.open) settingsBox.close();
+      else if (locked()) document.exitPointerLock();
       else if (isFull()) leaveFull();
       return;
     }
@@ -466,7 +467,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     stand();
     releaseHold();
   };
-  const onLock = () => root.classList.toggle('idle', !locked());
+  const onLock = () => {
+    root.classList.toggle('idle', !locked());
+    corner.classList.toggle('off', locked()); // out of reach while the mouse turns the head
+  };
   // With the mouse captured, a click on the open sheet arrives at the canvas, not at the sheet.
   renderer.domElement.addEventListener('pointerdown', (event) => {
     if (sheet.hidden) return;
@@ -799,7 +803,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
           if (held >= 1 && !holdDone) {
             holdDone = true;
             taught.add(HOLD);
-            nameTag.classList.remove('on');
+            nameTag.set('');
             onIntent({ type: 'breaker/lift-main' });
             releaseHold();
           }
@@ -961,7 +965,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   // A phone may take the graphics away while the game is in the background. The room itself is safe.
   renderer.domElement.addEventListener('webglcontextlost', () => {
     if (disposed) return;
-    loading.textContent = 'Tap to come back in';
+    light(loading, 'Tap to come back in');
     loading.classList.remove('off');
     loading.style.pointerEvents = 'auto';
     loading.onclick = () => location.reload();
@@ -1028,12 +1032,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
       // Holding is easy to miss, so that one stays until it has worked once.
       const show = prompt !== '' && !taught.has(prompt) && active === id;
       clearTimeout(promptTimer);
-      nameTag.classList.toggle('on', show);
+      nameTag.set(show ? prompt : '');
       if (show) {
-        nameTag.textContent = prompt;
         if (prompt !== HOLD) {
           taught.add(prompt);
-          promptTimer = window.setTimeout(() => nameTag.classList.remove('on'), 2200);
+          promptTimer = window.setTimeout(() => nameTag.set(''), 2600);
         }
       }
       renderer.domElement.style.cursor = hovered ? 'pointer' : '';
@@ -1091,7 +1094,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
 
   load().catch((error) => {
     console.error(error);
-    loading.textContent = 'The cabin could not be loaded. Please reload the page.';
+    light(loading, 'The cabin could not be loaded. Please reload the page.');
   });
 
   return {

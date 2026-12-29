@@ -2,6 +2,7 @@ import { HINTS, canAsk } from '../core/hints';
 import { otherRole, type HintState, type Role } from '../core/types';
 import { settings } from '../scene/settings';
 import { onTouchChange, usingTouch } from '../scene/touch';
+import { glow } from './glow';
 
 const LANTERN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0M7 8h10l1 10H6zM5 21h14M7 5h10v3H7zM12 11c-2 2-1.6 4 0 4s2-2 0-4z"/></svg>';
 
@@ -12,25 +13,24 @@ const LANTERN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0
  * The card opens by itself for one thing only, the partner's request, because
  * that one needs an answer.
  */
-export function createHints(root: HTMLElement, send: (type: 'hint/ask' | 'hint/decline') => void) {
+export function createHints(root: HTMLElement, hud: HTMLElement, send: (type: 'hint/ask' | 'hint/decline') => void) {
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string) => Object.assign(document.createElement(tag), { className });
   const button = Object.assign(make('button', 'hint'), { type: 'button', hidden: true, title: 'H' });
   button.innerHTML = LANTERN; // our own drawing
-  const card = make('div', 'hint-card');
+  const card = make('div', 'hint-card shaded');
   card.hidden = true;
   card.setAttribute('role', 'status');
   const lines = make('div', 'hint-lines');
   const question = make('div', 'hint-ask');
   const words = make('p', '');
-  const yes = Object.assign(make('button', 'yes'), { type: 'button' });
-  const no = Object.assign(make('button', 'no'), { type: 'button' });
-  const buttons = make('div', '');
+  const yes = Object.assign(make('button', 'act yes'), { type: 'button' });
+  const no = Object.assign(make('button', 'act no'), { type: 'button' });
+  const buttons = make('div', 'acts');
   buttons.append(yes, no);
   question.append(words, buttons);
   card.append(lines, question);
-  const box = make('div', 'hints');
-  box.append(card, button);
-  root.append(box);
+  root.append(card);
+  hud.append(button);
 
   let state: HintState | null = null;
   let role: Role = 'living';
@@ -53,24 +53,24 @@ export function createHints(root: HTMLElement, send: (type: 'hint/ask' | 'hint/d
     button.hidden = !fresh && !given.length;
     if (button.hidden) open = false;
     card.hidden = !open;
-    card.classList.toggle('called', theirs);
     question.hidden = !fresh;
     yes.hidden = mine;
     const want = given.length ? 'Do you want the next hint?' : 'Do you want a hint?';
-    words.textContent = !fresh
-      ? ''
-      : mine
-        ? 'You asked for a hint. Waiting for their answer.'
-        : theirs
-          ? 'The other player wants a hint. Do you want it too?'
-          : refused
-            ? 'The other player would like to keep trying. Ask again?'
-            : together
-              ? `${want} You both have to say yes.`
-              : want;
-    const key = (letter: string) => (usingTouch() ? '' : ` (${letter})`);
-    yes.textContent = `Yes${key('Y')}`;
-    no.textContent = `${mine ? 'Take it back' : 'Not yet'}${key('N')}`;
+    const says = mine
+      ? 'You asked for a hint. Waiting for their answer.'
+      : theirs
+        ? 'The other player wants a hint. Do you want it too?'
+        : refused
+          ? 'The other player would like to keep trying. Ask again?'
+          : together
+            ? `${want} You both have to say yes.`
+            : want;
+    if (!fresh) glow(words, '');
+    else if (open) glow(words, says);
+    else if (!open) delete words.dataset.text; // it lights up again next time
+    const key = (letter: string) => (usingTouch() ? '' : ` [${letter}]`);
+    glow(yes, `Yes${key('Y')}`);
+    glow(no, `${mine ? 'Take it back' : 'Not yet'}${key('N')}`);
     button.classList.toggle('open', open);
     button.classList.toggle('fresh', fresh && !mine && !theirs);
     button.classList.toggle('waiting', mine);
@@ -134,7 +134,8 @@ export function createHints(root: HTMLElement, send: (type: 'hint/ask' | 'hint/d
       // The request was taken back, so nothing is left to answer.
       if (before.theirs && !after.theirs && !after.given.length) open = false;
       if (!initial && (after.given.length > before.given.length || (after.refused && !before.refused))) open = true;
-      lines.replaceChildren(...after.given.map((text) => Object.assign(document.createElement('p'), { textContent: text })));
+      while (lines.children.length > after.given.length) lines.lastChild!.remove(); // a new puzzle
+      after.given.forEach((text, i) => glow((lines.children[i] as HTMLElement | undefined) ?? lines.appendChild(document.createElement('p')), text));
       draw();
     },
     close() {
