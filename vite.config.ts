@@ -8,5 +8,6 @@ export default defineConfig({
     // voices.html is a separate page for choosing the walkie-talkie sound.
     rolldownOptions: { input: ['index.html', 'voices.html'] },
   },
-  test: { include: ['tests/**/*.test.ts'] },
+  // Some tests go through thousands of seeds, which takes the build machine longer than the default 5 s.
+  test: { include: ['tests/**/*.test.ts'], testTimeout: 30_000 },
 });
