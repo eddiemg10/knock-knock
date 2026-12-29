@@ -12,6 +12,7 @@
 .cabin-paper { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 1rem; background: #0b0806b3; cursor: pointer; }
 .cabin-paper[hidden] { display: none; }
 .cabin-paper > div { max-width: min(30rem, 92%); padding: 2.2rem 2.4rem; background: #f1e7cf; color: #2b2f45; font: 600 clamp(1.3rem, 5cqw, 1.9rem)/1.25 Caveat, 'Segoe Print', cursive; box-shadow: 0 20px 60px #000a; transform: rotate(-1deg); border-radius: 2px; }
+.cabin-page { display: block; max-width: min(34rem, 94%); max-height: min(92vh, 52rem); width: auto; height: auto; filter: drop-shadow(0 20px 40px #000a); transform: rotate(-.6deg); }
 .cabin-paper p { margin: 0 0 1rem; }
 .cabin-paper p:last-child { margin: 0; }
 .cabin-paper .fridge { background: #f3d977; }

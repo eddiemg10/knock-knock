@@ -1,0 +1,528 @@
+import * as THREE from 'three';
+import type { Animal, CardPuzzle, Flame, GameState, Intent, ItemId, Role } from '../core/types';
+import { ANIMALS, CARD_WRITING, FLAMES } from '../puzzles/card';
+import type { CabinAudio } from './audio';
+import { HAND, animal, paper, sign, wrap, type Sign } from './ink';
+import { makeFlame } from './materials';
+import { PLACE, box, frame, lit, makeKey, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
+
+/**
+ * What the players hand each other, and the recipe card, in 3D.
+ * The rules say which room a thing is in. Where in that room it is (still in
+ * the tin, in the player's hand, on the floor by the door) is nobody else's
+ * business, so that lives here.
+ */
+export interface LevelDeps {
+  role: Role;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  audio: CabinAudio;
+  puff: THREE.Texture;
+  time: { value: number };
+  addTarget: AddTarget;
+  addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
+  onIntent(intent: Intent): void;
+  /** Hold a drawn page up to the player's face. */
+  show(page: HTMLCanvasElement): void;
+  say(text: string): void;
+  touch(): boolean;
+}
+
+const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+/** 'away' is the other room, or used up. */
+type Where = 'tin' | 'hand' | 'floor' | 'stove' | 'away';
+
+const CARD_W = 0.11;
+const CARD_H = 0.15;
+const SIGNS: readonly Sign[] = ['height', 'rose', 'apron', 'doodle', 'radio'];
+/** The middle burner, just above the coil. */
+const BURNER = vec(0, 0.921, -1.7);
+const PLATE = vec(0, 0.912, -1.47);
+
+const page = (map: THREE.CanvasTexture) => map.image as HTMLCanvasElement;
+export const flat = (mesh: THREE.Object3D, x: number, y: number, z: number, turn = 0) => {
+  mesh.rotation.set(-Math.PI / 2, 0, turn);
+  mesh.position.set(x, y, z);
+  return mesh;
+};
+
+/** The recipe card. `warmth` is how far the ink has started to show, `lines` how many lines can be read. */
+function drawCard(c: CanvasRenderingContext2D, warmth: number, lines: number) {
+  const W = 760;
+  const H = 1040;
+  c.globalAlpha = 1;
+  c.fillStyle = '#f4ead2';
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = '#a9824f';
+  c.lineWidth = 5;
+  c.strokeRect(26, 26, W - 52, H - 52);
+  c.textAlign = 'center';
+  c.fillStyle = '#2b2f45';
+  c.font = `700 104px ${HAND}`;
+  c.fillText(CARD_WRITING.title, W / 2, 136);
+  c.beginPath();
+  c.moveTo(150, 168);
+  c.quadraticCurveTo(W / 2, 184, W - 150, 166);
+  c.stroke();
+  CARD_WRITING.lines.forEach((text, i) => {
+    const y = 196 + i * 162;
+    c.globalAlpha = 1;
+    c.strokeStyle = 'rgba(90,120,150,.3)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(60, y + 152);
+    c.lineTo(W - 60, y + 152);
+    c.stroke();
+    const shown = THREE.MathUtils.clamp(lines - i, 0, 1);
+    // Something is there, but not yet anything that can be read.
+    c.globalAlpha = warmth * 0.4 * (1 - shown);
+    c.strokeStyle = '#a8712f';
+    c.lineWidth = 7;
+    c.beginPath();
+    for (let x = 0; x <= 60; x++) c.lineTo(190 + x * (6 + (i % 3)), y + 84 + Math.sin(x * 1.3 + i * 2) * 12 + Math.sin(x * 0.47) * 9);
+    c.stroke();
+    if (!shown) return;
+    c.globalAlpha = shown;
+    const brown = '#74421a';
+    sign(c, SIGNS[i]!, 112, y + 132, 104, brown);
+    c.fillStyle = brown;
+    c.textAlign = 'left';
+    c.font = `700 56px ${HAND}`;
+    // The second line keeps its lower half free: what the cups are for is written there later.
+    const rows = wrap(c, text, 500);
+    rows.forEach((row, k) => c.fillText(row, 192, y + (rows.length > 1 ? 66 : 74) + k * 52));
+    c.textAlign = 'center';
+  });
+  c.globalAlpha = 1;
+}
+
+const letterPage = ({ letter }: CardPuzzle) =>
+  texture(800, 1080, (c) => {
+    paper(c, 800, 1080, '#efe3c6');
+    c.fillStyle = '#2b2f45';
+    c.font = `600 62px ${HAND}`;
+    c.textAlign = 'left';
+    wrap(c, CARD_WRITING.letter[0], 650).forEach((row, i) => c.fillText(row, 78, 130 + i * 66));
+    letter.forEach((which: Animal, i) => animal(c, which, 145 + i * 170, 660, 158));
+    c.strokeStyle = 'rgba(58,44,34,.35)';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(70, 664);
+    c.quadraticCurveTo(400, 676, 730, 662);
+    c.stroke();
+    c.fillStyle = '#2b2f45';
+    wrap(c, CARD_WRITING.letter[1], 650).forEach((row, i) => c.fillText(row, 78, 800 + i * 66));
+  });
+
+/** What the fire left of another card. */
+const scrapPage = () =>
+  texture(720, 520, (c) => {
+    c.beginPath();
+    c.moveTo(20, 26);
+    c.lineTo(690, 18);
+    c.lineTo(700, 200);
+    for (let i = 0; i <= 24; i++) c.lineTo(700 - i * 28, 250 + i * 7 + Math.sin(i * 2.1) * 22 + Math.sin(i * 5.3) * 12);
+    c.closePath();
+    c.save();
+    c.clip();
+    paper(c, 720, 520, '#dcc496', 0.5);
+    c.fillStyle = '#2b2f45';
+    c.textAlign = 'center';
+    c.font = `700 118px ${HAND}`;
+    c.fillText(CARD_WRITING.scrap, 350, 150);
+    c.lineJoin = 'round';
+    for (const [width, colour] of [[120, 'rgba(90,48,14,.3)'], [78, 'rgba(60,30,10,.5)'], [44, 'rgba(24,13,7,.85)'], [20, '#0a0605']] as const) {
+      c.lineWidth = width;
+      c.strokeStyle = colour;
+      c.beginPath();
+      for (let i = -1; i <= 25; i++) c.lineTo(700 - i * 28, 250 + i * 7 + Math.sin(i * 2.1) * 22 + Math.sin(i * 5.3) * 12);
+      c.stroke();
+    }
+    c.restore();
+  });
+
+/** The board on the kitchen's door frame, from the floor up. */
+export const chartPage = () =>
+  texture(360, 2560, (c) => {
+    c.fillStyle = '#e9dcc0';
+    c.fillRect(0, 0, 360, 2560);
+    for (let i = 0; i < 260; i++) {
+      c.fillStyle = `rgba(110,75,35,${Math.random() * 0.07})`;
+      c.fillRect(Math.random() * 360, 0, 1 + Math.random() * 3, 2560);
+    }
+    c.strokeStyle = '#6b4a30';
+    for (let i = 0; i < 64; i++) {
+      c.lineWidth = i % 4 ? 3 : 5;
+      c.beginPath();
+      c.moveTo(0, 2540 - i * 40);
+      c.lineTo(i % 4 ? 26 : 52, 2540 - i * 40);
+      c.stroke();
+    }
+    ANIMALS.forEach((which, i) => {
+      const y = 2500 - i * 370;
+      c.lineWidth = 6;
+      c.strokeStyle = '#a4502f';
+      c.beginPath();
+      c.moveTo(70, y);
+      c.lineTo(340, y - 3);
+      c.stroke();
+      animal(c, which, 205, y - 4, 240);
+    });
+  });
+
+export function createLevel({ role, scene, camera, audio, puff, time, addTarget, addSpot, onIntent, show, say, touch }: LevelDeps, puzzle: CardPuzzle) {
+  const place = PLACE[role];
+  const doorAt = vec(place.wall, 0.02, place.door);
+  let state: GameState | null = null;
+  const live = (hit: THREE.Object3D, on: boolean) => hit.layers.set(on ? 0 : 1);
+
+  // --- the gap under the door ---
+  const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.011), new THREE.MeshBasicMaterial({ color: 0xffb765 }));
+  strip.rotation.y = -Math.PI / 2;
+  const spill = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.42, 0.98),
+    new THREE.MeshBasicMaterial({
+      map: texture(128, 256, (c) => {
+        const across = c.createLinearGradient(128, 0, 0, 0);
+        across.addColorStop(0, '#fff');
+        across.addColorStop(0.18, '#777');
+        across.addColorStop(1, '#000');
+        c.fillStyle = across;
+        c.fillRect(0, 0, 128, 256);
+        const ends = c.createLinearGradient(0, 0, 0, 256);
+        ends.addColorStop(0, '#000');
+        ends.addColorStop(0.25, 'rgba(0,0,0,0)');
+        ends.addColorStop(0.75, 'rgba(0,0,0,0)');
+        ends.addColorStop(1, '#000');
+        c.fillStyle = ends;
+        c.fillRect(0, 0, 128, 256);
+      }),
+      color: 0xffa04a, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false,
+    }),
+  );
+
+  // --- things to carry ---
+  const cardMap = texture(760, 1040, (c) => drawCard(c, 0, 0));
+  const cream = warm(0xe9dcc0, 0.1, 0.9);
+  const cardFace = lit(cardMap, 0.16);
+  const card = new THREE.Group();
+  card.add(box(CARD_W, CARD_H, 0.0016, [cream, cream, cream, cream, cardFace, cream]));
+  const key = new THREE.Group();
+  {
+    const metal = makeKey();
+    metal.scale.setScalar(1.45);
+    metal.position.y = -0.03;
+    const ribbon = warm(0x8f4128, 0.2, 0.8);
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0022, 8, 24), ribbon);
+    loop.scale.set(0.75, 1.3, 1);
+    loop.position.set(0, 0.07, 0);
+    const tail = box(0.007, 0.05, 0.001, ribbon, 0.006, 0.025, 0.007);
+    tail.rotation.z = 0.25;
+    key.add(metal, loop, tail);
+  }
+  const model: Record<'card' | 'key', THREE.Group> = { card, key };
+  const IDS = ['card', 'key'] as const;
+  type Id = (typeof IDS)[number];
+  const ORIGIN: Record<Id, Role> = { card: 'living', key: 'kitchen' };
+  const NAME: Record<Id, string> = { card: 'Take the card', key: 'Take the key' };
+  const where: Record<Id, Where> = { card: 'away', key: 'away' };
+  /** 0 under the door, 1 in its place on the floor. */
+  const slid: Record<Id, number> = { card: 1, key: 1 };
+  let hand: Id | null = null;
+  let told = false;
+
+  const tinSpace = new THREE.Group();
+  tinSpace.position.copy(place.tin);
+  tinSpace.rotation.y = -Math.PI / 2;
+  const grip = new THREE.Group();
+  camera.add(grip);
+  scene.add(tinSpace, camera);
+  tinSpace.updateMatrixWorld(true);
+
+  const floorAt: Record<Id, THREE.Vector3> = { card: vec(place.wall - 0.42, 0.004, place.door - 0.12), key: vec(place.wall - 0.36, 0.008, place.door + 0.17) };
+  const floorShadow: Record<Id, THREE.Mesh> = { card: shadow(CARD_W, CARD_H, 0.008, 0.55), key: shadow(0.03, 0.1, 0.008, 0.6) };
+  for (const id of IDS) scene.add(flat(floorShadow[id], floorAt[id].x + 0.003, 0.002, floorAt[id].z, -Math.PI / 2));
+
+  const put = (id: Id, to: Where) => {
+    where[id] = to;
+    const it = model[id];
+    it.visible = to !== 'away' || slid[id] < 1;
+    floorShadow[id].visible = to === 'floor';
+    if (to === 'tin') {
+      tinSpace.add(it);
+      it.rotation.set(-0.1, 0, id === 'key' ? 0.12 : -0.05);
+    } else if (to === 'hand') {
+      grip.add(it);
+      it.position.set(0, id === 'key' ? -0.01 : 0, 0);
+      it.rotation.set(-0.25, id === 'key' ? 0.5 : -0.2, id === 'key' ? -0.5 : -0.08);
+    } else {
+      scene.add(it);
+      if (to === 'stove') flat(it, BURNER.x, BURNER.y + 0.003, BURNER.z, 0.06);
+      else flat(it, floorAt[id].x, floorAt[id].y, floorAt[id].z, -Math.PI / 2 + (id === 'key' ? 0.5 : 0.12));
+    }
+    if (to === 'hand') hand = id;
+    else if (hand === id) hand = null;
+  };
+  const take = (id: Id) => {
+    if (hand && hand !== id) {
+      slid[hand] = 1;
+      put(hand, 'floor');
+    }
+    put(id, 'hand');
+    if (id === 'key') audio.play('switch_off', { gain: 0.4, rate: 1.9 });
+    else {
+      audio.play('paper_pick');
+      if (!told) window.setTimeout(() => hand === 'card' && say(touch() ? 'Tap the card to read it' : 'Right-click to read the card'), 500);
+      told = true;
+    }
+  };
+  const readHand = () => {
+    if (hand !== 'card') return false;
+    show(page(cardMap));
+    return true;
+  };
+
+  const inTin = tinSpace.localToWorld(vec(0.08, 0.2, 0.012));
+  const tinHit = addTarget(inTin, [0.05, 0.17, 0.1], () => NAME[role === 'living' ? 'card' : 'key'], () => take(role === 'living' ? 'card' : 'key'));
+  const floorHit = Object.fromEntries(
+    IDS.map((id) => [id, addTarget(floorAt[id].clone().setY(0.03), id === 'card' ? [0.22, 0.06, 0.2] : [0.2, 0.06, 0.18], NAME[id], () => take(id))]),
+  ) as Record<Id, THREE.Object3D>;
+  // Held low in the corner. Only a fingertip can reach it there; the mouse has its right button.
+  const heldHit = addTarget(vec(0, 0, 0), [0.13, 0.17, 0.012], 'Read the card', readHand);
+  grip.add(heldHit);
+  const gapHit = addTarget(vec(place.wall - 0.1, 0.09, place.door), [0.24, 0.18, 0.9], 'Slide it under the door', () => {
+    if (!hand || !state) return;
+    if (!(state.opening.open.kitchen && state.opening.open.living)) {
+      say('Something is still in the way');
+      audio.play('paper_put', { position: doorAt, gain: 0.6 });
+      return;
+    }
+    onIntent({ type: 'item/slide', item: hand });
+  });
+
+  // --- the letter, behind the card in the living room's tin; the scrap on the hearth ---
+  let letter: THREE.Mesh | null = null;
+  let letterHit: THREE.Object3D | null = null;
+  if (role === 'living') {
+    const map = letterPage(puzzle);
+    const face = lit(map, 0.16);
+    const back = warm(0xe2d3b0, 0.1, 0.9);
+    letter = box(0.115, 0.155, 0.001, [back, back, back, back, face, back]);
+    letter.rotation.set(-0.14, 0, 0.07);
+    tinSpace.add(letter);
+    letterHit = addTarget(tinSpace.localToWorld(vec(0.08, 0.215, -0.036)), [0.04, 0.2, 0.13], 'Read the letter', () => show(page(map)));
+
+    const scrapMap = scrapPage();
+    const scrap = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.108), lit(scrapMap, 0.22));
+    (scrap.material as THREE.MeshStandardMaterial).alphaTest = 0.5;
+    const at = vec(0.08, HEARTH + 0.004, -1.78);
+    const cast = shadow(0.13, 0.08, 0.01, 0.5);
+    scene.add(flat(scrap, at.x, at.y, at.z, 0.35), flat(cast, at.x, at.y - 0.002, at.z, 0.35));
+    addTarget(at, [0.18, 0.05, 0.14], 'Look at the scrap', () => show(page(scrapMap)));
+    addSpot(at, 0.24, 0.2, vec(0, 1, 0.55));
+  }
+
+  // --- the burner: somewhere to lay the card, three flames to choose from ---
+  let burnerHit: THREE.Object3D | null = null;
+  const flameHits: THREE.Object3D[] = [];
+  const ring = new THREE.Group();
+  let heat = 0;
+  let size: Flame = 0;
+  const plateLamp: THREE.MeshStandardMaterial[] = [];
+  if (role === 'kitchen') {
+    burnerHit = addTarget(BURNER.clone().setY(0.95), [0.25, 0.08, 0.25], () => (state?.card.onStove ? 'Take the card' : 'Lay the card down'), () => {
+      if (state?.card.onStove || hand === 'card') onIntent({ type: 'card/place' });
+    });
+    for (let i = 0; i < 12; i++) {
+      const flame = makeFlame(1, 1, time, i * 1.37);
+      const a = (i / 12) * Math.PI * 2;
+      flame.position.set(Math.cos(a) * 0.105, 0, Math.sin(a) * 0.105);
+      ring.add(flame);
+    }
+    ring.position.copy(BURNER).setY(0.913);
+    scene.add(ring);
+
+    // A little enamel plate at the front of the hob, tipped up towards the cook.
+    const plate = new THREE.Group();
+    plate.position.copy(PLATE);
+    plate.rotation.x = 0.42;
+    plate.add(rounded(0.3, 0.014, 0.088, 0.006, warm(0x2f4238, 0.15, 0.4), 0, 0.012, 0));
+    const rim = new THREE.Mesh(frame(0.296, 0.084, 0.003, 0.003, 0.006), warm(0xb08d57, 0.08, 0.32, 0.85));
+    plate.add(flat(rim, 0, 0.018, 0));
+    [0, 1, 2].forEach((n) => {
+      const map = texture(192, 192, (c) => {
+        const k = [0.42, 0.68, 1][n]!;
+        c.translate(96, 176);
+        c.scale(k * 1.5, k * 1.5);
+        c.fillStyle = '#f0dcae';
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.bezierCurveTo(-42, -4, -44, -46, -16, -66);
+        c.bezierCurveTo(-16, -48, -6, -46, -4, -58);
+        c.bezierCurveTo(-2, -78, 4, -92, 8, -104);
+        c.bezierCurveTo(14, -78, 42, -58, 36, -26);
+        c.bezierCurveTo(32, -8, 20, 0, 0, 0);
+        c.fill();
+      });
+      const m = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.4, emissiveMap: map, emissive: 0xffb055, emissiveIntensity: 0.15, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      plateLamp.push(m);
+      const icon = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.07), m);
+      const x = (n - 1) * 0.096;
+      plate.add(flat(icon, x, 0.0195, 0));
+      if (n < 2) plate.add(flat(box(0.0015, 0.06, 0.001, warm(0xb08d57, 0.08, 0.32, 0.85)), x + 0.048, 0.0195, 0));
+      const hit = addTarget(PLATE.clone().add(vec(x, 0.02, 0)), [0.082 + n * 0.004, 0.05, 0.09], ['Low', 'Middle', 'High'][n]!, () => {
+        size = n as Flame;
+        heat = 1;
+        plateLamp[n]!.emissiveIntensity = 3;
+        audio.play('stove_ignite', { position: BURNER, gain: 0.25 + n * 0.2, rate: 1.35 - n * 0.2 });
+        onIntent({ type: 'stove/flame', flame: n as Flame });
+      });
+      flameHits.push(hit);
+    });
+    const under = shadow(0.29, 0.08, 0.012, 0.6);
+    scene.add(plate, flat(under, PLATE.x, 0.9035, PLATE.z));
+    addSpot(PLATE.clone().add(vec(0, 0.02, -0.13)), 0.42, 0.42, vec(0, 1, 0.75));
+  }
+
+  // --- smoke ---
+  const smoke = Array.from({ length: 14 }, () => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, transparent: true, depthWrite: false, opacity: 0, color: 0x9a948c }));
+    s.visible = false;
+    scene.add(s);
+    return { s, born: -1, from: vec(0, 0, 0), drift: vec(0, 0, 0) };
+  });
+  /** One wisp, let out over a second or two. */
+  const wisp = (now: number) => {
+    smoke.forEach((w, i) => {
+      w.born = now + i * 0.13;
+      if (role === 'living') {
+        w.from.set(place.wall - 0.05, 0.02, place.door + (((i * 5) % 14) / 14 - 0.5) * 0.7);
+        w.drift.set(-0.28 - (i % 3) * 0.08, 0.5 + (i % 4) * 0.12, 0);
+      } else {
+        w.from.copy(BURNER).add(vec((((i * 5) % 14) / 14 - 0.5) * 0.1, 0.01, 0));
+        w.drift.set(0, 0.42 + (i % 4) * 0.08, 0.03);
+      }
+    });
+  };
+
+  // --- the ink ---
+  let warmth = 0;
+  let lines = 0;
+  let drawn = '';
+  const redraw = () => {
+    const now = `${warmth.toFixed(2)} ${lines.toFixed(1)}`;
+    if (now === drawn) return;
+    drawn = now;
+    drawCard(page(cardMap).getContext('2d')!, warmth, lines);
+    cardMap.needsUpdate = true;
+  };
+
+  strip.position.set(place.wall - GAP, 0.007, place.door);
+  spill.rotation.x = -Math.PI / 2;
+  spill.position.set(place.wall - GAP - 0.21, 0.0035, place.door);
+  scene.add(strip, spill);
+
+  const reach = () => {
+    if (!state) return;
+    const { opening, card: c, breakers } = state;
+    const mine = role === 'living' ? 'card' : 'key';
+    live(tinHit, opening.open[role] && where[mine] === 'tin');
+    for (const id of IDS) live(floorHit[id], where[id] === 'floor');
+    live(gapHit, hand !== null);
+    live(heldHit, hand === 'card');
+    if (letterHit) live(letterHit, opening.open.living);
+    if (burnerHit) live(burnerHit, c.onStove || hand === 'card');
+    for (const hit of flameHits) live(hit, breakers.solved && c.onStove && !c.revealed);
+  };
+
+  return {
+    hasKey: () => hand === 'key',
+    readHand,
+    /** There is something in hand that can be held up and read. */
+    canRead: () => hand === 'card',
+    apply(next: GameState, initial: boolean) {
+      const last = initial ? null : state;
+      state = next;
+      for (const id of IDS) {
+        const used = id === 'key' && next.opening.panelOpen;
+        const here = next.items[id as ItemId] === role && !used;
+        const onStove = id === 'card' && next.card.onStove && role === 'kitchen';
+        if (!last) put(id, !here ? 'away' : onStove ? 'stove' : ORIGIN[id] === role ? 'tin' : 'floor');
+        else if (used) {
+          slid[id] = 1;
+          if (where[id] !== 'away') put(id, 'away');
+        } else if (!here && where[id] !== 'away') {
+          slid[id] = 0;
+          put(id, 'away');
+          audio.play(id === 'key' ? 'switch_off' : 'paper_put', { position: doorAt, rate: id === 'key' ? 1.6 : 0.8 });
+        } else if (here && where[id] === 'away') {
+          slid[id] = 0;
+          put(id, 'floor');
+          audio.play(id === 'key' ? 'switch_off' : 'paper_pick', { position: doorAt, gain: 1.3, rate: id === 'key' ? 1.6 : 0.8 });
+        } else if (onStove && where[id] !== 'stove') {
+          put(id, 'stove');
+          audio.play('paper_put', { position: BURNER });
+        } else if (!onStove && where[id] === 'stove') take(id);
+      }
+      if (last && next.card.fades > last.card.fades) wisp(time.value);
+      // Through the wall: the other side has turned a dead knob.
+      if (last && role === 'living' && next.breakers.knob.turns > last.breakers.knob.turns && next.breakers.knob.result === 'DEAD')
+        audio.play('fuse_reset', { position: vec(1.75, 1.45, -2.4), gain: 0.9, rate: 0.55 });
+      if (!last) {
+        lines = next.card.revealed ? CARD_WRITING.lines.length : 0;
+        warmth = next.card.revealed ? 1 : next.card.flames.length / FLAMES;
+        redraw();
+      }
+      reach();
+    },
+    update(dt: number, now: number, busy: boolean) {
+      if (!state) return;
+      const lift = state.opening.open[role] ? 0.075 : 0;
+      const up = (o: THREE.Object3D, x: number, y: number, z: number) => o.position.set(x, THREE.MathUtils.damp(o.position.y, y + lift, 5, dt), z);
+      if (where.card === 'tin') up(card, 0.08, 0.087, 0.012);
+      if (where.key === 'tin') up(key, 0.08, 0.075, 0.012);
+      if (letter) up(letter, 0.08, 0.088, -0.03);
+      for (const id of IDS) {
+        if (slid[id] >= 1) continue;
+        slid[id] = Math.min(1, slid[id] + dt * 1.9);
+        const t = 1 - (1 - slid[id]) ** 3;
+        const leaving = where[id] === 'away';
+        model[id].position.x = THREE.MathUtils.lerp(floorAt[id].x, place.wall + 0.16, leaving ? t : 1 - t);
+        floorShadow[id].visible = !leaving && slid[id] > 0.7;
+        if (leaving && slid[id] >= 1) model[id].visible = false;
+      }
+      const narrow = Math.min(1, camera.aspect);
+      grip.position.set(0.075 + 0.15 * narrow, THREE.MathUtils.damp(grip.position.y, busy ? -0.5 : -0.17, 9, dt), -0.44);
+
+      const to = state.card.revealed ? 1 : state.card.flames.length / FLAMES;
+      warmth = THREE.MathUtils.damp(warmth, to, to < warmth ? 1.6 : 3, dt);
+      if (Math.abs(warmth - to) < 0.004) warmth = to;
+      lines = state.card.revealed ? Math.min(CARD_WRITING.lines.length, lines + dt * 1.1) : 0;
+      redraw();
+
+      if (role === 'kitchen') {
+        // One burst for each choice, and a pilot light between them so it is clear the burner is on.
+        heat = Math.max(0, heat - dt * 0.7);
+        const on = state.breakers.solved && state.card.onStove && !state.card.revealed;
+        ring.visible = on || heat > 0;
+        const burst = Math.min(1, heat * 3);
+        const h = 0.014 + burst * [0.012, 0.04, 0.085][size]!;
+        for (const flame of ring.children) ((flame as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.size!.value.set(0.02 + h * 0.28, h);
+        plateLamp.forEach((m) => (m.emissiveIntensity = THREE.MathUtils.damp(m.emissiveIntensity, on ? 0.75 : 0.12, 4, dt)));
+      }
+      for (const w of smoke) {
+        const t = (now - w.born) / 2.6;
+        w.s.visible = w.born >= 0 && t > 0 && t < 1;
+        if (!w.s.visible) continue;
+        w.s.position.copy(w.from).addScaledVector(w.drift, t);
+        w.s.position.z += Math.sin(t * 5 + w.born * 9) * 0.04 * t;
+        w.s.scale.setScalar(0.07 + t * 0.3);
+        w.s.material.opacity = 0.3 * Math.sin(Math.PI * t);
+      }
+      reach();
+    },
+  };
+}
+/** How far the foot of the door stands out from the wall. */
+const GAP = 0.036;
+const HEARTH = 0.06;
