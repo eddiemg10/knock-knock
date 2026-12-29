@@ -166,6 +166,12 @@ async function opening(browser, base) {
     await b.page.locator('.radio-say input').fill('<b>hello</b>');
     await b.page.keyboard.press('Enter');
     await a.page.locator('.radio-captions p', { hasText: 'Radio: <b>hello</b>' }).waitFor();
+    // With fingers there is no Enter key to start with, so a button appears.
+    await b.page.locator('h2').dispatchEvent('pointerdown', { pointerType: 'touch' });
+    await b.page.getByRole('button', { name: 'Type', exact: true }).dispatchEvent('click');
+    await b.page.locator('.radio-say input').fill('by touch');
+    await b.page.keyboard.press('Enter');
+    await a.page.locator('.radio-captions p', { hasText: 'Radio: by touch' }).waitFor();
     await a.page.locator('[data-cover]').click();
     await a.page.locator('.debug-scene[data-panel="true"]').waitFor();
     await a.page.locator('[data-switch="0"]').click();

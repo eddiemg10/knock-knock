@@ -28,7 +28,7 @@ export function onTouchChange(listener: () => void): () => void {
 const STICK = 52;
 /** Less than this is a tap, not a drag. */
 const SLOP = 10;
-const TAP_MS = 500;
+const TAP_MS = 900;
 
 interface Finger {
   does: 'nothing yet' | 'walk' | 'look' | 'hold';
@@ -76,15 +76,23 @@ export function makeFingers(root: HTMLElement, canvas: HTMLCanvasElement, act: A
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.pointerType === 'mouse') return;
+    // While something is being typed, a tap elsewhere only puts the keyboard away.
+    if (document.activeElement instanceof HTMLInputElement) {
+      document.activeElement.blur();
+      return;
+    }
     const box = canvas.getBoundingClientRect();
     const x = event.clientX;
     const y = event.clientY;
     const walks = !walker && x - box.left < box.width * 0.42 && y - box.top > box.height * 0.4;
-    const finger: Finger = { does: 'nothing yet', fromX: x, fromY: y, x, y, walks, at: performance.now() };
+    const finger: Finger = { does: 'nothing yet', fromX: x, fromY: y, x, y, walks, at: event.timeStamp };
     fingers.set(event.pointerId, finger);
     if (act.hold(x, y)) finger.does = 'hold';
     spread = between(looking());
   });
+
+  // Otherwise the browser follows a tap with a made-up mouse click, which takes the focus off a label just opened.
+  canvas.addEventListener('touchend', (event) => event.cancelable && event.preventDefault(), { passive: false });
 
   const onMove = (event: PointerEvent) => {
     const f = fingers.get(event.pointerId);
@@ -141,7 +149,7 @@ export function makeFingers(root: HTMLElement, canvas: HTMLCanvasElement, act: A
     fingers.delete(event.pointerId);
     if (f === walker) rest();
     if (f.does === 'hold') act.release();
-    if (f.does === 'nothing yet' && event.type === 'pointerup' && performance.now() - f.at < TAP_MS) act.tap(f.x, f.y);
+    if (f.does === 'nothing yet' && event.type === 'pointerup' && event.timeStamp - f.at < TAP_MS) act.tap(f.x, f.y);
   };
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onEnd);
