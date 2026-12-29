@@ -1,6 +1,6 @@
 import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
-import { ENDS_AFTER, finished } from '../core/hints';
+import { finished } from '../core/hints';
 import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
@@ -168,12 +168,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     actions.append(act('Stay in the cabin', () => say()));
     if (document.pointerLockElement) document.exitPointerLock();
     const time = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
-    const baked = ENDS_AFTER === 'ending';
-    say(
-      words('h2', 'big', baked ? 'Happy birthday' : 'To be continued'),
-      baked ? `Baked together${minutes ? ` in ${time}` : ''}` : minutes ? `${time} together so far` : 'Solved together',
-      actions,
-    );
+    say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes ? ` in ${time}` : ''}`, actions);
     game.classList.replace('away', 'over'); // the room itself goes dark, not the start page's fire
   };
   let playing = false;

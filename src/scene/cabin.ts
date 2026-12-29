@@ -10,6 +10,7 @@ import '@fontsource/caveat/700.css';
 import './cabin.css';
 import type { BreakersPuzzle, BreakersState, DeviceId, GameState, KnobResult, Pose } from '../core/types';
 import { LABEL_MAX } from '../puzzles/breakers';
+import { otherRole } from '../core/types';
 import type { CreateScene } from './api';
 import { CabinAudio } from './audio';
 import { makeOutside, trimWindowSides } from './outside';
@@ -20,6 +21,7 @@ import { decorate } from './decor';
 import { createFellows } from './fellows';
 import { createLevel } from './level';
 import { createMixing } from './mixing';
+import { createOven } from './oven';
 import { createOpening, type Facing, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { glow as light, whisper } from '../ui/glow';
@@ -32,6 +34,8 @@ const SPEED = 2.1;
 const REACH = 2.6;
 const HOLD_MS = 1000;
 const HOLD = 'Hold to lift';
+/** Things that work for as long as they are held say so. */
+const isHeld = (prompt: string | undefined) => prompt?.startsWith('Hold to') === true;
 /** A failed knob try is seen for this long before the power goes. */
 const TRY_MS = 750;
 const DEVICES: readonly DeviceId[] = ['radio', 'kettle', 'pendant', 'fridge', 'fan', 'toaster'];
@@ -274,8 +278,19 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   // --- pointer and keys -----------------------------------------------------
   let holdFrom: number | null = null;
   let holdDone = false;
+  /** What to do when the button or finger comes up. */
+  let letGo: (() => void) | null = null;
+  const grab = (then: () => void) => {
+    letGo = then;
+    ring.dataset.shared = 'true'; // your half fills, and your partner's when they hold too
+    ring.style.opacity = '1';
+  };
   const releaseHold = () => {
+    const then = letGo;
+    letGo = null;
+    then?.();
     holdFrom = null;
+    delete ring.dataset.shared;
     ring.style.opacity = '0';
     ring.style.left = ring.style.top = '';
   };
@@ -375,7 +390,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const fingers = makeFingers(root, renderer.domElement, {
     hold(x, y) {
       const it = under(x, y);
-      if (it?.prompt() !== HOLD) return false;
+      if (!it || !isHeld(it.prompt())) return false;
       it.press();
       const box = root.getBoundingClientRect();
       ring.style.left = `${x - box.left}px`;
@@ -941,9 +956,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     const state = waiting ?? (await firstState);
     if (disposed) return;
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
-    decorate({ role, scene, room: gltf.scene, addTarget, addSpot, show, block: (rect) => info!.colliders.push(rect) });
+    decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, show, block: (rect) => info!.colliders.push(rect) });
     parts.push(
       createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, show }),
+      createOven({ role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, show, grab }),
       createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }),
     );
     level = createLevel({ role, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, show, say, touch: usingTouch }, state.card.puzzle);
@@ -1053,7 +1069,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       clearTimeout(promptTimer);
       nameTag.set(show ? prompt : '');
       if (show) {
-        if (prompt !== HOLD) {
+        if (!isHeld(prompt)) {
           taught.add(prompt);
           promptTimer = window.setTimeout(() => nameTag.set(''), 2600);
         }
@@ -1130,6 +1146,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       }
       level?.apply(state, initial);
       for (const part of parts) part.apply(state, initial);
+      ring.dataset.partner = String(state.oven.holding[otherRole(role)] || state.ending.blowing[otherRole(role)]);
       opening?.apply(state.opening, initial);
       room.apply(breakers, initial ? null : shown);
       shown = breakers;
