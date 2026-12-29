@@ -1,0 +1,209 @@
+{
+ "switch_on": {
+  "files": [
+   "switch_on_1.mp3",
+   "switch_on_2.mp3",
+   "switch_on_3.mp3"
+  ],
+  "gain": 0.968,
+  "loop": false
+ },
+ "switch_off": {
+  "files": [
+   "switch_off_1.mp3",
+   "switch_off_2.mp3",
+   "switch_off_3.mp3"
+  ],
+  "gain": 0.863,
+  "loop": false
+ },
+ "fuse_trip": {
+  "files": [
+   "fuse_trip.mp3"
+  ],
+  "gain": 1.049,
+  "loop": false
+ },
+ "fuse_reset": {
+  "files": [
+   "fuse_reset.mp3"
+  ],
+  "gain": 0.948,
+  "loop": false
+ },
+ "power_down": {
+  "files": [
+   "power_down.mp3"
+  ],
+  "gain": 0.391,
+  "loop": false
+ },
+ "fridge_loop": {
+  "files": [
+   "fridge_loop.mp3"
+  ],
+  "gain": 0.283,
+  "loop": true,
+  "loopStart": 0.15,
+  "loopEnd": 11.15
+ },
+ "fridge_start": {
+  "files": [
+   "fridge_start.mp3"
+  ],
+  "gain": 0.391,
+  "loop": false
+ },
+ "fridge_stop": {
+  "files": [
+   "fridge_stop.mp3"
+  ],
+  "gain": 0.439,
+  "loop": false
+ },
+ "kettle_loop": {
+  "files": [
+   "kettle_loop.mp3"
+  ],
+  "gain": 0.313,
+  "loop": true,
+  "loopStart": 6.0,
+  "loopEnd": 15.0
+ },
+ "fan_loop": {
+  "files": [
+   "fan_loop.mp3"
+  ],
+  "gain": 0.191,
+  "loop": true,
+  "loopStart": 0.15,
+  "loopEnd": 8.15
+ },
+ "toaster_loop": {
+  "files": [
+   "toaster_loop.mp3"
+  ],
+  "gain": 0.127,
+  "loop": true,
+  "loopStart": 0.15,
+  "loopEnd": 9.15
+ },
+ "toaster_down": {
+  "files": [
+   "toaster_down.mp3"
+  ],
+  "gain": 0.666,
+  "loop": false
+ },
+ "clock_tick": {
+  "files": [
+   "clock_tick_1.mp3",
+   "clock_tick_2.mp3"
+  ],
+  "gain": 0.185,
+  "loop": false
+ },
+ "stove_ignite": {
+  "files": [
+   "stove_ignite.mp3"
+  ],
+  "gain": 0.535,
+  "loop": false
+ },
+ "stove_loop": {
+  "files": [
+   "stove_loop.mp3"
+  ],
+  "gain": 0.122,
+  "loop": true,
+  "loopStart": 0.15,
+  "loopEnd": 8.15
+ },
+ "light_on": {
+  "files": [
+   "light_on.mp3"
+  ],
+  "gain": 0.852,
+  "loop": false
+ },
+ "light_off": {
+  "files": [
+   "light_off.mp3"
+  ],
+  "gain": 0.822,
+  "loop": false
+ },
+ "fire_loop": {
+  "files": [
+   "fire_loop.mp3"
+  ],
+  "gain": 0.323,
+  "loop": true,
+  "loopStart": 0.15,
+  "loopEnd": 14.15
+ },
+ "wind_loop": {
+  "files": [
+   "wind_loop.mp3"
+  ],
+  "gain": 0.133,
+  "loop": true,
+  "loopStart": 0.15,
+  "loopEnd": 18.15
+ },
+ "footstep_wood": {
+  "files": [
+   "footstep_wood_1.mp3",
+   "footstep_wood_2.mp3",
+   "footstep_wood_3.mp3",
+   "footstep_wood_4.mp3",
+   "footstep_wood_5.mp3"
+  ],
+  "gain": 0.313,
+  "loop": false
+ },
+ "paper_pick": {
+  "files": [
+   "paper_pick.mp3"
+  ],
+  "gain": 0.461,
+  "loop": false
+ },
+ "paper_put": {
+  "files": [
+   "paper_put.mp3"
+  ],
+  "gain": 0.311,
+  "loop": false
+ },
+ "hover": {
+  "files": [
+   "hover.mp3"
+  ],
+  "gain": 0.156,
+  "loop": false
+ },
+ "radio_loop": {
+  "files": [
+   "radio_loop.mp3"
+  ],
+  "gain": 0.441,
+  "loop": true,
+  "loopStart": 0.15,
+  "loopEnd": 34.435714
+ },
+ "radio_tune_on": {
+  "files": [
+   "radio_tune_on.mp3"
+  ],
+  "gain": 0.231,
+  "loop": false
+ },
+ "solved": {
+  "files": [
+   "solved.mp3"
+  ],
+  "gain": 0.398,
+  "loop": false
+ }
+}

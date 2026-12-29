@@ -1,0 +1,3 @@
+{ "name": "knock-knock-art", "private": true, "type": "module",
+  "description": "Offline art pipeline. Not needed to run or build the game.",
+  "devDependencies": { "@gltf-transform/core": "^4.5.1", "@gltf-transform/extensions": "^4.5.1", "@gltf-transform/functions": "^4.5.1", "fitout-assets": "1.2.0", "meshoptimizer": "*", "sharp": "*" } }
