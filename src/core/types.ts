@@ -13,8 +13,10 @@ export const otherRole = (role: Role): Role => (role === 'kitchen' ? 'living' : 
 export type Intent =
   /** Either room. One knock on the door between them. */
   | { type: 'door/knock' }
-  /** Either room. Ask for an unlocked hint, or take the request back. */
+  /** Either room. Yes to the next unlocked hint. Saying it twice changes nothing. */
   | { type: 'hint/ask' }
+  /** Either room. No to the partner's request, or taking back one's own. */
+  | { type: 'hint/decline' }
   /** Either room, on its own tin. Turns wheel 0 to 2 on by one. */
   | { type: 'tin/turn'; index: number }
   /** Either room. Tries the tin's catch. */
@@ -108,6 +110,8 @@ export interface HintState {
   /** How many hints time has unlocked. */
   unlocked: number;
   asking: Record<Role, boolean>;
+  /** Who last said no to the other's request, until somebody asks again. */
+  declined: Role | null;
   /** The lines each player has been given, oldest first. */
   given: Record<Role, string[]>;
 }

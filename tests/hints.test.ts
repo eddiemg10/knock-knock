@@ -4,6 +4,7 @@ import { HINTS } from '../src/core/hints';
 import type { GameState, Role } from '../src/core/types';
 
 const MIN = 60_000;
+const no = (state: GameState, role: Role) => reduce(state, role, { type: 'hint/decline' }, 0);
 const ask = (state: GameState, role: Role) => reduce(state, role, { type: 'hint/ask' }, 0);
 
 test('the clock starts with the first thing anyone does, and hints unlock on time', () => {
@@ -27,7 +28,12 @@ test('at the breakers both have to ask, and either can take it back', () => {
   expect(state.hints).toMatchObject({ puzzle: 'breakers', unlocked: 1 });
   state = ask(state, 'living');
   expect(state.hints).toMatchObject({ asking: { living: true, kitchen: false }, given: { living: [], kitchen: [] } });
-  expect(ask(state, 'living').hints.asking.living).toBe(false);
+  expect(ask(state, 'living')).toBe(state); // a second press must not take it back
+  expect(no(state, 'living').hints).toMatchObject({ asking: { living: false, kitchen: false }, declined: null });
+  const refused = no(state, 'kitchen');
+  expect(refused.hints).toMatchObject({ asking: { living: false, kitchen: false }, declined: 'kitchen' });
+  expect(no(refused, 'kitchen')).toBe(refused);
+  expect(ask(refused, 'living').hints.declined).toBe(null);
   state = ask(state, 'kitchen');
   const line = HINTS.breakers.lines[0]!.text;
   expect(state.hints).toMatchObject({ asking: { living: false, kitchen: false }, given: { living: [line], kitchen: [line] } });

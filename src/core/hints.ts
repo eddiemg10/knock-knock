@@ -1,6 +1,6 @@
 import * as breakers from '../puzzles/breakers';
 import * as opening from '../puzzles/opening';
-import type { GameState, HintState, PuzzleId, Role } from './types';
+import { otherRole, type GameState, type HintState, type PuzzleId, type Role } from './types';
 
 /**
  * Hints, the same for every puzzle. A puzzle only declares its lines and how long
@@ -33,6 +33,7 @@ const none = (puzzle: PuzzleId | null, since: number | null): HintState => ({
   since,
   unlocked: 0,
   asking: { kitchen: false, living: false },
+  declined: null,
   given: { kitchen: [], living: [] },
 });
 export const initial = (): HintState => none(null, null);
@@ -58,17 +59,25 @@ export function tick(state: GameState, now: number): GameState {
 /** An unlocked line this player has not been given yet. */
 export const canAsk = ({ hints }: Pick<GameState, 'hints'>, role: Role): boolean => hints.given[role].length < hints.unlocked;
 
-/** Ask for the next line, or take the request back. */
+/** Say yes to the next line. */
 export function ask(state: GameState, role: Role): GameState {
   const { hints } = state;
-  if (!hints.puzzle || !canAsk(state, role)) return state;
+  if (!hints.puzzle || hints.asking[role] || !canAsk(state, role)) return state;
   const { together, lines } = HINTS[hints.puzzle];
   const give = (roles: Role[]): GameState => {
     const given = { ...hints.given };
     for (const r of roles) given[r] = [...given[r], lines[given[r].length]!.text];
-    return { ...state, hints: { ...hints, given, asking: { kitchen: false, living: false } } };
+    return { ...state, hints: { ...hints, given, asking: { kitchen: false, living: false }, declined: null } };
   };
   if (!together) return give([role]);
-  const asking = { ...hints.asking, [role]: !hints.asking[role] };
-  return asking.kitchen && asking.living ? give(['kitchen', 'living']) : { ...state, hints: { ...hints, asking } };
+  const asking = { ...hints.asking, [role]: true };
+  return asking.kitchen && asking.living ? give(['kitchen', 'living']) : { ...state, hints: { ...hints, asking, declined: null } };
+}
+
+/** Say no to the partner, or take back one's own request. */
+export function decline(state: GameState, role: Role): GameState {
+  const { asking } = state.hints;
+  const other = otherRole(role);
+  if (!asking[role] && !asking[other]) return state;
+  return { ...state, hints: { ...state.hints, asking: { kitchen: false, living: false }, declined: asking[other] ? role : null } };
 }

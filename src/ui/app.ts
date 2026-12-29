@@ -93,7 +93,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   const game = el('div', { className: 'game' }, stage, bar);
   parent.append(game);
   const radio = createRadio(game, () => session, roomCode === null, (muted) => scene?.setMuted?.(muted));
-  const hints = createHints(game, () => session?.dispatch({ type: 'hint/ask' }));
+  const hints = createHints(game, (type) => session?.dispatch({ type }));
 
   let scene: Scene | null = null;
   let session: Session | null = null;

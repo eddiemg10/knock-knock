@@ -4,7 +4,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 
 type Message =
   | { t: 'hello'; v: number; token: string }
@@ -96,7 +96,9 @@ function voiceLink(transport: Transport, events: SessionEvents) {
 function describe(intent: Intent, role: Role, { breakers, opening }: GameState): string {
   switch (intent.type) {
     case 'hint/ask':
-      return 'hint';
+      return 'hint yes';
+    case 'hint/decline':
+      return 'hint no';
     case 'door/knock':
       return 'knock';
     case 'tin/turn':

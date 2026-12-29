@@ -29,6 +29,7 @@ export function tick(state: GameState, now: number): GameState {
 const ROOM: Record<Intent['type'], Role | 'either'> = {
   'door/knock': 'either',
   'hint/ask': 'either',
+  'hint/decline': 'either',
   'tin/turn': 'either',
   'tin/try': 'either',
   'panel/unlock': 'living',
@@ -42,6 +43,8 @@ function step(state: GameState, role: Role, intent: Intent, now: number): Partia
   switch (intent.type) {
     case 'hint/ask':
       return hints.ask(state, role);
+    case 'hint/decline':
+      return hints.decline(state, role);
     case 'door/knock':
       return { opening: opening.knock(state.opening, role, now) };
     case 'tin/turn':

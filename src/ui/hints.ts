@@ -1,75 +1,145 @@
 import { HINTS, canAsk } from '../core/hints';
 import { otherRole, type HintState, type Role } from '../core/types';
+import { settings } from '../scene/settings';
+import { onTouchChange, usingTouch } from '../scene/touch';
 
 const LANTERN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0M7 8h10l1 10H6zM5 21h14M7 5h10v3H7zM12 11c-2 2-1.6 4 0 4s2-2 0-4z"/></svg>';
 
 /**
- * The hint button. It does not exist until time unlocks a hint, and it never
- * opens by itself. The same press asks, takes a request back, opens and closes.
+ * The hint button and its card. The button does not exist until time unlocks a
+ * hint. It only opens and closes the card, so it can never spend a hint: a new
+ * line always takes a separate yes, and lines already given can be reread freely.
+ * The card opens by itself for one thing only, the partner's request, because
+ * that one needs an answer.
  */
-export function createHints(root: HTMLElement, ask: () => void) {
-  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'hint', hidden: true, title: 'H' });
+export function createHints(root: HTMLElement, send: (type: 'hint/ask' | 'hint/decline') => void) {
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string) => Object.assign(document.createElement(tag), { className });
+  const button = Object.assign(make('button', 'hint'), { type: 'button', hidden: true, title: 'H' });
   button.innerHTML = LANTERN; // our own drawing
-  const card = Object.assign(document.createElement('div'), { className: 'hint-card', hidden: true });
+  const card = make('div', 'hint-card');
+  card.hidden = true;
   card.setAttribute('role', 'status');
-  const note = Object.assign(document.createElement('p'), { className: 'hint-ask', hidden: true });
-  note.setAttribute('role', 'status');
-  const box = Object.assign(document.createElement('div'), { className: 'hints' });
-  box.append(card, note, button);
+  const lines = make('div', 'hint-lines');
+  const question = make('div', 'hint-ask');
+  const words = make('p', '');
+  const yes = Object.assign(make('button', 'yes'), { type: 'button' });
+  const no = Object.assign(make('button', 'no'), { type: 'button' });
+  const buttons = make('div', '');
+  buttons.append(yes, no);
+  question.append(words, buttons);
+  card.append(lines, question);
+  const box = make('div', 'hints');
+  box.append(card, button);
   root.append(box);
 
   let state: HintState | null = null;
   let role: Role = 'living';
   let open = false;
 
+  const now = () => {
+    const other = otherRole(role);
+    return {
+      given: state?.given[role] ?? [],
+      fresh: state !== null && canAsk({ hints: state }, role),
+      mine: state?.asking[role] ?? false,
+      theirs: state?.asking[other] ?? false,
+      refused: state?.declined === other,
+      together: state?.puzzle ? HINTS[state.puzzle].together : false,
+    };
+  };
+
   const draw = () => {
-    if (!state) return;
-    const given = state.given[role];
-    const fresh = canAsk({ hints: state }, role);
-    const mine = state.asking[role];
-    const theirs = state.asking[otherRole(role)];
+    const { given, fresh, mine, theirs, refused, together } = now();
     button.hidden = !fresh && !given.length;
-    if (!given.length) open = false;
+    if (button.hidden) open = false;
     card.hidden = !open;
-    note.hidden = open || !(mine || theirs);
-    note.textContent = mine ? 'Waiting for the other player to want a hint too.' : 'The other player would like a hint. Agree?';
+    card.classList.toggle('called', theirs);
+    question.hidden = !fresh;
+    yes.hidden = mine;
+    const want = given.length ? 'Do you want the next hint?' : 'Do you want a hint?';
+    words.textContent = !fresh
+      ? ''
+      : mine
+        ? 'You asked for a hint. Waiting for their answer.'
+        : theirs
+          ? 'The other player wants a hint. Do you want it too?'
+          : refused
+            ? 'The other player would like to keep trying. Ask again?'
+            : together
+              ? `${want} You both have to say yes.`
+              : want;
+    const key = (letter: string) => (usingTouch() ? '' : ` (${letter})`);
+    yes.textContent = `Yes${key('Y')}`;
+    no.textContent = `${mine ? 'Take it back' : 'Not yet'}${key('N')}`;
     button.classList.toggle('open', open);
     button.classList.toggle('fresh', fresh && !mine && !theirs);
     button.classList.toggle('waiting', mine);
-    button.classList.toggle('wanted', theirs && !mine);
-    const together = state.puzzle !== null && HINTS[state.puzzle].together;
-    button.setAttribute(
-      'aria-label',
-      open ? 'Put the hint away' : mine ? 'Take back the request for a hint' : theirs ? 'Agree to a hint' : fresh ? (together ? 'Ask for a hint together' : 'Get a hint') : 'Show the hint again',
-    );
+    button.classList.toggle('wanted', theirs);
+    button.setAttribute('aria-expanded', String(open));
+    button.setAttribute('aria-label', open ? 'Close the hints' : theirs ? 'The other player wants a hint' : 'Hints');
   };
-  const press = () => {
-    if (!state || button.hidden) return;
-    if (open) open = false;
-    else if (canAsk({ hints: state }, role)) ask();
-    else open = true;
+  const toggle = () => {
+    if (button.hidden) return;
+    open = !open;
     draw();
   };
-  button.onclick = () => {
-    press();
-    button.blur(); // so Enter and Space go back to the game
+  const answer = (agree: boolean) => {
+    const { given, fresh, mine, theirs } = now();
+    if (!open || !fresh || (agree && mine)) return;
+    if (agree) send('hint/ask');
+    else {
+      if (mine || theirs) send('hint/decline');
+      open = given.length > 0 && theirs; // back to the line they were reading, if any
+      draw();
+    }
   };
-  // A key as well, because a first-person scene captures the mouse.
+  // Leaving focus on a button would make Enter and Space press it again instead of playing.
+  const press = (node: HTMLButtonElement, run: () => void) => {
+    node.onclick = () => {
+      node.blur();
+      run();
+    };
+  };
+  press(button, toggle);
+  press(yes, () => answer(true));
+  press(no, () => answer(false));
+  // Keys as well, because a first-person scene captures the mouse.
   const onKey = (event: KeyboardEvent) => {
-    if (event.key.toLowerCase() === 'h' && !event.repeat && !event.ctrlKey && !event.metaKey && !(event.target instanceof HTMLInputElement)) press();
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target instanceof HTMLInputElement) return;
+    const key = event.key.toLowerCase();
+    if (key === 'h') toggle();
+    else if (key === 'y') answer(true);
+    else if (key === 'n') answer(false);
   };
   window.addEventListener('keydown', onKey);
+  const offTouch = onTouchChange(draw);
+
+  /** The partner may be looking anywhere, so their request makes a small sound too. */
+  const call = () => {
+    const rustle = new Audio(`${import.meta.env.BASE_URL}assets/sfx/paper_pick.mp3`);
+    rustle.volume = settings.volume;
+    void rustle.play().catch(() => undefined);
+  };
 
   return {
     apply(next: HintState, as: Role, initial: boolean) {
-      const before = state?.given[role].length ?? 0;
+      const before = now();
       state = next;
       role = as;
-      const lines = next.given[role];
-      if (lines.length > before && !initial) open = true;
-      card.replaceChildren(...lines.map((text) => Object.assign(document.createElement('p'), { textContent: text })));
+      const after = now();
+      if (after.theirs && !before.theirs) {
+        open = true;
+        call();
+      }
+      // The request was taken back, so nothing is left to answer.
+      if (before.theirs && !after.theirs && !after.given.length) open = false;
+      if (!initial && (after.given.length > before.given.length || (after.refused && !before.refused))) open = true;
+      lines.replaceChildren(...after.given.map((text) => Object.assign(document.createElement('p'), { textContent: text })));
       draw();
     },
-    close: () => window.removeEventListener('keydown', onKey),
+    close() {
+      window.removeEventListener('keydown', onKey);
+      offTouch();
+    },
   };
 }

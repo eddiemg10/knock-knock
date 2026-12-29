@@ -213,13 +213,17 @@ async function opening(browser, base) {
   await Promise.all([a.context.close(), b.context.close()]);
 }
 
+const phone = { viewport: { width: 390, height: 844 }, isMobile: true };
 async function hints(browser, base) {
   const a = await newPlayer(browser, 'A4');
   const b = await newPlayer(browser, 'B4');
   const icon = (page) => page.locator('.hint:visible');
   const card = (page, text) => page.locator('.hint-card:visible', { hasText: text });
   const h = (page) => page.keyboard.press('h');
-  await step('14 opening hints: each player alone, only after the wait, and they can be put away', async () => {
+  const y = (page) => page.keyboard.press('y');
+  const n = (page) => page.keyboard.press('n');
+  const none = async (page) => assert.equal(await card(page, '').count(), 0, 'no card');
+  await step('14 opening hints: alone, only after the wait, behind a yes, and rereadable', async () => {
     await a.page.goto(`${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
@@ -229,13 +233,24 @@ async function hints(browser, base) {
     await h(a.page);
     assert.equal(await icon(a.page).count(), 0, 'nothing yet');
     await Promise.all([icon(a.page).waitFor(), icon(b.page).waitFor()]);
+    await y(a.page);
+    await none(a.page); // yes means nothing until the question is on screen
+    await h(a.page);
+    await card(a.page, 'Do you want a hint?').waitFor();
+    assert.equal(await card(a.page, 'decorations').count(), 0, 'not without a yes');
+    await n(a.page);
+    await none(a.page);
+    await h(a.page);
+    await y(a.page);
+    await card(a.page, 'decorations').waitFor();
+    await none(b.page);
+    await h(a.page);
+    await none(a.page);
     await h(a.page);
     await card(a.page, 'decorations').waitFor();
-    assert.equal(await card(b.page, '').count(), 0, 'the other player sees nothing');
     await h(a.page);
-    assert.equal(await card(a.page, '').count(), 0, 'put away');
   });
-  await step('15 breaker hints: both have to agree', async () => {
+  await step('15 breaker hints: the partner is always asked, can say no, and both get the line', async () => {
     const [codeA, codeB] = [await codeFor(a.page, b.page), await codeFor(b.page, a.page)];
     await openTin(a.page, codeA);
     await openTin(b.page, codeB);
@@ -244,14 +259,50 @@ async function hints(browser, base) {
     await a.page.locator('[data-cover]').click();
     await Promise.all([icon(a.page).waitFor(), icon(b.page).waitFor()]);
     await h(a.page);
-    await b.page.locator('.hint.wanted').waitFor();
+    await none(b.page); // looking at the question is not asking
+    await y(a.page);
+    await card(b.page, 'The other player wants a hint').waitFor();
+    await card(a.page, 'Waiting for their answer').waitFor();
+    await n(b.page);
+    await none(b.page);
+    await card(a.page, 'would like to keep trying').waitFor();
+    await y(a.page);
+    await card(b.page, 'The other player wants a hint').waitFor();
+    await n(a.page);
+    await card(b.page, 'The other player wants a hint').waitFor({ state: 'detached' });
     await h(a.page);
-    await b.page.locator('.hint:not(.wanted)').waitFor();
-    await h(a.page);
-    await b.page.locator('.hint.wanted').waitFor();
-    assert.equal(await card(a.page, '').count() + (await card(b.page, '').count()), 0, 'not until both agree');
-    await b.page.locator('.hint').click();
+    await y(a.page);
+    await card(b.page, 'The other player wants a hint').waitFor();
+    await b.page.reload();
+    await card(b.page, 'The other player wants a hint').waitFor(); // still asked after a reload
+    await b.page.getByRole('button', { name: 'Yes' }).click();
     await Promise.all([a, b].map(({ page }) => card(page, 'Grandma never wrote a note').waitFor()));
+  });
+  await step('16 the next request shows even while the partner still has the last hint open', async () => {
+    await Promise.all([a, b].map(({ page }) => card(page, 'Do you want the next hint?').waitFor()));
+    await y(a.page);
+    await card(b.page, 'The other player wants a hint').waitFor();
+    await y(b.page);
+    await Promise.all([a, b].map(({ page }) => card(page, 'hungry').waitFor()));
+  });
+  await step('17 the same by touch, on two phones', async () => {
+    const touch = { ...phone, hasTouch: true };
+    const [c, d] = [await newPlayer(browser, 'C5', touch), await newPlayer(browser, 'D5', touch)];
+    await c.page.goto(`${base}?text&skip`);
+    await c.page.getByRole('button', { name: 'Start in the living room' }).tap();
+    await says(c.page, 'Waiting for the other player');
+    await d.page.goto(c.page.url());
+    await Promise.all([playing(c.page), playing(d.page)]);
+    await c.page.locator('[data-switch="0"]').tap();
+    await icon(c.page).tap();
+    await c.page.getByRole('button', { name: 'Yes' }).tap();
+    await d.page.getByRole('button', { name: 'Yes' }).tap();
+    await Promise.all([c, d].map(({ page }) => card(page, 'Grandma never wrote a note').waitFor()));
+    await icon(d.page).tap();
+    await none(d.page);
+    await icon(d.page).tap();
+    await card(d.page, 'Grandma never wrote a note').waitFor();
+    await Promise.all([c.context.close(), d.context.close()]);
   });
   await Promise.all([a.context.close(), b.context.close()]);
 }
@@ -293,8 +344,8 @@ async function solve(living, kitchen) {
 }
 
 /** One person: their own browser context, so their own storage. */
-async function newPlayer(browser, name) {
-  const context = await browser.newContext();
+async function newPlayer(browser, name, options = {}) {
+  const context = await browser.newContext(options);
   // Keep hold of every peer connection, to check that the players really are connected through one.
   await context.addInitScript(() => {
     window.peerConnections = [];
