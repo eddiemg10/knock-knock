@@ -7,6 +7,7 @@ npm install
 npm run dev      # then open /?solo to play both rooms on one screen
 npm test
 npm run build
+npm run e2e      # two real browsers over WebRTC; needs a global Playwright
 ```
 
 ## How it fits together

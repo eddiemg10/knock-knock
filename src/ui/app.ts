@@ -98,6 +98,30 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     };
     return copy;
   };
+  /** Only the host has the log, so only the host is offered it. */
+  let save: HostSave | null = null;
+  const showSolved = () => {
+    const first = save?.log[0];
+    const won = save?.log.find((entry) => entry.did === 'knob LIT');
+    if (!first || !won) return;
+    const seconds = Math.round((won.at - first.at) / 1000);
+    const copy = el('button', { type: 'button' }, 'Copy play log');
+    copy.onclick = async () => {
+      const text = save!.log
+        .map((e) => `${((e.at - first.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`)
+        .join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = 'Copied';
+      } catch {
+        console.log(text);
+        copy.textContent = 'See the browser console';
+      }
+    };
+    const close = el('button', { type: 'button' }, 'Close');
+    close.onclick = () => say();
+    say(`Solved in ${Math.floor(seconds / 60)} min ${seconds % 60} s.`, copy, close);
+  };
   const show = (status: Status) => {
     if (status === 'playing') say();
     else if (status === 'waiting') say(`Waiting for the other player. Room ${roomCode}`, invite());
@@ -113,10 +137,13 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       if (!role) return;
       scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent) });
       scene.applyState(state, { initial });
+      if (state.breakers.solved && !wasSolved && !initial) showSolved();
+      wasSolved = state.breakers.solved;
     },
     onPose: (pose) => scene?.setRemotePlayer(pose),
   };
   let pendingRole: Role | null = null;
+  let wasSolved = false;
 
   const timer = setInterval(() => scene && session?.sendPose(scene.getPose()), POSE_INTERVAL_MS);
   window.addEventListener('pagehide', () => {
@@ -126,9 +153,15 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
 
   return {
     say,
-    host(transport: Transport, save: HostSave, onSave?: (save: HostSave) => void) {
-      pendingRole = save.role;
-      session = hostSession(transport, save, { ...events, onSave });
+    host(transport: Transport, from: HostSave, onSave?: (save: HostSave) => void) {
+      pendingRole = from.role;
+      session = hostSession(transport, from, {
+        ...events,
+        onSave(next) {
+          save = next;
+          onSave?.(next);
+        },
+      });
     },
     join(transport: Transport, token: string) {
       session = guestSession(transport, token, events);

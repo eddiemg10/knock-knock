@@ -10,17 +10,37 @@ export const ROLES: readonly Role[] = ['kitchen', 'living'];
 export const otherRole = (role: Role): Role => (role === 'kitchen' ? 'living' : 'kitchen');
 
 /** What a player asks for. The core decides whether anything comes of it. */
-export type Intent = { type: 'breaker/toggle'; index: number };
+export type Intent =
+  /** Living room. Switches are numbered 0 to 7, left to right. */
+  | { type: 'breaker/toggle'; index: number }
+  /** Living room. Send once the handle has been held for a full second. */
+  | { type: 'breaker/lift-main' }
+  /** Living room. Writes on the paper label over a switch. */
+  | { type: 'breaker/label'; index: number; text: string }
+  /** Kitchen. Ignored for three seconds after the last turn. */
+  | { type: 'stove/turn-knob' };
+
+export type DeviceId = 'radio' | 'kettle' | 'pendant' | 'fridge' | 'fan' | 'toaster';
+
+/** What came of turning the stove knob. LIT is the win. */
+export type KnobResult = 'DEAD' | 'NO_POWER' | 'NO_FAN' | 'BURNT' | 'TOO_LITTLE' | 'TOO_MUCH' | 'LIT';
 
 export interface BreakersState {
-  /** Panel switches in the living room, left to right. true = on. */
+  /** The main handle: true = up. */
+  main: boolean;
+  /** Panel switches, left to right. They keep their position through a trip. */
   switches: boolean[];
-  /** Things in the kitchen that currently have power, by appliance id. */
-  powered: Record<string, boolean>;
-  /** true while the main fuse is out. */
-  fuseOut: boolean;
-  /** Goes up by one on every trip, so a trip is never missed or replayed. */
+  /** What the living room wrote on each switch. Never draw these in the kitchen. */
+  labels: string[];
+  /** Kitchen devices running right now. Never draw these in the living room. */
+  powered: Record<DeviceId, boolean>;
+  /** Where the needle rests. Can pass 20 after the win. Never draw this in the kitchen. */
+  load: number;
+  /** Goes up by one each time the main drops. */
   trips: number;
+  /** `turns` goes up by one per turn; play `result` when it changes. `at` is the host's clock. */
+  knob: { turns: number; result: KnobResult | null; at: number };
+  /** The stove is lit, for good. */
   solved: boolean;
 }
 

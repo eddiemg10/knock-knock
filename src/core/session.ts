@@ -29,7 +29,34 @@ export interface HostSave {
   state: GameState;
   /** Identifies the guest who owns the other seat, so a reload keeps it. */
   guestToken: string | null;
+  /** Everything both players did, for looking back at a playtest. */
+  log: LogEntry[];
 }
+
+export interface LogEntry {
+  at: number;
+  by: Role;
+  did: string;
+  main: boolean;
+  load: number;
+  trips: number;
+}
+
+const logEntry = (by: Role, intent: Intent, { breakers }: GameState): LogEntry => ({
+  at: Date.now(),
+  by,
+  did:
+    intent.type === 'breaker/toggle'
+      ? `switch ${intent.index + 1} ${breakers.switches[intent.index] ? 'on' : 'off'}`
+      : intent.type === 'breaker/label'
+        ? `label ${intent.index + 1} "${breakers.labels[intent.index]}"`
+        : intent.type === 'stove/turn-knob'
+          ? `knob ${breakers.knob.result}`
+          : 'lift main',
+  main: breakers.main,
+  load: breakers.load,
+  trips: breakers.trips,
+});
 
 export interface Session {
   readonly role: Role | null;
@@ -45,13 +72,15 @@ export interface Session {
 export function hostSession(transport: Transport, save: HostSave, events: SessionEvents): Session {
   let { state, guestToken } = save;
   const { role } = save;
+  const log = [...save.log];
   let guest: string | null = null;
 
   const post = (message: Message, peer: string) => transport.send(message, peer);
-  const persist = () => events.onSave?.({ role, state, guestToken });
+  const persist = () => events.onSave?.({ role, state, guestToken, log });
   const run = (by: Role, intent: Intent) => {
-    const next = reduce(state, by, intent);
+    const next = reduce(state, by, intent, Date.now());
     if (next === state) return;
+    log.push(logEntry(by, intent, next));
     state = next;
     persist();
     if (guest) post({ t: 'state', state }, guest);
@@ -103,8 +132,10 @@ export function guestSession(transport: Transport, token: string, events: Sessio
       role = message.role;
       events.onStatus('playing');
       events.onState(message.state, true);
-    } else if (message?.t === 'refused' && !host) events.onStatus(message.reason);
-    else if (peer === host && message?.t === 'state') events.onState(message.state, false);
+    } else if (message?.t === 'refused' && !host) {
+      events.onStatus(message.reason);
+      transport.close(); // or this tab could take the seat while the host reloads
+    } else if (peer === host && message?.t === 'state') events.onState(message.state, false);
     else if (peer === host && message?.t === 'pose') events.onPose(message.pose);
   });
   transport.onLeave((peer) => {
@@ -125,4 +156,4 @@ export function guestSession(transport: Transport, token: string, events: Sessio
   };
 }
 
-export const newHostSave = (role: Role): HostSave => ({ role, state: initialState(), guestToken: null });
+export const newHostSave = (role: Role): HostSave => ({ role, state: initialState(), guestToken: null, log: [] });

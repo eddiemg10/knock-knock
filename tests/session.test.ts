@@ -44,12 +44,14 @@ test('a guest intent runs on the host and both sides end up equal', async () => 
   expect(g.seen.initial.at(-1)).toBe(false);
 });
 
-test('the kitchen cannot flip the living room switches', async () => {
+test('the kitchen can turn the knob but not flip the switches', async () => {
   const [a] = loopbackPair();
   const h = recorder();
   const host = hostSession(a, newHostSave('kitchen'), h.events);
   host.dispatch({ type: 'breaker/toggle', index: 0 });
   expect(h.seen.states).toHaveLength(1);
+  host.dispatch({ type: 'stove/turn-knob' });
+  expect(h.seen.states.at(-1)!.breakers.knob.result).toBe('DEAD');
 });
 
 test('a host reload carries on from the save', () => {
