@@ -1,6 +1,7 @@
 import { usingTouch } from '../scene/touch';
 import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
+import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
 import { FRIDGE_HINT } from '../puzzles/breakers';
@@ -53,10 +54,16 @@ export function startApp(app: HTMLElement) {
 /** `?skip` starts at the breakers. */
 const skipping = () => new URLSearchParams(location.search).has('skip');
 
+/** Every new game gets its own answers. `?seed=` replays a known game, for tests and bug reports. */
+function chosenSeed() {
+  const asked = new URLSearchParams(location.search).get('seed');
+  return asked && /^\d{1,10}$/.test(asked) ? Number(asked) >>> 0 : newSeed();
+}
+
 function showLobby(app: HTMLElement) {
   const create = (role: Role) => {
     const code = newCode();
-    store.set(`host:${code}`, newHostSave(role, skipping()));
+    store.set(`host:${code}`, newHostSave(role, chosenSeed(), skipping()));
     location.hash = code; // the hashchange reload starts the game
   };
   const input = el('input', { name: 'code', placeholder: 'Code or link', autocomplete: 'off', required: true });
@@ -132,9 +139,10 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
     const seconds = Math.round((won.at - first.at) / 1000);
     const copy = el('button', { type: 'button' }, 'Copy play log');
     copy.onclick = async () => {
-      const text = save!.log
-        .map((e) => `${((e.at - first.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`)
-        .join('\n');
+      const text = [
+        `game ${save!.state.seed}`,
+        ...save!.log.map((e) => `${((e.at - first.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`),
+      ].join('\n');
       try {
         await navigator.clipboard.writeText(text);
         copy.textContent = 'Copied';
@@ -230,7 +238,7 @@ async function playOnline(app: HTMLElement, code: string) {
   const hostKey = `host:${code}`;
   let save = store.get<HostSave>(hostKey);
   // After an update an old save can't be read, but the room and the chosen side still stand.
-  if (save && save.v !== PROTOCOL) save = newHostSave(save.role, skipping());
+  if (save && save.v !== PROTOCOL) save = newHostSave(save.role, chosenSeed(), skipping());
   const token = store.get<string>('token') ?? crypto.randomUUID();
   if (!save) store.set('token', token);
 
@@ -293,6 +301,6 @@ function playSolo(app: HTMLElement) {
   const board = el('div', { className: 'solo' });
   app.replaceChildren(board);
   const [a, b] = loopbackPair();
-  mountPlayer(board, null).host(a, newHostSave('living', skipping()));
+  mountPlayer(board, null).host(a, newHostSave('living', chosenSeed(), skipping()));
   mountPlayer(board, null).join(b, 'solo');
 }

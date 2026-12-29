@@ -4,7 +4,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 
 type Message =
   | { t: 'hello'; v: number; token: string }
@@ -268,4 +268,10 @@ export function guestSession(transport: Transport, token: string, events: Sessio
   };
 }
 
-export const newHostSave = (role: Role, skipOpening = false): HostSave => ({ v: PROTOCOL, role, state: skipOpening ? skippedState() : initialState(), guestToken: null, log: [] });
+export const newHostSave = (role: Role, seed: number, skipOpening = false): HostSave => ({
+  v: PROTOCOL,
+  role,
+  state: (skipOpening ? skippedState : initialState)(seed),
+  guestToken: null,
+  log: [],
+});

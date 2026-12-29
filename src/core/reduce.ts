@@ -1,10 +1,16 @@
+import { variantFor as breakersFor } from '../puzzles/breaker-variants';
 import * as breakers from '../puzzles/breakers';
 import * as opening from '../puzzles/opening';
 import type { GameState, Intent, Role } from './types';
 
-export const initialState = (): GameState => ({ opening: opening.initial(), breakers: breakers.initial() });
+/** The answers are worked out once, here, and travel inside the state, so two browsers can never disagree on them. */
+export const initialState = (seed: number): GameState => ({
+  seed,
+  opening: opening.initial(opening.variantFor(seed)),
+  breakers: breakers.initial(breakersFor(seed)),
+});
 /** Starts at the breakers, with the opening already solved. */
-export const skippedState = (): GameState => ({ ...initialState(), opening: opening.solved() });
+export const skippedState = (seed: number): GameState => ({ ...initialState(seed), opening: opening.solved(opening.variantFor(seed)) });
 
 /** When the game next changes by itself, or null. The host sets a timer for it and calls `tick`. */
 export const nextTick = (state: GameState): number | null => state.breakers.surgeUntil;
