@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { CIRCUITS, DIAL_MAX, GREEN, WRITING } from '../puzzles/breakers';
+import { DIAL_MAX, GREEN, WRITING } from '../puzzles/breakers';
 
 const HAND = '600 48px Caveat, "Segoe Print", cursive';
 const PRINT = '"Copperplate", "Copperplate Gothic Light", Georgia, serif';
@@ -219,9 +219,8 @@ export function panelProps(switchX: readonly number[]) {
   plate.position.set(0.94, 1.18, -2.488);
   group.add(plate);
 
-  CIRCUITS.forEach(({ burnt }, i) => {
-    if (!burnt) return;
-    const scorch = new THREE.Mesh(
+  const scorch = (() => {
+    const mark = new THREE.Mesh(
       new THREE.PlaneGeometry(0.105, 0.17),
       new THREE.MeshStandardMaterial({
         map: canvas(256, 416, (c) => {
@@ -245,9 +244,15 @@ export function panelProps(switchX: readonly number[]) {
         polygonOffsetFactor: -4,
       }),
     );
-    scorch.position.set(switchX[i]!, 1.465, -2.4585);
-    group.add(scorch);
-  });
+    mark.position.set(0, 1.465, -2.4585);
+    group.add(mark);
+    return mark;
+  })();
+  /** Puts the burn mark behind this switch. */
+  const burn = (index: number) => {
+    scorch.visible = index >= 0;
+    scorch.position.x = switchX[index] ?? 0;
+  };
 
   // Round tags in a plain face, so a switch's number is never taken for a reading on the dial.
   switchX.forEach((x, i) => {
@@ -292,7 +297,7 @@ export function panelProps(switchX: readonly number[]) {
     write('');
     return { mesh, write };
   });
-  return { group, needle, low, high, plate, labels };
+  return { group, needle, low, high, plate, labels, burn };
 }
 
 /** Handwriting has to be loaded before it is drawn on a canvas. Never rejects. */

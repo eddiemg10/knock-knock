@@ -8,6 +8,7 @@ import type { GameState, Intent, Pose, Role } from '../core/types';
 export interface SceneOptions {
   role: Role;
   onIntent(intent: Intent): void;
+  onToggleMute?(): void;
 }
 
 export interface Scene {
@@ -19,6 +20,7 @@ export interface Scene {
   /** The other player's position, or null when they are not connected. */
   setRemotePlayer(pose: Pose | null): void;
   getPose(): Pose;
+  setMuted?(muted: boolean): void;
   dispose(): void;
 }
 

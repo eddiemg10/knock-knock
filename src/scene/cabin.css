@@ -48,3 +48,6 @@
 .cabin { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .touch .cabin-help { width: max-content; bottom: calc(1.4rem + env(safe-area-inset-bottom)); }
 @media (max-width: 760px) { .touch .cabin-help { bottom: calc(12.5rem + env(safe-area-inset-bottom)); } }
+.cabin-closer { display: none; }
+.touch .cabin-closer { display: block; position: absolute; z-index: 4; right: calc(1rem + env(safe-area-inset-right)); bottom: calc(5rem + env(safe-area-inset-bottom)); min-height: 44px; border: 0; border-radius: 99px; background: #15120fb0; font-size: .9rem; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.touch .cabin-closer.on { opacity: 1; pointer-events: auto; }

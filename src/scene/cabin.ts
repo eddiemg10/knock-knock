@@ -64,9 +64,23 @@ const activate = (id: symbol) => {
 
 const div = (className: string, text = '') => Object.assign(document.createElement('div'), { className, textContent: text });
 /** Exponential approach that behaves the same at any frame rate. */
+/** What each switch feeds in this game. */
+const circuitsOf = (_state: BreakersState | null) => CIRCUITS;
+
+interface Spot {
+  at: THREE.Vector3;
+  w: number;
+  h: number;
+  normal: THREE.Vector3;
+  /** How far above its middle the eye goes. */
+  rise: number;
+  box: THREE.Box3;
+}
+
+const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
-export const createCabinScene: CreateScene = (container, { role, onIntent }) => {
+export const createCabinScene: CreateScene = (container, { role, onIntent, onToggleMute }) => {
   const id = Symbol(role);
   if (active === null) active = id;
 
@@ -83,13 +97,15 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   container.append(root);
 
   const settingsBox = settingsPanel();
+  const closer = Object.assign(document.createElement('button'), { type: 'button', className: 'cabin-closer' });
+  closer.onclick = () => (spot || zoomed ? stand() : inspect(spotAt()));
 
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = role === 'kitchen' ? 1.75 : 1.15;
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute('aria-label', role === 'kitchen' ? 'The kitchen' : 'The living room');
-  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, loading, settingsBox);
+  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, closer, loading, settingsBox);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d14);
@@ -119,10 +135,19 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   let yaw = 0;
   let pitch = 0;
   let zoomed = false;
+  /** Leaning in: 0 standing, 1 with the eye at the spot. */
+  let lean = 0;
+  let spot: Spot | null = null;
+  const eyeAt = new THREE.Vector3();
+  /** A turn of the head still to be made, on top of whatever the player does. */
+  const turn = { yaw: 0, pitch: 0 };
+  let before: { yaw: number; pitch: number } | null = null;
+  const spots: Spot[] = [];
   let bob = 0;
   let lastStep = 0;
   const keys = new Set<string>();
   const feet = new THREE.Vector3();
+  let muted = false;
   const locked = () => document.pointerLockElement === renderer.domElement;
   const cursor = new THREE.Vector2();
   const ray = new THREE.Raycaster();
@@ -269,6 +294,56 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   };
   const place = (event: PointerEvent) => onScreen(event.clientX, event.clientY, cursor);
 
+  /** The smallest thing worth a closer look in the middle of the view, if it is not far away. */
+  const spotAt = () => {
+    ray.setFromCamera(locked() || usingTouch() ? middle : cursor, camera);
+    const hit = new THREE.Vector3();
+    let best: Spot | null = null;
+    for (const s of spots)
+      if (ray.ray.intersectBox(s.box, hit) && hit.distanceTo(camera.position) < 3.6 && (!best || s.w * s.h < best.w * best.h)) best = s;
+    return best;
+  };
+  /** Lean in and look at it squarely. With nothing there, just narrow the view. */
+  const inspect = (to: Spot | null) => {
+    if (spot || zoomed || !sheet.hidden || editor) return;
+    if (!to) {
+      zoomed = true;
+      return;
+    }
+    spot = to;
+    before = { yaw, pitch };
+    const tall = Math.tan(THREE.MathUtils.degToRad((camera.aspect < 1 ? 74 : 62) / 2));
+    const far = Math.max(0.42, (to.h / 2 / tall) * 1.25, (to.w / 2 / (tall * camera.aspect)) * 1.12);
+    eyeAt.copy(to.at).addScaledVector(to.normal, far).setY(to.at.y + to.rise);
+    face(Math.atan2(eyeAt.x - to.at.x, eyeAt.z - to.at.z), Math.atan2(to.at.y - eyeAt.y, far));
+  };
+  const face = (toYaw: number, toPitch: number) => {
+    turn.yaw = THREE.MathUtils.euclideanModulo(toYaw - yaw + Math.PI, Math.PI * 2) - Math.PI;
+    turn.pitch = toPitch - pitch;
+  };
+  const stand = () => {
+    zoomed = false;
+    if (!spot) return;
+    spot = null;
+    if (before) face(before.yaw, before.pitch);
+  };
+  const addSpot = (at: THREE.Vector3, w: number, h: number, facing: 'south' | 'west' | 'east', rise = 0) => {
+    const normal = { south: vec(0, 0, 1), west: vec(-1, 0, 0), east: vec(1, 0, 0) }[facing];
+    const size = facing === 'south' ? vec(w, h, 0.16) : vec(0.16, h, w);
+    spots.push({ at: at.clone(), w, h, normal, rise, box: new THREE.Box3().setFromCenterAndSize(at, size) });
+  };
+  // Mouse events, because with one button already down the browser sends no pointer event for the second.
+  const onButton = (event: MouseEvent) => {
+    if (event.button === 2) inspect(spotAt());
+    else if (event.button === 0 && event.buttons & 2) aim()?.press();
+  };
+  const onButtonUp = (event: MouseEvent) => {
+    if (event.button === 2) stand();
+    if (event.button === 0) releaseHold();
+  };
+  renderer.domElement.addEventListener('mousedown', onButton);
+  window.addEventListener('mouseup', onButtonUp);
+
   /** What a fingertip is on: exactly under it, or failing that, just beside it. */
   const under = (x: number, y: number) => {
     let found = aim(onScreen(x, y));
@@ -304,7 +379,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       if (beyond) say('Step closer');
     },
     look: (dx, dy) => look(dx, dy, (3.2 * THREE.MathUtils.degToRad(62)) / Math.max(320, renderer.domElement.clientHeight)),
-    zoom: (near) => (zoomed = near),
+    zoom: (near) => (near ? inspect(spotAt()) : stand()),
   });
   renderer.domElement.addEventListener('pointerdown', (event) => {
     settingsBox.open = false;
@@ -323,11 +398,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     audio.resume();
     renderer.domElement.focus();
     place(event);
-    if (event.button === 2) {
-      zoomed = true;
-      return;
-    }
-    if (event.button !== 0) return;
+    if (event.button !== 0) return; // the right button has its own handler below
     drag = { x: event.clientX, y: event.clientY, moved: 0, fresh };
     if (locked()) aim()?.press();
     else {
@@ -336,7 +407,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     }
     if (!taught.has('walk')) {
       taught.add('walk');
-      setHelp('WASD to walk. Right-click to look closer. Esc for settings.');
+      setHelp('WASD to walk. Hold right-click to look closer. Esc for settings.');
       clearTimeout(helpTimer);
       helpTimer = window.setTimeout(() => setHelp(''), 5000);
     } else if (help.textContent === LOOK) setHelp('');
@@ -359,7 +430,6 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       if (active === id) audio.resume();
       return;
     }
-    if (event.button === 2) zoomed = false;
     drag = null;
     releaseHold();
   };
@@ -381,7 +451,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   const onBlur = () => {
     keys.clear();
     fingers.drop();
-    zoomed = false;
+    stand();
     releaseHold();
   };
   const onLock = () => root.classList.toggle('idle', !locked());
@@ -402,7 +472,6 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   document.addEventListener('pointerlockchange', onLock);
 
   // --- the rooms ------------------------------------------------------------
-  const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   const addTarget = (at: THREE.Vector3, size: [number, number, number], prompt: string | (() => string), press: () => void) => {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial());
     hit.visible = false; // the raycaster still sees it
@@ -460,6 +529,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     addTarget(props.stoveCard.position, [0.27, 0.22, 0.05], 'Read the card', () => read('stove', WRITING.stove));
     addTarget(props.fridgeNote.position, [0.26, 0.2, 0.05], 'Read the note', () => read('fridge', WRITING.fridge));
     addTarget(props.hoodNote.position, [0.14, 0.14, 0.05], 'Read the note', () => read('hood', WRITING.hood));
+    addSpot(props.stoveCard.position, 0.36, 0.3, 'south');
+    addSpot(props.fridgeNote.position, 0.34, 0.28, 'south');
+    addSpot(props.hoodNote.position, 0.18, 0.18, 'south');
+    addSpot(vec(0.02, 0.84, -1.35), 0.95, 0.3, 'south', 0.12);
     let twist = 0;
     addTarget(vec(0.175, 0.826, -1.35), [0.1, 0.1, 0.09], () => (shown?.solved ? '' : 'Turn the stove on'), () => {
       if (shown?.solved) return;
@@ -541,7 +614,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     return {
       apply(state, previous) {
         hint = state.fridgeHint;
-        const nowFeeds = CIRCUITS.filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
+        const nowFeeds = circuitsOf(state).filter((c, i) => c.feeds === 'stove' && state.switches[i]).length;
         if (previous && feeds !== null && nowFeeds !== feeds)
           if (nowFeeds > feeds) audio.play('fuse_reset', { position: at.stove, gain: 0.8, rate: 0.7 });
           else audio.play('switch_off', { position: at.stove, gain: 0.5, rate: 1.1 });
@@ -627,6 +700,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
         onIntent({ type: 'breaker/toggle', index }));
       addTarget(props.labels[index]!.mesh.position, [0.056, 0.036, 0.02], 'Write a label', () => editLabel(index));
     });
+    addSpot(vec(1.66, 1.45, -2.38), 0.86, 0.56, 'south');
+    addSpot(vec(props.plate.position.x, props.plate.position.y + 0.2, -2.42), 0.52, 0.74, 'south');
     addTarget(props.plate.position, [0.48, 0.2, 0.04], '', () => read('plate', WRITING.plate));
     addTarget(vec(handle.position.x, 1.45, -2.36), [0.13, 0.27, 0.12], () => (shown?.main ? '' : HOLD), () => {
       if (shown?.main) return;
@@ -656,7 +731,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     spark.visible = false;
     scene.add(spark);
     const velocity = Array.from({ length: 30 }, () => vec(0, 0, 0));
-    const burnt = CIRCUITS.findIndex((c) => c.burnt);
+    let burnt = -1;
     const smoke = Array.from({ length: 4 }, (_, i) => {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff(), transparent: true, depthWrite: false, opacity: 0, color: 0x8a8480 }));
       s.userData.t = i / 4;
@@ -677,6 +752,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       apply(state, previous) {
         clearTimeout(timer);
         warning = state.warning;
+        burnt = circuitsOf(state).findIndex((c) => c.burnt);
+        props.burn(burnt);
         state.switches.forEach((on, i) => {
           if (previous && previous.switches[i] !== on) audio.play(on ? 'switch_on' : 'switch_off', { position: levers[i]!.position });
         });
@@ -837,7 +914,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     yaw = roomInfo.spawn.yaw;
     ambience();
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light) : makeLiving(gltf.scene, light);
-    opening = createOpening({ role, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent });
+    opening = createOpening({ role, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot });
+    if (muted) opening.setMuted(true);
     if (waiting) {
       opening.apply(waiting.opening, true);
       room.apply(waiting.breakers, null);
@@ -905,9 +983,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     last = now;
     if (!room) return;
     time.value += dt;
+    const walking = fingers.stick.x || fingers.stick.y || [...keys].some((k) => /^(Key[WASD]|Arrow)/.test(k));
+    if (walking && active === id) stand();
     if (active === id) walk(dt);
     if (fingers.stick.x || fingers.stick.y) {
-      zoomed = false;
       taught.add('walk');
       root.classList.remove('new');
     }
@@ -915,6 +994,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     camera.fov = ease(camera.fov, zoomed ? 26 : wide, 11, dt);
     camera.updateProjectionMatrix();
     camera.position.set(feet.x, EYE + Math.sin(bob * 8.7) * 0.012, feet.z);
+    lean = ease(lean, spot ? 1 : 0, 9, dt);
+    camera.position.lerp(eyeAt, lean);
+    const part = 1 - Math.exp(-10 * dt);
+    yaw += turn.yaw * part;
+    pitch += turn.pitch * part;
+    turn.yaw -= turn.yaw * part;
+    turn.pitch -= turn.pitch * part;
     camera.rotation.set(pitch, yaw, 0);
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
@@ -939,6 +1025,12 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
         }
       }
       renderer.domElement.style.cursor = hovered ? 'pointer' : '';
+    }
+    if (usingTouch()) {
+      const near = zoomed || spot !== null;
+      const can = active === id && sheet.hidden && !editor && (near || spotAt() !== null);
+      closer.classList.toggle('on', can);
+      if (can) closer.textContent = near ? 'Step back' : 'Look closer';
     }
     room.update(dt, time.value);
     opening?.update(dt, time.value);
@@ -1004,6 +1096,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       reflectAt = time.value + 1.1;
     },
     setRemotePlayer() {}, // the other player is in another room, out of sight
+    setMuted(now) {
+      muted = now;
+      opening?.setMuted(now);
+    },
     getPose: (): Pose => ({ position: [feet.x, EYE, feet.z], yaw, pitch }),
     dispose() {
       disposed = true;
@@ -1013,6 +1109,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       offSettings();
       offTouch();
       fingers.dispose();
+      window.removeEventListener('mouseup', onButtonUp);
       if (active === id) active = null;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);

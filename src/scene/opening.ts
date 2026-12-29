@@ -21,7 +21,19 @@ interface Deps {
   puff: THREE.Texture;
   addTarget: AddTarget;
   onIntent(intent: Intent): void;
+  /** The walkie-talkie was tapped. */
+  onToggleMute(): void;
+  /** Something worth leaning in to: its middle, how wide and tall it is, and which way it faces. */
+  addSpot(at: THREE.Vector3, w: number, h: number, facing: 'south' | 'west' | 'east', rise?: number): void;
 }
+
+/** Everything about this puzzle that can differ from one game to the next. */
+export interface OpeningPuzzle {
+  hanging: Record<Role, Partial<Record<Picture, number>>>;
+  tin: Record<Role, readonly Picture[]>;
+  chart: readonly Picture[];
+}
+const puzzleOf = (_state: OpeningState): OpeningPuzzle => ({ hanging: HANGING, tin: TIN, chart: CHART });
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -31,15 +43,28 @@ const PLACE = {
   kitchen: { wall: 2.4, door: -0.3, chart: vec(2.39, 1.62, 0.47), tin: vec(2.17, 0.869, 0.86), shelf: false },
 } as const;
 
-/** Strings of ornaments: from, to, how far they hang, and what is on them in order. Counts must add up to HANGING. */
-const STRINGS: Record<Role, { from: THREE.Vector3; to: THREE.Vector3; sag: number; items: Picture[]; wall?: boolean }[]> = {
+/** Mixed up, never two alike in a row if it can be helped, and always the same way for the same counts. */
+export function arrange(counts: Partial<Record<Picture, number>>): Picture[] {
+  const left = (Object.entries(counts) as [Picture, number][]).map(([picture, n]) => ({ picture, n, all: n }));
+  const order: Picture[] = [];
+  for (let total = left.reduce((sum, l) => sum + l.n, 0); total > 0; total--) {
+    const free = left.filter((l) => l.n > 0 && l.picture !== order.at(-1));
+    const next = (free.length ? free : left.filter((l) => l.n > 0)).reduce((a, b) => (b.n / b.all > a.n / a.all || (b.n / b.all === a.n / a.all && b.n > a.n) ? b : a));
+    next.n--;
+    order.push(next.picture);
+  }
+  return order;
+}
+
+/** Where ornaments hang: from, to, how far the string sags, and how many it holds in comfort. */
+const STRINGS: Record<Role, { from: THREE.Vector3; to: THREE.Vector3; sag: number; room: number; wall?: boolean }[]> = {
   living: [
-    { from: vec(-1.36, 2.36, -2.07), to: vec(0.36, 2.36, -2.07), sag: 0.17, items: ['bird', 'star', 'bird', 'bell', 'star', 'bird', 'bell'], wall: true },
-    { from: vec(-2.79, 2.32, 0.98), to: vec(-2.79, 2.32, -0.88), sag: 0.15, items: ['bird', 'star', 'bird', 'star', 'bird'] },
+    { from: vec(-1.36, 2.36, -2.07), to: vec(0.36, 2.36, -2.07), sag: 0.17, room: 7, wall: true },
+    { from: vec(-2.79, 2.32, 0.98), to: vec(-2.79, 2.32, -0.88), sag: 0.15, room: 5 },
   ],
   kitchen: [
-    { from: vec(-1.92, 1.505, -1.785), to: vec(-0.72, 1.505, -1.785), sag: 0, items: ['heart', 'fish', 'heart', 'moon', 'fish', 'heart'] },
-    { from: vec(-2.3, 2.16, -0.12), to: vec(-2.3, 2.16, -1.36), sag: 0.12, items: ['heart', 'moon', 'fish', 'heart'] },
+    { from: vec(-1.92, 1.505, -1.785), to: vec(-0.72, 1.505, -1.785), sag: 0, room: 6 },
+    { from: vec(-2.3, 2.16, -0.12), to: vec(-2.3, 2.16, -1.36), sag: 0.12, room: 5 },
   ],
 };
 
@@ -199,7 +224,7 @@ function frame(w: number, h: number, rim: number, depth: number, radius: number)
 }
 
 /** The drawing: six pictures, each with its number of knocks as dots. */
-const drawing = () =>
+const drawing = (order: readonly Picture[]) =>
   texture(768, 1024, (c) => {
     c.fillStyle = '#f1e7cf';
     c.fillRect(0, 0, 768, 1024);
@@ -216,7 +241,7 @@ const drawing = () =>
     c.textAlign = 'center';
     c.font = '700 104px Caveat, "Segoe Print", cursive';
     c.fillText(OPENING_WRITING.title, 384, 118);
-    CHART.forEach((picture, i) => {
+    order.forEach((picture, i) => {
       const y = 205 + i * 118;
       c.lineJoin = 'round';
       c.lineWidth = 7;
@@ -256,7 +281,7 @@ const drawing = () =>
 const COVER_DEPTH = 0.05;
 const DIGIT = (Math.PI * 2) / 10;
 
-export function createOpening({ role, scene, room, audio, puff, addTarget, onIntent }: Deps) {
+export function createOpening({ role, scene, room, audio, puff, addTarget, onIntent, onToggleMute, addSpot }: Deps) {
   const other: Role = role === 'living' ? 'kitchen' : 'living';
   const place = PLACE[role];
   const doorAt = vec(place.wall - 0.06, 1.35, place.door);
@@ -298,31 +323,61 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
     }
     return pair;
   };
+  /** Painted in the drawing's colours, so that against pale brick they stand out from the wall and from each other. */
+  const painted = (picture: Picture) => {
+    let pair = metals.get(picture);
+    if (!pair) {
+      const side = warm(new THREE.Color(COLOUR[picture]).getHex(), 0.2, 0.42, 0.1);
+      const front = side.clone();
+      front.normalMap = pressed(picture);
+      metals.set(picture, (pair = [front, side]));
+    }
+    return pair;
+  };
   const swinging: { pivot: THREE.Group; phase: number }[] = [];
-  for (const { from, to, sag, items, wall } of STRINGS[role]) {
-    const at = (t: number) => from.clone().lerp(to, t).add(vec(0, -sag * 4 * t * (1 - t), 0));
-    const curve = new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => at(i / 12)));
+  const along = ({ from, to, sag }: (typeof STRINGS)[Role][number], t: number) => from.clone().lerp(to, t).add(vec(0, -sag * 4 * t * (1 - t), 0));
+  for (const string of STRINGS[role]) {
+    const { from, to, sag } = string;
+    const curve = new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => along(string, i / 12)));
     scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, sag ? 0.0028 : 0.005, 8), sag ? twine : brass));
-    const facing = Math.atan2(to.z - from.z, to.x - from.x);
-    items.forEach((picture, i) => {
-      const size = 0.13;
-      const shape = new THREE.ExtrudeGeometry(outline(picture), { depth: 0.03, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.035, bevelSegments: 4, curveSegments: 14 });
-      shape.scale(size, size, size);
-      const body = new THREE.Mesh(shape, metal(picture));
-      body.position.y = -0.045 - size * 0.5;
-      const pivot = new THREE.Group();
-      pivot.add(body, box(0.0018, 0.05, 0.0018, twine, 0, -0.025, 0));
-      if (wall) {
-        const cast = shadow(size, size, 0.02, 0.5, picture);
-        cast.position.set(0.012, body.position.y - 0.022, -0.02);
-        pivot.add(cast);
-      }
-      pivot.position.copy(at((i + 0.5) / items.length));
-      pivot.rotation.y = -facing;
-      scene.add(pivot);
-      swinging.push({ pivot, phase: i * 1.7 });
-    });
+    addSpot(from.clone().lerp(to, 0.5).add(vec(0, -sag * 0.6 - 0.1, 0)), from.distanceTo(to) + 0.1, 0.45, Math.abs(from.x - to.x) > 0.1 ? 'south' : 'east');
   }
+  const hang = (counts: Partial<Record<Picture, number>>) => {
+    for (const { pivot } of swinging) {
+      pivot.removeFromParent();
+      pivot.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+    }
+    swinging.length = 0;
+    const order = arrange(counts);
+    const space = STRINGS[role].reduce((sum, s) => sum + s.room, 0);
+    let used = 0;
+    let room = 0;
+    for (const string of STRINGS[role]) {
+      const { from, to, wall } = string;
+      room += string.room;
+      const items = order.slice(used, Math.round((order.length * room) / space));
+      used += items.length;
+      const size = Math.min(role === 'living' ? 0.16 : 0.13, (from.distanceTo(to) / Math.max(1, items.length)) * 0.72);
+      const facing = Math.atan2(to.z - from.z, to.x - from.x);
+      items.forEach((picture, i) => {
+        const shape = new THREE.ExtrudeGeometry(outline(picture), { depth: 0.03, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.035, bevelSegments: 4, curveSegments: 14 });
+        shape.scale(size, size, size);
+        const body = new THREE.Mesh(shape, role === 'living' ? painted(picture) : metal(picture));
+        body.position.y = -0.045 - size * 0.5;
+        const pivot = new THREE.Group();
+        pivot.add(body, box(0.0018, 0.05, 0.0018, twine, 0, -0.025, 0));
+        if (wall) {
+          const cast = shadow(size, size, 0.02, 0.5, picture);
+          cast.position.set(0.012, body.position.y - 0.022, -0.02);
+          pivot.add(cast);
+        }
+        pivot.position.copy(along(string, (i + 0.5) / items.length));
+        pivot.rotation.y = -facing;
+        scene.add(pivot);
+        swinging.push({ pivot, phase: i * 1.7 });
+      });
+    }
+  };
 
   // --- the drawing beside the door ---
   const chart = new THREE.Group();
@@ -335,7 +390,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
     points.setZ(i, 0.0015 + 0.014 * down ** 3 * x * x + 0.003 * down);
   }
   curl.computeVertexNormals();
-  const page = new THREE.Mesh(curl, lit(drawing(), 0.14));
+  const page = new THREE.Mesh(curl, lit(drawing(CHART), 0.14));
   page.position.y = -0.24;
   const pin = new THREE.Mesh(new THREE.SphereGeometry(0.009, 20, 14), brass);
   pin.scale.z = 0.6;
@@ -346,6 +401,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
   chart.position.copy(place.chart).add(vec(0, 0.24, 0));
   chart.rotation.y = -Math.PI / 2; // faces into the room, and still reads left to right
   scene.add(chart);
+  addSpot(place.chart, 0.4, 0.52, 'west');
 
   // --- the tin ---
   const W = 0.3;
@@ -355,6 +411,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
   tin.position.copy(place.tin);
   tin.rotation.y = -Math.PI / 2;
   scene.add(tin);
+  addSpot(place.tin.clone().add(vec(0, 0.11, 0)), 0.42, 0.36, 'west', 0.16);
   const under = shadow(W, D, 0.018, 0.75);
   under.rotation.x = -Math.PI / 2;
   under.position.y = 0.001;
@@ -375,7 +432,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
     below.position.set(0, -0.075, -0.1235);
     tin.add(below);
   }
-  const face = lit(
+  const front = (pictures: readonly Picture[]) =>
     texture(1200, 680, (c) => {
       c.fillStyle = '#2f4238';
       c.fillRect(0, 0, 1200, 680);
@@ -384,15 +441,13 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
       c.beginPath();
       c.roundRect(44, 40, 1112, 600, 46);
       c.stroke();
-      TIN[role].forEach((picture, i) => {
+      pictures.forEach((picture, i) => {
         trace(c, picture, 240 + i * 360, 186, 178);
         c.fillStyle = '#e8d2a0';
         c.fill();
       });
-    }),
-    0.18,
-    0.4,
-  );
+    });
+  const face = lit(front(TIN[role]), 0.18, 0.4);
   // Hollow, so the walkie-talkie can stand in it.
   const walls = frame(W, D, 0.005, H, 0.016);
   walls.rotateX(-Math.PI / 2);
@@ -426,7 +481,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
   });
   /** Out of reach once the tin is open. */
   const tinHits: THREE.Object3D[] = [];
-  const wheels = TIN[role].map((_, index) => {
+  const wheels = [0, 1, 2].map((index) => {
     const geometry = new THREE.CylinderGeometry(0.032, 0.032, 0.036, 60, 1, true);
     geometry.rotateZ(-Math.PI / 2);
     const wheel = new THREE.Mesh(geometry, lit(digits, 0.2, 0.55));
@@ -480,6 +535,10 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.005, 12, 8), lampMaterial);
   lamp.position.set(-0.019, 0.1175, 0.016);
   radio.add(lamp);
+  let muted = false;
+  /** Out of reach until both tins are open. */
+  const radioHit = addTarget(tin.localToWorld(vec(-0.06, H + 0.04, 0)), [0.08, 0.2, 0.085], () => (muted ? 'Unmute' : 'Mute'), onToggleMute);
+  radioHit.layers.set(1);
   radio.position.set(-0.06, 0.008, 0);
   tin.add(radio);
   const makeKey = () => {
@@ -558,6 +617,22 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
     });
   }
 
+  let drawn = '';
+  const repaint = (mesh: THREE.Mesh, map: THREE.Texture) => {
+    const m = mesh.material as THREE.MeshStandardMaterial;
+    m.map?.dispose();
+    m.map = m.emissiveMap = map;
+  };
+  /** Draws this game's counts, tin and drawing. Cheap to call again with the same ones. */
+  const setPuzzle = (puzzle: OpeningPuzzle) => {
+    const now = JSON.stringify([puzzle.hanging[role], puzzle.tin[role], puzzle.chart]);
+    if (now === drawn) return;
+    drawn = now;
+    hang(puzzle.hanging[role]);
+    repaint(panel, front(puzzle.tin[role]));
+    repaint(page, drawing(puzzle.chart));
+  };
+
   let thud = 0;
   let shake = 0;
   let rattle = 0;
@@ -565,8 +640,15 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
   let coverAt = 0;
 
   return {
+    setMuted(now: boolean) {
+      if (now === muted) return;
+      muted = now;
+      lampMaterial.emissive.set(muted ? 0xff2a14 : 0x7dff6a);
+      audio.play('switch_on', { position: place.tin, gain: 0.35, rate: muted ? 1.1 : 1.7 });
+    },
     apply(next: OpeningState, initial: boolean) {
       const last = initial ? null : state;
+      setPuzzle(puzzleOf(next));
       state = next;
       if (last) {
         if (next.knocks[role] > last.knocks[role]) audio.play('knock', { position: doorAt });
@@ -599,6 +681,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
       if (coverKey) coverKey.visible = next.panelOpen;
       // The pointer passes straight through anything off layer 0, to what is behind it.
       coverHit?.layers.set(next.panelOpen ? 1 : 0);
+      radioHit.layers.set(canTalk(next) ? 0 : 1);
       for (const hit of tinHits) hit.layers.set(next.open[role] ? 1 : 0);
     },
     update(dt: number, now: number) {
@@ -623,7 +706,7 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
       lid.rotation.x = -1.9 * lidAt;
       radio.position.y = 0.008 + 0.075 * lidAt;
       radio.visible = key.visible || lidAt > 0.01;
-      lampMaterial.emissiveIntensity = state && canTalk(state) ? 5 : state?.open[role] ? 1.6 + 1.6 * Math.sin(now * 5) : 0;
+      lampMaterial.emissiveIntensity = state && canTalk(state) ? (muted ? 4 : 5) : state?.open[role] ? 1.6 + 1.6 * Math.sin(now * 5) : 0;
       if (cover) {
         rattle = Math.max(0, rattle - dt * 3);
         coverAt = toward(coverAt, state?.panelOpen ? 1 : 0, 3.5);
@@ -636,8 +719,3 @@ export function createOpening({ role, scene, room, audio, puff, addTarget, onInt
 /** The wheel's turn that puts 0 at the front, tipped up a little towards the player's eyes, and which way counts up. */
 const WHEEL_ZERO = -0.5 * DIGIT - 0.14;
 const WHEEL_WAY = -1;
-
-if (import.meta.env.DEV)
-  for (const role of ['living', 'kitchen'] as const)
-    for (const [picture, n] of Object.entries(HANGING[role]))
-      console.assert(STRINGS[role].flatMap((s) => s.items).filter((p) => p === picture).length === n, `${role}: hang ${n} of ${picture}`);
