@@ -118,7 +118,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
   let save: HostSave | null = null;
   const showSolved = () => {
     const first = save?.log[0];
-    const won = save?.log.find((entry) => entry.did.endsWith('REVEALED'));
+    const won = save?.log.find((entry) => entry.did.endsWith('WON'));
     if (!first || !won) return;
     const seconds = Math.round((won.at - first.at) / 1000);
     const copy = el('button', { type: 'button' }, 'Copy play log');
@@ -159,8 +159,8 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null) {
       scene.applyState(state, { initial });
       hints.apply(state.hints, role, initial);
       radio.apply(state.opening, role);
-      if (state.card.revealed && !wasSolved && !initial) showSolved();
-      wasSolved = state.card.revealed;
+      if (state.ending.won && !wasSolved && !initial) showSolved();
+      wasSolved = state.ending.won;
     },
     onPose: (pose) => scene?.setRemotePlayer(pose),
     onVoice: (stream) => radio.setVoice(stream),

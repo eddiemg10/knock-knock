@@ -1,6 +1,11 @@
 import * as breakers from '../puzzles/breakers';
 import * as card from '../puzzles/card';
+import * as cups from '../puzzles/cups';
+import * as fellows from '../puzzles/fellows';
+import * as mixing from '../puzzles/mixing';
 import * as opening from '../puzzles/opening';
+import * as oven from '../puzzles/oven';
+import * as photos from '../puzzles/photos';
 import { otherRole, type GameState, type HintState, type PuzzleId, type Role } from './types';
 
 /**
@@ -23,6 +28,11 @@ export const HINTS: Record<PuzzleId, PuzzleHints> = {
   swap: { together: true, lines: card.SWAP_HINTS },
   breakers: { together: true, lines: breakers.HINTS },
   heat: { together: true, lines: card.HEAT_HINTS },
+  photos: { together: true, lines: photos.HINTS },
+  cups: { together: true, lines: cups.HINTS },
+  mixing: { together: true, lines: mixing.HINTS },
+  fellows: { together: true, lines: fellows.HINTS },
+  oven: { together: true, lines: oven.HINTS },
 };
 
 /** The puzzle both players are on, or null between puzzles. */
@@ -30,7 +40,12 @@ export function currentPuzzle(state: GameState): PuzzleId | null {
   if (!opening.canTalk(state.opening)) return 'opening';
   if (!state.opening.panelOpen) return 'swap';
   if (!state.breakers.solved) return 'breakers';
-  return state.card.revealed ? null : 'heat';
+  if (!state.card.revealed) return 'heat';
+  if (!state.photos.open) return 'photos';
+  if (!state.cups.solved) return 'cups';
+  if (!state.mixing.solved) return 'mixing';
+  if (!state.fellows.solved) return 'fellows';
+  return state.oven.baking ? null : 'oven';
 }
 
 const none = (puzzle: PuzzleId | null, since: number | null): HintState => ({

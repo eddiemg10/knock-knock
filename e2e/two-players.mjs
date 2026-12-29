@@ -1,6 +1,6 @@
 /**
  * Two real browsers, a real WebRTC connection, and a relay on localhost.
- * Run with `npm run e2e`, or one part alone: `npm run e2e -- opening` (with voice) or `-- breakers`. Needs Playwright and Chromium installed globally.
+ * Run with `npm run e2e`, or one part alone: `npm run e2e -- opening` (with voice), `-- breakers`, `-- level` or `-- blocked`. Needs Playwright and Chromium installed globally.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -317,6 +317,163 @@ async function hints(browser, base) {
   await Promise.all([a.context.close(), b.context.close()]);
 }
 
+const lvl = (page, key) => page.locator(`[data-level="${key}"]`);
+/** What a line of the text rooms says after its heading, as rows of words. */
+const rows = async (page, key) => (await lvl(page, key).textContent()).replace(/^[^:]*: /, '').split('; ').map((row) => row.split(' '));
+const press = async (page, key, times = 1) => {
+  for (let i = 0; i < times; i++) await lvl(page, key).click();
+};
+const orders = (list) => (list.length < 2 ? [list] : list.flatMap((x, i) => orders(list.toSpliced(i, 1)).map((rest) => [x, ...rest])));
+const only = (found, what) => (assert.equal(found.length, 1, `${what}: ${found.length} answers`), found[0]);
+
+/** Everything after the breakers, each answer worked out from what the two pages say and nothing else. */
+async function level(browser, base) {
+  const a = await newPlayer(browser, 'A6');
+  const b = await newPlayer(browser, 'B6');
+  const [living, kitchen] = [a.page, b.page];
+  const slide = async (from, to, item) => {
+    await from.locator(`[data-slide="${item}"]`).click();
+    await to.locator(`[data-slide="${item}"]:visible`).waitFor();
+  };
+  await step('20 the card, in a game started at the breakers', async () => {
+    await living.goto(`${base}?text&skip&seed=1`);
+    await living.getByRole('button', { name: 'Start in the living room' }).click();
+    await says(living, 'Waiting for the other player');
+    await kitchen.goto(living.url());
+    await Promise.all([playing(living), playing(kitchen)]);
+    await liftFirstTime(living, kitchen);
+    await solve(living, kitchen);
+    assert.equal(await lvl(kitchen, 'cupboard').count(), 0, 'the cupboard waits for the card');
+    await kitchen.locator('[data-place]').click();
+    for (const n of await flamesFor(living, kitchen)) await kitchen.locator(`[data-flame="${n}"]`).click();
+    await lvl(kitchen, 'cupboard').waitFor();
+  });
+  await step('21 the photos open the cupboard, and the rose key the desk', async () => {
+    const [photos, marks] = [await rows(living, 'photos'), await rows(kitchen, 'marks')];
+    await press(kitchen, 'cupboard');
+    await lvl(kitchen, 'cupboard').filter({ hasText: 'still shut' }).waitFor();
+    for (let i = 0; i < 4; i++) {
+      const wheel = lvl(kitchen, `wheel-${i}`);
+      const year = (await wheel.textContent()).split(':')[0];
+      const mark = marks.find((m) => m[2] === year);
+      const cake = only(photos.filter((x) => x[0] === mark[0] && x[1] === mark[1]), `photo for ${year}`)[2];
+      for (let k = 0; k < 6 && !(await wheel.textContent()).endsWith(cake); k++) {
+        const before = await wheel.textContent();
+        await wheel.click();
+        await kitchen.waitForFunction(([key, old]) => document.querySelector(`[data-level="${key}"]`).textContent !== old, [`wheel-${i}`, before]);
+      }
+    }
+    await press(kitchen, 'cupboard');
+    await kitchen.locator('[data-slide="deskKey"]:visible').waitFor();
+    assert.equal(await lvl(living, 'scales').count(), 0, 'the desk is still shut');
+    await slide(kitchen, living, 'deskKey');
+    await press(living, 'desk');
+    await lvl(living, 'scales').waitFor();
+  });
+  await step('22 the cups: a wrong go empties the bowls, the right one opens the pages', async () => {
+    const scales = (await lvl(living, 'scales').textContent()).replace('Scales: ', '').split('; ').map((row) => row.split(' = ').map((side) => side.split(' ')));
+    const card = await kitchen.locator('[data-card]').textContent();
+    const amounts = Object.fromEntries(['flour', 'sugar', 'milk'].map((dry) => [dry, Number(new RegExp(`${dry} (\\d+)`).exec(card)[1])]));
+    const n = [1, 2, 3, 4, 5, 6, 7, 8];
+    const worth = (cups, side) => side.reduce((sum, x) => sum + (x === 'rose' ? 1 : cups[x]), 0);
+    const cups = only(
+      n.flatMap((blue) => n.flatMap((striped) => n.flatMap((gold) => n.map((dotted) => ({ blue, striped, gold, dotted }))))).filter((c) => scales.every(([l, r]) => worth(c, l) === worth(c, r))),
+      'cups',
+    );
+    const names = Object.keys(cups);
+    const pairs = names.flatMap((x, i) => names.slice(i).map((y) => [x, y]));
+    const scoop = async (into, pair) => {
+      for (const cup of pair) await press(kitchen, `scoop-${into}-${cup}`);
+    };
+    for (const into of Object.keys(amounts)) await scoop(into, ['blue', 'blue']);
+    await press(kitchen, 'cups-try');
+    await lvl(kitchen, 'cups-try').filter({ hasText: 'puff of flour' }).waitFor();
+    await lvl(kitchen, 'bowl-flour').filter({ hasText: 'empty' }).waitFor();
+    for (const [into, amount] of Object.entries(amounts)) await scoop(into, only(pairs.filter(([x, y]) => cups[x] + cups[y] === amount), into));
+    await press(kitchen, 'cups-try');
+    await lvl(kitchen, 'pages-try').waitFor();
+  });
+  await step('23 the mixing order needs both rooms', async () => {
+    const pages = [];
+    for (let i = 0; i < 7; i++) pages.push((await lvl(kitchen, `page-${i}`).textContent()).split(' over '));
+    const under = pages.map(([page, below]) => [page, below === 'nothing' ? [] : below.split(' ')]);
+    const aprons = (await rows(living, 'aprons')).filter((stains) => !stains.includes('orange'));
+    const fromPages = orders(under.map(([page]) => page)).filter((o) => under.every(([page, below]) => below.every((x) => o.indexOf(x) < o.indexOf(page))));
+    assert.ok(fromPages.length > 1, 'the kitchen cannot do it alone');
+    const order = only(fromPages.filter((o) => aprons.every((stains) => stains.every((x) => o.indexOf(x) < stains.length))), 'mixing');
+    const now = async () => Promise.all([0, 1, 2, 3, 4, 5, 6].map(async (i) => (await lvl(kitchen, `page-${i}`).textContent()).split(' ')[0]));
+    for (let to = 0; to < 7; to++)
+      for (let at = (await now()).indexOf(order[to]); at > to; at--) {
+        await press(kitchen, `left-${at}`);
+        await lvl(kitchen, `page-${at - 1}`).filter({ hasText: new RegExp(`^${order[to]} `) }).waitFor();
+      }
+    await press(kitchen, 'pages-try');
+    await lvl(living, 'tray').waitFor();
+    return order.join(' ');
+  });
+  await step('24 the fellows: two trays, then the swapped round with a sneeze', async () => {
+    for (const round of [3, 4]) {
+      await kitchen.waitForFunction((n) => document.querySelector('[data-level="jars"]')?.textContent.split('; ').length === n, round);
+      const jars = (await lvl(kitchen, 'jars').textContent()).replace('Jars: ', '').split('; ');
+      for (const [i, jar] of jars.entries()) {
+        await living.locator('[data-level^="tile-"]').getByText(jar, { exact: true }).click();
+        await living.locator('[data-level^="tile-"]').getByText(`[${i + 1}] ${jar}`, { exact: true }).waitFor();
+      }
+      await press(living, 'tray');
+    }
+    const drawing = async () => (await lvl(living, 'drawing').textContent()).replace('A drawing: ', '');
+    const first = await drawing();
+    const jar = (is) => kitchen.locator('[data-level^="jar-"]').filter({ hasText: is });
+    const all = await kitchen.locator('[data-level^="jar-"]').allTextContents();
+    await jar(all.find((x) => x !== first)).click();
+    await living.waitForFunction((old) => !document.querySelector('[data-level="drawing"]').textContent.endsWith(old), first);
+    await jar(await drawing()).click();
+    await lvl(living, 'timer').waitFor();
+  });
+  await step('25 the oven: a player who reloads while holding has let go, and both together start it', async () => {
+    const guide = (await rows(living, 'guide')).map(([name, at]) => [name, at.split(':').reduce((h, m) => h * 60 + Number(m), 0)]);
+    const at = (name) => guide.findIndex(([x]) => x === name);
+    const minutes = guide[at('play')][1] - guide[at('news') + 1][1];
+    const dishes = (await rows(kitchen, 'dishes')).map((words) => [Number(words[2]), Number(words[3])]).sort((x, y) => x[0] - y[0]);
+    const perMark = (dishes[1][1] - dishes[0][1]) / (dishes[1][0] - dishes[0][0]);
+    const mark = dishes[0][0] + (minutes - dishes[0][1]) / perMark;
+    await press(living, 'timer', minutes / 5);
+    await lvl(living, 'timer').filter({ hasText: new RegExp(`: ${minutes}$`) }).waitFor();
+    for (let i = 1; i <= mark; i++) {
+      await press(kitchen, 'dial');
+      await lvl(kitchen, 'dial').filter({ hasText: new RegExp(`: ${i}$`) }).waitFor();
+    }
+    for (const [page, other] of [[kitchen, living], [living, kitchen]]) {
+      await press(page, 'hold');
+      await lvl(page, 'hold').filter({ hasText: 'Let go' }).waitFor();
+      await page.reload();
+      await Promise.all([playing(living), playing(kitchen)]);
+      await lvl(page, 'hold').filter({ hasText: 'Hold to start' }).waitFor();
+      await press(other, 'hold');
+      await lvl(other, 'hold').filter({ hasText: 'Let go' }).waitFor();
+      assert.equal(await lvl(other, 'cake').count(), 0, 'one player alone cannot start it');
+      await press(other, 'hold');
+      await lvl(other, 'hold').filter({ hasText: 'Hold to start' }).waitFor();
+    }
+    await press(living, 'hold');
+    await press(kitchen, 'hold');
+    await lvl(kitchen, 'cake').waitFor();
+    return `${minutes} minutes, mark ${mark}`;
+  });
+  await step('26 the candles go to the fire and back, and both blow them out', async () => {
+    await slide(kitchen, living, 'candles');
+    await press(living, 'light');
+    await slide(living, kitchen, 'candles');
+    await press(living, 'blow');
+    await lvl(living, 'blow').filter({ hasText: 'Stop' }).waitFor();
+    assert.ok(await bar(living).isHidden(), 'not over yet');
+    await press(kitchen, 'blow');
+    await Promise.all([living, kitchen].map((page) => page.locator('.debug-scene[data-won="true"]').waitFor()));
+    await says(living, 'Solved in');
+  });
+  await Promise.all([a.context.close(), b.context.close()]);
+}
+
 const results = [];
 const pageErrors = [];
 async function step(name, run) {
@@ -446,6 +603,8 @@ async function main() {
   const noErrors = () => step('8 no uncaught errors in any page', async () => assert.deepEqual(pageErrors, []));
   if (!only || only === 'blocked') await blocked(browser, base);
   if (only === 'blocked') return noErrors();
+  if (!only || only === 'level') await level(browser, base);
+  if (only === 'level') return noErrors();
   if (only !== 'breakers') await opening(browser, base);
   if (only !== 'breakers') await hints(browser, base);
   if (only === 'opening') return noErrors();
@@ -562,12 +721,10 @@ async function main() {
     await heat(flames.slice(2));
     await Promise.all([a, b].map(({ page }) => page.locator('.debug-scene[data-revealed="true"]').waitFor()));
     await ink('Measure with my cups');
-    await says(a.page, 'Solved in');
     return `flames ${flames.map((n) => n + 1).join('')}`;
   });
 
   await step('6 B closes the tab and A is told', async () => {
-    await a.page.getByRole('button', { name: 'Close' }).click();
     assert.ok(await bar(a.page).isHidden(), 'A was playing until now');
     const start = performance.now();
     await b.page.close({ runBeforeUnload: true });

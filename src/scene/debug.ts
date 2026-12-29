@@ -1,8 +1,9 @@
 import { DIAL_MAX, KNOB_COOLDOWN_MS, LABEL_MAX } from '../puzzles/breakers';
 import type { BreakersState, Flame, GameState, ItemId, KnobResult, OpeningState } from '../core/types';
-import { ANIMALS, CARD_WRITING } from '../puzzles/card';
-import { OPENING_WRITING, canTalk } from '../puzzles/opening';
+import { ANIMALS, CARD_WRITING, slide as slideItem } from '../puzzles/card';
+import { OPENING_WRITING } from '../puzzles/opening';
 import type { CreateScene } from './api';
+import { createDebugLevel } from './debug-level';
 
 const KNOB_TEXT: Record<KnobResult, string> = {
   DEAD: 'A dry click.',
@@ -70,7 +71,7 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
   };
 
   // The things that go under the door, and heating the card.
-  const slides = (['card', 'key'] as const).map((item: ItemId) => {
+  const slides = (['card', 'key', 'deskKey', 'candles'] as const).map((item: ItemId) => {
     const slide = button(`Slide the ${item} under the door`, () => onIntent({ type: 'item/slide', item }));
     slide.dataset.slide = item;
     return { item, slide };
@@ -93,11 +94,10 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
   root.append(card, ...slides.map(({ slide }) => slide), ...(role === 'kitchen' ? [growth, place, ...flames] : [letter, line(`A charred scrap on the hearth: ${CARD_WRITING.scrap}`), smoke]));
   const updateCard = (state: GameState) => {
     const { items, card: c, opening, breakers } = state;
-    const talking = canTalk(opening);
-    for (const { item, slide } of slides) slide.hidden = !talking || items[item] !== role || (item === 'card' ? c.onStove : opening.panelOpen);
+    for (const { item, slide } of slides) slide.hidden = slideItem(state, role, item).items === items;
     const mine = items.card === role && opening.open[role];
     card.hidden = !mine;
-    card.textContent = `The card: ${CARD_WRITING.title}. ${c.revealed ? CARD_WRITING.lines.join(' ') : c.flames.length ? `The ink darkens (${c.flames.length}).` : 'Blank.'}`;
+    card.textContent = `The card: ${CARD_WRITING.title}. ${c.revealed ? `${CARD_WRITING.lines.join(' ')} In roses: ${Object.entries(state.cups.puzzle.amounts).map(([dry, n]) => `${dry} ${n}`).join(', ')}.` : c.flames.length ? `The ink darkens (${c.flames.length}).` : 'Blank.'}`;
     place.hidden = !mine;
     place.textContent = c.onStove ? 'Pick up the card' : 'Lay the card on the stove';
     for (const flame of flames) flame.hidden = !breakers.solved || !c.onStove || c.revealed;
@@ -107,6 +107,8 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
     root.dataset.revealed = String(c.revealed);
     root.dataset.key = String(items.key === role);
   };
+
+  const updateLevel = createDebugLevel(root, role, onIntent);
 
   let trips = 0;
   let turns = 0;
@@ -203,6 +205,7 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
       const { breakers, opening } = state;
       updateOpening(opening);
       updateCard(state);
+      updateLevel(state);
       update(breakers, { tripped: !initial && breakers.trips !== trips, turned: !initial && breakers.knob.turns !== turns });
       trips = breakers.trips;
       turns = breakers.knob.turns;

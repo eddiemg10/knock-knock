@@ -4,7 +4,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 
 type Message =
   | { t: 'hello'; v: number; token: string }
@@ -93,7 +93,7 @@ function voiceLink(transport: Transport, events: SessionEvents) {
   };
 }
 
-function describe(intent: Intent, role: Role, { breakers, card, opening }: GameState): string {
+function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fellows, mixing, opening, oven, photos }: GameState): string {
   switch (intent.type) {
     case 'hint/ask':
       return 'hint yes';
@@ -111,6 +111,38 @@ function describe(intent: Intent, role: Role, { breakers, card, opening }: GameS
       return card.onStove ? 'card on stove' : 'card off stove';
     case 'stove/flame':
       return `flame ${intent.flame + 1} ${card.revealed ? 'REVEALED' : card.flames.length ? '' : 'faded'}`.trim();
+    case 'cupboard/turn':
+      return `cupboard ${photos.wheels.join('')}`;
+    case 'cupboard/try':
+      return `cupboard ${photos.wheels.join('')} ${photos.open ? 'OPEN' : 'shut'}`;
+    case 'desk/unlock':
+      return 'unlock desk';
+    case 'cups/scoop':
+      return `${intent.into} + ${intent.cup}`;
+    case 'cups/empty':
+      return 'tip the bowls out';
+    case 'cups/try':
+      return `amounts ${cups.solved ? 'RIGHT' : 'wrong'}`;
+    case 'pages/move':
+      return `pages ${mixing.string.join(' ')}`;
+    case 'pages/try':
+      return `pages ${mixing.solved ? 'RIGHT' : 'wrong'}`;
+    case 'tray/lay':
+      return `tray ${fellows.tray.map((tile) => tile ?? '-').join(' ')}`;
+    case 'tray/try':
+      return `tray tried, now round ${fellows.round + 1}`;
+    case 'jar/pick':
+      return `jar ${intent.index + 1} ${fellows.solved ? 'RIGHT' : 'wrong'}`;
+    case 'timer/set':
+      return `timer ${oven.timer}`;
+    case 'oven/turn':
+      return `oven mark ${oven.mark}`;
+    case 'oven/hold':
+      return `oven ${intent.on ? 'hold' : 'let go'}${oven.baking ? ' BAKING' : ''}`;
+    case 'candles/light':
+      return 'light candles';
+    case 'candles/blow':
+      return `blow ${intent.on ? 'on' : 'off'}${ending.won ? ' WON' : ''}`;
     case 'panel/unlock':
       return 'unlock panel';
     case 'breaker/toggle':
@@ -136,6 +168,8 @@ export interface Session {
   close(): void | Promise<void>;
 }
 
+const LET_GO: readonly Intent[] = [{ type: 'oven/hold', on: false }, { type: 'candles/blow', on: false }];
+
 /**
  * The player who made the room runs the rules. The other player sends requests
  * and receives whole states, so the two screens cannot drift apart.
@@ -143,6 +177,10 @@ export interface Session {
 export function hostSession(transport: Transport, save: HostSave, events: SessionEvents): Session {
   let { state, guestToken } = save;
   const { role } = save;
+  /** Nobody can still be holding something after a reload or a lost connection. */
+  const letGo = (who: Role) => LET_GO.reduce((s, intent) => reduce(s, who, intent, Date.now()), state);
+  state = letGo(role);
+  state = letGo(otherRole(role));
   const log = [...save.log];
   let guest: string | null = null;
   const voice = voiceLink(transport, events);
@@ -170,6 +208,10 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
     if (guest) post({ t: 'state', state }, guest);
     events.onState(state, false);
   };
+  const guestLetsGo = () => {
+    const next = letGo(otherRole(role));
+    if (next !== state) commit(next, { by: otherRole(role), did: 'lets go' });
+  };
   const run = (by: Role, intent: Intent) => {
     const next = reduce(state, by, intent, Date.now());
     if (next !== state) commit(next, { by, did: describe(intent, by, next) });
@@ -181,6 +223,7 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
       if (message.v !== PROTOCOL) return post({ t: 'refused', reason: 'version' }, peer);
       // A seat is taken only while its owner is connected; the same guest may always return.
       if (guest && guest !== peer && message.token !== guestToken) return post({ t: 'refused', reason: 'full' }, peer);
+      if (guest !== peer) guestLetsGo();
       guest = peer;
       guestToken = message.token;
       persist();
@@ -196,6 +239,7 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
   transport.onLeave((peer) => {
     if (peer !== guest) return;
     guest = null;
+    guestLetsGo();
     voice.setPartner(null);
     events.onPose(null);
     events.onStatus('partner-left');
