@@ -4,7 +4,7 @@ import { ANIMALS } from '../puzzles/card';
 import type { CabinAudio } from './audio';
 import { birthdayPhoto, paper, scalesPage } from './ink';
 import { flat } from './level';
-import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
+import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /** The living room's writing desk, with granny's scales in its drawer, and the birthday photos over it. */
 interface Deps {
@@ -14,7 +14,7 @@ interface Deps {
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
   onIntent(intent: Intent): void;
-  show(page: HTMLCanvasElement): void;
+  reads: Reads;
   hasKey(): boolean;
   block(rect: [number, number, number, number]): void;
 }
@@ -23,7 +23,7 @@ const AT = vec(1.12, 0, 2.27);
 /** The row over the desk: six years, and room for one more. */
 const ROW = { x: 1.12, y: 1.86, z: 2.496, step: 0.186 };
 
-export function createDesk({ scene, room, audio, addTarget, addSpot, onIntent, show, hasKey, block }: Deps, first: GameState) {
+export function createDesk({ scene, room, audio, addTarget, addSpot, onIntent, reads, hasKey, block }: Deps, first: GameState) {
   const oak = oakFrom(room);
   const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
   const green = warm(0x2f4238, 0.18, 0.4);
@@ -79,7 +79,7 @@ export function createDesk({ scene, room, audio, addTarget, addSpot, onIntent, s
       audio.play('switch_off', { position: vec(1.12, 0.67, 2.07), gain: 0.5, rate: 0.8 });
     }
   });
-  const sheetHit = addTarget(vec(1.22, 0.65, 1.93), [0.17, 0.05, 0.22], 'Look at the page', () => show(scales.image as HTMLCanvasElement));
+  const sheetHit = addTarget(vec(1.22, 0.65, 1.93), [0.17, 0.05, 0.22], 'Look at the page', reads('scales', scales));
 
   // --- the wireless ---
   const set = new THREE.Group();
@@ -134,7 +134,7 @@ export function createDesk({ scene, room, audio, addTarget, addSpot, onIntent, s
     const rim = new THREE.Mesh(frame(0.164, 0.247, 0.0115, 0.013, 0.003), photo ? wooden : brass);
     group.add(cast, box(0.144, 0.226, 0.004, [mount, mount, mount, mount, lit(map, 0.15), mount], 0, 0, 0.004), rim);
     scene.add(group);
-    if (photo) addTarget(at, [0.17, 0.26, 0.04], 'Look at the photo', () => show(map.image as HTMLCanvasElement));
+    if (photo) addTarget(at, [0.17, 0.26, 0.04], 'Look at the photo', reads(`birthday${i}`, map));
     return { group, map };
   });
   addSpot(vec(ROW.x + 1.5 * ROW.step, ROW.y, ROW.z), 0.76, 0.3, 'north');

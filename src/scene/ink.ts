@@ -531,3 +531,68 @@ export function scalesPage(c: C, scales: CupsPuzzle['scales']) {
     for (const [heap, middle] of [[left, 250], [right, 750]] as const) heap.forEach((piece, k) => cupDrawing(c, piece, middle + (k - (heap.length - 1) / 2) * 92 - 4, y - 5, heap.length > 3 ? 92 : 100));
   });
 }
+
+/** The seventh birthday photo: this cake, just after the candles went out. */
+export function cakePhoto(c: C) {
+  const [W, H] = [640, 1000];
+  c.fillStyle = '#f4ecd9';
+  c.fillRect(0, 0, W, H);
+  c.save();
+  c.beginPath();
+  c.rect(34, 34, W - 68, H - 68);
+  c.clip();
+  const wall = c.createLinearGradient(0, 0, 0, H);
+  wall.addColorStop(0, '#4a5f52');
+  wall.addColorStop(1, '#7c6a4a');
+  c.fillStyle = wall;
+  c.fillRect(0, 0, W, H);
+  const light = c.createRadialGradient(W / 2, 470, 20, W / 2, 470, 430);
+  light.addColorStop(0, 'rgba(255,214,140,.85)');
+  light.addColorStop(1, 'rgba(255,190,100,0)');
+  c.fillStyle = light;
+  c.fillRect(0, 0, W, H);
+  c.fillStyle = '#7a5232';
+  c.translate(0, -120);
+  c.fillRect(0, 790, W, 340);
+  // both of them, one on each side
+  const head = (x: number, who: Child) => {
+    c.lineWidth = 5;
+    c.strokeStyle = INK;
+    shape(c, `M${x - 74} 800 Q${x - 78} 640 ${x} 634 Q${x + 78} 640 ${x + 74} 800Z`, who === 'girl' ? '#a8493c' : '#5d7f6a');
+    if (who === 'girl') {
+      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) oval(c, x + s * 62, 560 + i * 24, 16, 14, '#7a4a26');
+      oval(c, x, 560, 58, 60, '#7a4a26');
+      oval(c, x, 572, 47, 46, '#e3b58d');
+    } else {
+      oval(c, x, 566, 52, 54, '#e3b58d');
+      shape(c, `M${x - 56} 552 Q${x - 54} 496 ${x} 496 Q${x + 54} 496 ${x + 56} 552Z`, '#3f5d6e');
+      shape(c, `M${x + 20} 540 Q${x - 90} 536 ${x - 92} 556 L${x + 10} 554Z`, '#2c4350');
+    }
+    shape(c, `M${x - 26} 572 q9 -9 18 0 M${x + 8} 572 q9 -9 18 0`, null);
+    oval(c, x, 598, 8, 9, '#8f4128');
+  };
+  head(146, 'girl');
+  head(496, 'boy');
+  // the cake
+  c.lineWidth = 5;
+  c.strokeStyle = INK;
+  shape(c, 'M300 880 L342 880 L334 812 L308 812Z', '#efe8d8');
+  oval(c, 321, 812, 176, 22, '#efe8d8');
+  shape(c, 'M186 682 L456 682 L456 802 Q321 832 186 802Z', '#c98d4b');
+  shape(c, 'M186 738 Q321 766 456 738 L456 754 Q321 784 186 754Z', '#f6ecd8');
+  shape(c, 'M186 684 Q186 726 208 722 Q226 716 232 736 Q246 752 262 730 Q284 722 296 746 Q312 762 330 738 Q350 726 366 744 Q386 754 398 728 Q420 716 434 726 Q456 726 456 684Z', '#f6ecd8');
+  oval(c, 321, 682, 135, 26, '#f6ecd8');
+  ['#a8323a', '#d3a637', '#3f6f95', '#4b6b3c', '#c87f3a'].forEach((colour, i) => {
+    const x = 233 + i * 44;
+    shape(c, `M${x - 7} 676 L${x - 7} 590 L${x + 7} 590 L${x + 7} 676Z`, colour);
+    shape(c, `M${x} 590 L${x} 578`, null);
+    c.strokeStyle = 'rgba(245,235,215,.75)';
+    shape(c, `M${x} 570 q-16 -24 0 -46 q16 -22 2 -48`, null);
+    c.strokeStyle = INK;
+  });
+  for (let i = 0; i < 6; i++) oval(c, 208 + i * 45, 692 + Math.sin((i / 5) * Math.PI) * 14, 10, 10, '#a8232f');
+  c.globalCompositeOperation = 'multiply';
+  c.fillStyle = 'rgba(248,222,176,.5)';
+  c.fillRect(0, 0, W, H + 120);
+  c.restore();
+}

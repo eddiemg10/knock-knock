@@ -4,7 +4,7 @@ import { MARKS, TIMER_MAX } from '../puzzles/oven';
 import type { CabinAudio } from './audio';
 import { HAND, dish, paper } from './ink';
 import { flat } from './level';
-import { box, lit, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
+import { box, lit, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * Puzzle 7 in 3D. The kitchen has an oven dial without numbers and three
@@ -20,7 +20,7 @@ interface Deps {
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
   onIntent(intent: Intent): void;
-  show(page: HTMLCanvasElement): void;
+  reads: Reads;
   /** Call from a press: `letGo` runs once the button or finger comes up. */
   grab(letGo: () => void): void;
 }
@@ -273,7 +273,7 @@ function kitchen({ scene, audio, puff, addTarget, addSpot, onIntent, grab }: Dep
 const DESK = vec(1.12, 0.7505, 2.27);
 const FACE_MAX = 75;
 
-function living({ puzzle, scene, audio, addTarget, addSpot, onIntent, show, grab }: Deps) {
+function living({ puzzle, scene, audio, addTarget, addSpot, onIntent, reads, grab }: Deps) {
   const role = 'living';
   let state: GameState | null = null;
   const desk = new THREE.Group();
@@ -288,7 +288,7 @@ function living({ puzzle, scene, audio, addTarget, addSpot, onIntent, show, grab
   const at = vec(-0.1, 0.003, 0.075);
   desk.add(flat(box(0.125, 0.171, 0.004, [edge, edge, edge, edge, lit(guide, 0.14), edge]), at.x, at.y, at.z, -0.16), flat(shadow(0.12, 0.165, 0.008, 0.5), at.x + 0.002, 0.0006, at.z + 0.003, -0.16));
   const guideAt = desk.localToWorld(at.clone());
-  addTarget(guideAt.clone().setY(guideAt.y + 0.012), [0.15, 0.03, 0.19], 'Look at the guide', () => show(guide.image as HTMLCanvasElement));
+  addTarget(guideAt.clone().setY(guideAt.y + 0.012), [0.15, 0.03, 0.19], 'Look at the guide', reads('guide', guide));
   addSpot(guideAt, 0.2, 0.24, vec(0, 1, -0.7));
 
   // Granny's timer: minutes in fives, and a button on top that both have to hold.

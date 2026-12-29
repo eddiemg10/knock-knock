@@ -5,7 +5,8 @@ import { DRY } from '../puzzles/cups';
 import type { CabinAudio } from './audio';
 import { CHART, HAND, animal, childSign, dryGoods, roseHead, paper, sign, wrap, type Sign } from './ink';
 import { makeFlame } from './materials';
-import { PLACE, box, frame, lit, makeKey, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
+import { makeCandles } from './ending';
+import { PLACE, box, frame, lit, makeKey, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * What the players hand each other, and the recipe card, in 3D.
@@ -24,16 +25,19 @@ export interface LevelDeps {
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
   onIntent(intent: Intent): void;
   /** Hold a drawn page up to the player's face. */
-  show(page: HTMLCanvasElement): void;
+  reads: Reads;
   say(text: string): void;
   touch(): boolean;
   /** Where a thing waits until it is first taken, if not in the tin: a hook in the kitchen's cupboard for the desk's key. */
   homes: Partial<Record<ItemId, THREE.Object3D>>;
+  /** The cake is out of the oven, so the candles can be taken. */
+  cakeReady(): boolean;
 }
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** 'away' is the other room, or used up. */
 type Where = 'tin' | 'hand' | 'floor' | 'stove' | 'away';
+const PLACES: readonly Where[] = ['tin', 'hand', 'floor', 'stove', 'away'];
 
 const CARD_W = 0.11;
 const CARD_H = 0.15;
@@ -189,7 +193,7 @@ export const chartPage = (marks: PhotosPuzzle['marks']) =>
     });
   });
 
-export function createLevel({ role, scene, camera, audio, puff, time, addTarget, addSpot, onIntent, show, say, touch, homes }: LevelDeps, { card: { puzzle }, cups: { puzzle: { amounts } } }: GameState) {
+export function createLevel({ role, scene, camera, audio, puff, time, addTarget, addSpot, onIntent, reads, say, touch, homes, cakeReady }: LevelDeps, { card: { puzzle }, cups: { puzzle: { amounts } } }: GameState) {
   const place = PLACE[role];
   const doorAt = vec(place.wall, 0.02, place.door);
   let state: GameState | null = null;
@@ -220,6 +224,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     }),
   );
 
+  const spillLight = spill.material;
   // --- things to carry ---
   const cardMap = texture(760, 1040, (c) => drawCard(c, amounts, 0, 0));
   const cream = warm(0xe9dcc0, 0.1, 0.9);
@@ -257,16 +262,21 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     heart.position.y = 0.066;
     deskKey.add(metal, heart);
   }
-  const model = { card, key, deskKey };
-  const IDS = ['card', 'key', 'deskKey'] as const;
+  const bunch = makeCandles(time, 0.009);
+  const candles = new THREE.Group();
+  candles.add(bunch.group);
+  const model = { card, key, deskKey, candles };
+  const IDS = ['card', 'key', 'deskKey', 'candles'] as const;
   type Id = (typeof IDS)[number];
-  const ORIGIN: Record<Id, Role> = { card: 'living', key: 'kitchen', deskKey: 'kitchen' };
-  const NAME: Record<Id, string> = { card: 'Take the card', key: 'Take the key', deskKey: 'Take the rose key' };
-  const where: Record<Id, Where> = { card: 'away', key: 'away', deskKey: 'away' };
+  const ORIGIN: Record<Id, Role> = { card: 'living', key: 'kitchen', deskKey: 'kitchen', candles: 'kitchen' };
+  const NAME: Record<Id, string> = { card: 'Take the card', key: 'Take the key', deskKey: 'Take the rose key', candles: 'Take the candles' };
+  const where: Record<Id, Where> = { card: 'away', key: 'away', deskKey: 'away', candles: 'away' };
   /** 0 under the door, 1 in its place on the floor. */
-  const slid: Record<Id, number> = { card: 1, key: 1, deskKey: 1 };
+  const slid: Record<Id, number> = { card: 1, key: 1, deskKey: 1, candles: 1 };
   let hand: Id | null = null;
   let told = false;
+  /** Standing on the cake, where ending.ts draws them. */
+  let onCake = false;
 
   const tinSpace = new THREE.Group();
   tinSpace.position.copy(place.tin);
@@ -276,8 +286,8 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   scene.add(tinSpace, camera);
   tinSpace.updateMatrixWorld(true);
 
-  const floorAt: Record<Id, THREE.Vector3> = { card: vec(place.wall - 0.42, 0.004, place.door - 0.12), key: vec(place.wall - 0.36, 0.008, place.door + 0.17), deskKey: vec(place.wall - 0.5, 0.008, place.door + 0.1) };
-  const floorShadow: Record<Id, THREE.Mesh> = { card: shadow(CARD_W, CARD_H, 0.008, 0.55), key: shadow(0.03, 0.1, 0.008, 0.6), deskKey: shadow(0.03, 0.1, 0.008, 0.6) };
+  const floorAt: Record<Id, THREE.Vector3> = { card: vec(place.wall - 0.42, 0.004, place.door - 0.12), key: vec(place.wall - 0.36, 0.008, place.door + 0.17), deskKey: vec(place.wall - 0.5, 0.008, place.door + 0.1), candles: vec(place.wall - 0.4, 0.012, place.door + 0.06) };
+  const floorShadow: Record<Id, THREE.Mesh> = { card: shadow(CARD_W, CARD_H, 0.008, 0.55), key: shadow(0.03, 0.1, 0.008, 0.6), deskKey: shadow(0.03, 0.1, 0.008, 0.6), candles: shadow(0.022, 0.08, 0.008, 0.6) };
   for (const id of IDS) scene.add(flat(floorShadow[id], floorAt[id].x + 0.003, 0.002, floorAt[id].z, -Math.PI / 2));
 
   const put = (id: Id, to: Where) => {
@@ -288,8 +298,8 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     const home = homes[id];
     if (to === 'tin' && home) {
       home.add(it);
-      it.position.set(0, -0.045, 0);
-      it.rotation.set(0, 0, 0.06);
+      it.position.set(0, id === 'candles' ? 0 : -0.045, 0);
+      it.rotation.set(id === 'candles' ? -Math.PI / 2 : 0, 0, id === 'candles' ? 0.5 : 0.06);
     } else if (to === 'tin') {
       tinSpace.add(it);
       it.rotation.set(-0.1, 0, id !== 'card' ? 0.12 : -0.05);
@@ -318,17 +328,24 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
       told = true;
     }
   };
+  const readCard = reads('card', cardMap);
   const readHand = () => {
     if (hand !== 'card') return false;
-    show(page(cardMap));
+    readCard();
     return true;
   };
 
   const inTin = tinSpace.localToWorld(vec(0.08, 0.2, 0.012));
   const tinHit = addTarget(inTin, [0.05, 0.17, 0.1], () => NAME[role === 'living' ? 'card' : 'key'], () => take(role === 'living' ? 'card' : 'key'));
-  const homeHit = homes.deskKey && addTarget(homes.deskKey.getWorldPosition(vec(0, 0, 0)).add(vec(0, -0.01, 0.03)), [0.1, 0.13, 0.08], NAME.deskKey, () => take('deskKey'));
+  const homeHits = (['deskKey', 'candles'] as const).flatMap((id) => {
+    const home = homes[id];
+    if (!home) return [];
+    home.updateWorldMatrix(true, false);
+    const at = home.getWorldPosition(vec(0, 0, 0)).add(id === 'deskKey' ? vec(0, -0.01, 0.03) : vec(0, 0.02, -0.02));
+    return [{ id, hit: addTarget(at, id === 'deskKey' ? [0.1, 0.13, 0.08] : [0.16, 0.08, 0.18], NAME[id], () => take(id)) }];
+  });
   const floorHit = Object.fromEntries(
-    IDS.map((id) => [id, addTarget(floorAt[id].clone().setY(0.03), ({ card: [0.22, 0.06, 0.2], key: [0.2, 0.06, 0.18], deskKey: [0.19, 0.06, 0.17] } as const)[id] as unknown as [number, number, number], NAME[id], () => take(id))]),
+    IDS.map((id) => [id, addTarget(floorAt[id].clone().setY(0.03), ({ card: [0.22, 0.06, 0.2], key: [0.2, 0.06, 0.18], deskKey: [0.19, 0.06, 0.17], candles: [0.21, 0.07, 0.19] } as const)[id] as unknown as [number, number, number], NAME[id], () => take(id))]),
   ) as Record<Id, THREE.Object3D>;
   // Held low in the corner. Only a fingertip can reach it there; the mouse has its right button.
   const heldHit = addTarget(vec(0, 0, 0), [0.13, 0.17, 0.012], 'Read the recipe', readHand);
@@ -353,7 +370,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     letter = box(0.115, 0.155, 0.001, [back, back, back, back, face, back]);
     letter.rotation.set(-0.14, 0, 0.07);
     tinSpace.add(letter);
-    letterHit = addTarget(tinSpace.localToWorld(vec(0.08, 0.215, -0.036)), [0.04, 0.2, 0.13], 'Read the letter', () => show(page(map)));
+    letterHit = addTarget(tinSpace.localToWorld(vec(0.08, 0.215, -0.036)), [0.04, 0.2, 0.13], 'Read the letter', reads('letter', map));
 
     const scrapMap = scrapPage();
     const scrap = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.108), lit(scrapMap, 0.22));
@@ -361,7 +378,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     const at = vec(0.08, HEARTH + 0.004, -1.78);
     const cast = shadow(0.13, 0.08, 0.01, 0.5);
     scene.add(flat(scrap, at.x, at.y, at.z, 0.35), flat(cast, at.x, at.y - 0.002, at.z, 0.35));
-    addTarget(at, [0.18, 0.05, 0.14], 'Look at the scrap', () => show(page(scrapMap)));
+    addTarget(at, [0.18, 0.05, 0.14], 'Look at the scrap', reads('scrap', scrapMap));
     addSpot(at, 0.24, 0.2, vec(0, 1, 0.55));
   }
 
@@ -471,7 +488,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     const mine = role === 'living' ? 'card' : 'key';
     live(tinHit, opening.open[role] && where[mine] === 'tin');
     for (const id of IDS) live(floorHit[id], where[id] === 'floor');
-    if (homeHit) live(homeHit, where.deskKey === 'tin' && state.photos.open);
+    for (const { id, hit } of homeHits) live(hit, where[id] === 'tin' && (id === 'deskKey' ? state.photos.open : cakeReady()));
     live(gapHit, hand !== null);
     live(heldHit, hand === 'card');
     if (letterHit) live(letterHit, opening.open.living);
@@ -482,14 +499,35 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   return {
     /** What the player has in hand. */
     holding: () => hand,
+    /** The candles leave the hand for the cake. */
+    setDown() {
+      if (hand !== 'candles') return;
+      onCake = true;
+      slid.candles = 1;
+      put('candles', 'away');
+    },
     readHand,
+    /** Where things lie, for somebody watching. */
+    view: () => ({ items: { ...where }, onCake }),
+    setView(v: Record<string, unknown>) {
+      if (!state) return;
+      const items = (v.items ?? {}) as Record<string, unknown>;
+      onCake = v.onCake === true;
+      for (const id of IDS) {
+        const to = PLACES.find((p) => p === items[id]);
+        // Something in another hand by the rules is on its way: let the state decide.
+        if (to && to !== where[id] && (to === 'away' ? id === 'candles' && onCake : state.items[id] === role)) put(id, to);
+      }
+      reach();
+    },
     /** There is something in hand that can be held up and read. */
     canRead: () => hand === 'card',
     apply(next: GameState, initial: boolean) {
       const last = initial ? null : state;
       state = next;
+      if (next.items.candles !== role) onCake = false;
       for (const id of IDS) {
-        const used = id === 'key' ? next.opening.panelOpen : id === 'deskKey' && next.photos.desk;
+        const used = { card: false, key: next.opening.panelOpen, deskKey: next.photos.desk, candles: next.ending.won }[id];
         const here = next.items[id as ItemId] === role && !used;
         const onStove = id === 'card' && next.card.onStove && role === 'kitchen';
         if (!last) put(id, !here ? 'away' : onStove ? 'stove' : ORIGIN[id] === role ? 'tin' : 'floor');
@@ -500,7 +538,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
           slid[id] = 0;
           put(id, 'away');
           audio.play(id !== 'card' ? 'switch_off' : 'paper_put', { position: doorAt, rate: id !== 'card' ? 1.6 : 0.8 });
-        } else if (here && where[id] === 'away') {
+        } else if (here && where[id] === 'away' && !(id === 'candles' && onCake)) {
           slid[id] = 0;
           put(id, 'floor');
           audio.play(id !== 'card' ? 'switch_off' : 'paper_pick', { position: doorAt, gain: 1.3, rate: id !== 'card' ? 1.6 : 0.8 });
@@ -536,6 +574,9 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
         floorShadow[id].visible = !leaving && slid[id] > 0.7;
         if (leaving && slid[id] >= 1) model[id].visible = false;
       }
+      bunch.burn(state.ending.lit ? 1 : 0);
+      // Warm light under the door while there is a cake on the other side of it.
+      if (role === 'living') spillLight.opacity = THREE.MathUtils.damp(spillLight.opacity, state.oven.baking ? 0.95 : 0.42, 0.5, dt);
       const narrow = Math.min(1, camera.aspect);
       grip.position.set(0.075 + 0.15 * narrow, THREE.MathUtils.damp(grip.position.y, busy ? -0.5 : -0.17, 9, dt), -0.44);
 

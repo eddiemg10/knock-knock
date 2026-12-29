@@ -3,7 +3,7 @@ import type { OvenPuzzle, PhotosPuzzle, Role } from '../core/types';
 import { CHART, crayonFellow, paper, seesaw } from './ink';
 import { chartPage, flat } from './level';
 import { dishesPage } from './oven';
-import { box, frame, lit, oakFrom, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
+import { box, frame, lit, oakFrom, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * Things that make the rooms lived in, each a quiet hint at a step to come.
@@ -17,14 +17,15 @@ interface Deps {
   room: THREE.Object3D;
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
-  show(page: HTMLCanvasElement): void;
+  reads: Reads;
   /** Whose birthday reached how high, and when. Kitchen only. */
   marks: PhotosPuzzle['marks'];
 }
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const TURN = { south: 0, north: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 } as const;
 
-export function decorate({ role, oven, scene, room, addTarget, addSpot, show, marks }: Deps) {
+export function decorate({ role, oven, scene, room, addTarget, addSpot, reads, marks }: Deps) {
+  let leaves = 0;
   const oak = oakFrom(room);
   const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, roughness: 0.6 });
@@ -47,7 +48,7 @@ export function decorate({ role, oven, scene, room, addTarget, addSpot, show, ma
     }
     scene.add(group);
     const [x, z] = facing === 'south' || facing === 'north' ? [w, 0.05] : [0.05, w];
-    addTarget(at, [x + 0.012, h + 0.012, z + (z === 0.05 ? 0 : 0.012)], name, () => show(map.image as HTMLCanvasElement));
+    addTarget(at, [x + 0.012, h + 0.012, z + (z === 0.05 ? 0 : 0.012)], name, reads(`decor${leaves++}`, map));
     addSpot(at, w * 1.25, h * 1.2, facing);
     return group;
   };
@@ -59,6 +60,10 @@ export function decorate({ role, oven, scene, room, addTarget, addSpot, show, ma
 
     // A stand with nothing on it, and two plates.
     const stand = new THREE.Group();
+    stand.name = 'cakestand'; // ending.ts puts the cake on it
+    const cover = new THREE.Group();
+    cover.name = 'cakedome';
+    stand.add(cover);
     stand.position.set(1.535, 0.902, -1.79);
     stand.scale.setScalar(0.86);
     const lathe = (points: [number, number][], m: THREE.Material) => new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 56), m);
@@ -67,10 +72,11 @@ export function decorate({ role, oven, scene, room, addTarget, addSpot, show, ma
     glass.envMapIntensity = 3;
     const dome = lathe([[0.126, 0.099], [0.128, 0.16], [0.118, 0.205], [0.088, 0.24], [0.045, 0.257], [0, 0.261]], glass);
     const lip = new THREE.Mesh(new THREE.TorusGeometry(0.127, 0.0022, 8, 64), new THREE.MeshStandardMaterial({ color: 0xdfe8f0, roughness: 0.05, transparent: true, opacity: 0.4 }));
-    stand.add(dome, flat(lip, 0, 0.1, 0));
+    cover.add(dome, flat(lip, 0, 0.1, 0));
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.013, 24, 16), brass);
     knob.position.y = 0.272;
-    stand.add(knob, flat(shadow(0.1, 0.1, 0.02, 0.6), 0, 0.001, 0));
+    cover.add(knob);
+    stand.add(flat(shadow(0.1, 0.1, 0.02, 0.6), 0, 0.001, 0));
     for (const y of [0, 0.011]) {
       const plate = lathe([[0, 0.004], [0.048, 0.004], [0.052, 0], [0.056, 0.005], [0.084, 0.014], [0.082, 0.017], [0.054, 0.009], [0, 0.008]], china);
       plate.position.set(-0.235, y, 0.0);

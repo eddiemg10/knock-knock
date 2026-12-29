@@ -192,7 +192,9 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
   body.add(keyHook);
   body.updateMatrixWorld(true);
 
-  // --- the bowls ---
+  // --- the bowls, cleared away when the cake is in ---
+  const table = new THREE.Group();
+  scene.add(table);
   let chosen: Cup | null = null;
   const bowls = {} as Record<Dry, { heap: THREE.Mesh; level: number; hit: THREE.Object3D }>;
   const HEAP: Record<Dry, THREE.Material> = { flour: warm(0xf3ead9, 0.08, 1), sugar: warm(0xffffff, 0.14, 0.35), milk: warm(0xfdfaf0, 0.1, 0.12) };
@@ -217,8 +219,8 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
     tag.position.set(0, 0.028, 0.086);
     const back = rounded(0.062, 0.062, 0.005, 0.003, brass, 0, 0.0268, 0.0828);
     back.rotation.x = -0.5;
+    table.add(g);
     g.add(heap, back, tag, flat(shadow(0.09, 0.09, 0.018, 0.55), 0, 0.001, 0));
-    scene.add(g);
     const hit = addTarget(BOWL[dry].clone().add(vec(0, 0.045, 0.02)), [0.152, 0.1, 0.17], () => (chosen ? 'Pour it in' : 'Tip them all out'), () => {
       if (chosen && state.cups.bowls[dry].length < 2) {
         onIntent({ type: 'cups/scoop', into: dry, cup: chosen });
@@ -246,7 +248,7 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
   batter.position.y = 0.052;
   batter.visible = false;
   big.add(spoon, batter);
-  scene.add(big);
+  table.add(big);
   const bigHit = addTarget(MIXING.clone().add(vec(0, 0.07, 0)), [0.24, 0.16, 0.22], 'Mix them together', () => {
     if (DRY.every((dry) => state.cups.bowls[dry].length === 2)) onIntent({ type: 'cups/try' });
     else audio.play('switch_off', { position: MIXING, gain: 0.4, rate: 1.6 });
@@ -301,6 +303,10 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
   };
 
   return {
+    view: () => ({ cup: chosen }),
+    setView(v: Record<string, unknown>) {
+      chosen = CUPS.find((cup) => cup === v.cup) ?? null;
+    },
     keyHook,
     apply(next: GameState, initial: boolean) {
       const last = initial ? null : state;
@@ -333,6 +339,7 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
         else if (scoops(next.cups) < scoops(last.cups)) audio.play('paper_put', { position: BOWL.sugar, rate: 0.8 });
       }
       if (next.cups.solved) chosen = null;
+      table.visible = !next.oven.baking;
       bundle.visible = !next.cups.solved;
       batter.visible = next.cups.solved;
       reach();
