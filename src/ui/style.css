@@ -1,0 +1,18 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #15120f; color: #f3ece2; }
+* { box-sizing: border-box; }
+body, #app { margin: 0; height: 100dvh; }
+button, input, select { font: inherit; color: inherit; background: #2a2520; border: 1px solid #6b5f52; border-radius: 6px; padding: 0.6rem 0.9rem; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid #e8b45a; outline-offset: 2px; }
+.lobby { max-width: 26rem; margin: 0 auto; padding: 12dvh 1.25rem; display: grid; gap: 1rem; }
+.lobby form { display: flex; gap: 0.5rem; }
+.lobby input { flex: 1; min-width: 0; }
+.game { position: relative; height: 100%; }
+.stage { position: absolute; inset: 0; }
+.status { position: absolute; z-index: 10; inset: 1rem auto auto 50%; transform: translateX(-50%); max-width: calc(100% - 2rem); display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: center; padding: 0.6rem 0.9rem; background: #15120fe6; border-radius: 8px; }
+.status[hidden] { display: none; }
+.solo { display: grid; grid-template-columns: 1fr 1fr; height: 100%; gap: 2px; }
+@media (max-width: 700px) { .solo { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+.debug-scene { height: 100%; overflow: auto; padding: 5rem 1.25rem 1.25rem; }
+.debug-list { display: grid; gap: 0.5rem; max-width: 16rem; }
+.debug-list [aria-pressed='true'], .debug-list [data-on='true'] { color: #ffcf70; }

@@ -1,0 +1,169 @@
+import { guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
+import type { GameState, Role } from '../core/types';
+import { loopbackPair, type Transport } from '../net/transport';
+import { createScene } from '../scene';
+import type { Scene } from '../scene/api';
+
+const POSE_INTERVAL_MS = 100;
+/** No look-alike characters, because people read these out loud. 32^8 rooms, so they cannot be guessed. */
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789x';
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => ALPHABET[n % 32]).join('');
+const cleanCode = (text: string) => (text.split('#').pop() ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Per-tab, so two tabs can be two players and a reload keeps its seat. */
+const store = {
+  get<T>(key: string): T | null {
+    try {
+      return JSON.parse(sessionStorage.getItem(key) ?? 'null') as T | null;
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, value: unknown) {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* storage blocked: the game still works, it just won't survive a reload */
+    }
+  },
+};
+
+/** Tiny element helper. Text only, never HTML. */
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: (Node | string)[]) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+export function startApp(app: HTMLElement) {
+  const solo = new URLSearchParams(location.search).has('solo');
+  const code = cleanCode(location.hash);
+  if (solo) playSolo(app);
+  else if (code) void playOnline(app, code);
+  else showLobby(app);
+  window.addEventListener('hashchange', () => location.reload());
+}
+
+function showLobby(app: HTMLElement) {
+  const create = (role: Role) => {
+    const code = newCode();
+    store.set(`host:${code}`, newHostSave(role));
+    location.hash = code; // the hashchange reload starts the game
+  };
+  const input = el('input', { name: 'code', placeholder: 'Code or link', autocomplete: 'off', required: true });
+  input.setAttribute('aria-label', 'Room code or link');
+  const join = el('form', {}, input, el('button', { type: 'submit' }, 'Join'));
+  join.onsubmit = (event) => {
+    event.preventDefault();
+    const code = cleanCode(input.value);
+    if (code) location.hash = code;
+  };
+  app.replaceChildren(
+    el(
+      'main',
+      { className: 'lobby' },
+      el('h1', {}, 'Knock Knock'),
+      el('p', {}, 'Two players, two rooms, one cabin. Get on a call together, then pick your room.'),
+      el('button', { type: 'button', onclick: () => create('kitchen') }, 'Start in the kitchen'),
+      el('button', { type: 'button', onclick: () => create('living') }, 'Start in the living room'),
+      join,
+      el('a', { href: '?solo' }, 'Play both rooms by yourself'),
+    ),
+  );
+}
+
+/** One player's screen: a scene, a status bar and the session joining them. */
+function mountPlayer(parent: HTMLElement, roomCode: string | null) {
+  const stage = el('div', { className: 'stage' });
+  const bar = el('div', { className: 'status', hidden: true });
+  bar.setAttribute('role', 'status');
+  parent.append(el('div', { className: 'game' }, stage, bar));
+
+  let scene: Scene | null = null;
+  let session: Session | null = null;
+
+  const say = (...content: (Node | string)[]) => {
+    bar.replaceChildren(...content);
+    bar.hidden = content.length === 0;
+  };
+  const invite = () => {
+    const copy = el('button', { type: 'button' }, 'Copy invite link');
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        copy.textContent = 'Copied';
+      } catch {
+        prompt('Copy this link', location.href);
+      }
+    };
+    return copy;
+  };
+  const show = (status: Status) => {
+    if (status === 'playing') say();
+    else if (status === 'waiting') say(`Waiting for the other player. Room ${roomCode}`, invite());
+    else if (status === 'partner-left') say('The other player lost connection. They can rejoin with the same link.', invite());
+    else if (status === 'full') say('This room already has two players.', el('a', { href: './' }, 'Start a new one'));
+    else say('The two of you have different versions of the game. Both of you, please reload.');
+  };
+
+  const events: SessionEvents = {
+    onStatus: show,
+    onState(state: GameState, initial: boolean) {
+      const role = session?.role ?? pendingRole;
+      if (!role) return;
+      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent) });
+      scene.applyState(state, { initial });
+    },
+    onPose: (pose) => scene?.setRemotePlayer(pose),
+  };
+  let pendingRole: Role | null = null;
+
+  const timer = setInterval(() => scene && session?.sendPose(scene.getPose()), POSE_INTERVAL_MS);
+  window.addEventListener('pagehide', () => {
+    clearInterval(timer);
+    session?.close();
+  });
+
+  return {
+    say,
+    host(transport: Transport, save: HostSave, onSave?: (save: HostSave) => void) {
+      pendingRole = save.role;
+      session = hostSession(transport, save, { ...events, onSave });
+    },
+    join(transport: Transport, token: string) {
+      session = guestSession(transport, token, events);
+    },
+  };
+}
+
+async function playOnline(app: HTMLElement, code: string) {
+  app.replaceChildren();
+  const player = mountPlayer(app, code);
+  player.say('Connecting...');
+  const { trysteroTransport } = await import('../net/trystero');
+  const transport = trysteroTransport(code);
+  transport.onError((error) => {
+    if (error.kind === 'no-relay')
+      player.say('Could not reach the internet services that introduce players. Check your connection, then reload.');
+    else if (error.kind === 'no-route')
+      player.say('Found the other player, but your two networks will not connect directly. Try a phone hotspot on one side.');
+    else console.warn(error.message);
+  });
+
+  const hostKey = `host:${code}`;
+  const save = store.get<HostSave>(hostKey);
+  if (save) player.host(transport, save, (next) => store.set(hostKey, next));
+  else {
+    const token = store.get<string>('token') ?? crypto.randomUUID();
+    store.set('token', token);
+    player.join(transport, token);
+  }
+}
+
+function playSolo(app: HTMLElement) {
+  const board = el('div', { className: 'solo' });
+  app.replaceChildren(board);
+  const [a, b] = loopbackPair();
+  mountPlayer(board, null).host(a, newHostSave('living'));
+  mountPlayer(board, null).join(b, 'solo');
+}

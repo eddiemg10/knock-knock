@@ -1,0 +1,128 @@
+import type { Transport } from '../net/transport';
+import { initialState, reduce } from './reduce';
+import { otherRole, type GameState, type Intent, type Pose, type Role } from './types';
+
+/** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
+export const PROTOCOL = 1;
+
+type Message =
+  | { t: 'hello'; v: number; token: string }
+  | { t: 'welcome'; v: number; role: Role; state: GameState }
+  | { t: 'state'; state: GameState }
+  | { t: 'intent'; intent: Intent }
+  | { t: 'pose'; pose: Pose }
+  | { t: 'refused'; reason: 'full' | 'version' };
+
+export type Status = 'waiting' | 'playing' | 'partner-left' | 'full' | 'version';
+
+export interface SessionEvents {
+  /** `initial` is true when the state should appear without animation or sound. */
+  onState(state: GameState, initial: boolean): void;
+  onStatus(status: Status): void;
+  onPose(pose: Pose | null): void;
+  /** Host only: called on every change so the room survives a page reload. */
+  onSave?(save: HostSave): void;
+}
+
+export interface HostSave {
+  role: Role;
+  state: GameState;
+  /** Identifies the guest who owns the other seat, so a reload keeps it. */
+  guestToken: string | null;
+}
+
+export interface Session {
+  readonly role: Role | null;
+  dispatch(intent: Intent): void;
+  sendPose(pose: Pose): void;
+  close(): void;
+}
+
+/**
+ * The player who made the room runs the rules. The other player sends requests
+ * and receives whole states, so the two screens cannot drift apart.
+ */
+export function hostSession(transport: Transport, save: HostSave, events: SessionEvents): Session {
+  let { state, guestToken } = save;
+  const { role } = save;
+  let guest: string | null = null;
+
+  const post = (message: Message, peer: string) => transport.send(message, peer);
+  const persist = () => events.onSave?.({ role, state, guestToken });
+  const run = (by: Role, intent: Intent) => {
+    const next = reduce(state, by, intent);
+    if (next === state) return;
+    state = next;
+    persist();
+    if (guest) post({ t: 'state', state }, guest);
+    events.onState(state, false);
+  };
+
+  transport.onMessage((raw, peer) => {
+    const message = raw as Message;
+    if (message?.t === 'hello') {
+      if (message.v !== PROTOCOL) return post({ t: 'refused', reason: 'version' }, peer);
+      // A seat is taken only while its owner is connected; the same guest may always return.
+      if (guest && guest !== peer && message.token !== guestToken) return post({ t: 'refused', reason: 'full' }, peer);
+      guest = peer;
+      guestToken = message.token;
+      persist();
+      post({ t: 'welcome', v: PROTOCOL, role: otherRole(role), state }, peer);
+      events.onStatus('playing');
+    } else if (peer === guest && message?.t === 'intent') run(otherRole(role), message.intent);
+    else if (peer === guest && message?.t === 'pose') events.onPose(message.pose);
+  });
+  transport.onLeave((peer) => {
+    if (peer !== guest) return;
+    guest = null;
+    events.onPose(null);
+    events.onStatus('partner-left');
+  });
+
+  events.onStatus('waiting');
+  events.onState(state, true);
+  persist();
+  return {
+    role,
+    dispatch: (intent) => run(role, intent),
+    sendPose: (pose) => guest && post({ t: 'pose', pose }, guest),
+    close: () => transport.close(),
+  };
+}
+
+export function guestSession(transport: Transport, token: string, events: SessionEvents): Session {
+  let role: Role | null = null;
+  let host: string | null = null;
+
+  transport.onJoin((peer) => transport.send({ t: 'hello', v: PROTOCOL, token } satisfies Message, peer));
+  transport.onMessage((raw, peer) => {
+    const message = raw as Message;
+    if (message?.t === 'welcome') {
+      if (message.v !== PROTOCOL) return events.onStatus('version');
+      host = peer;
+      role = message.role;
+      events.onStatus('playing');
+      events.onState(message.state, true);
+    } else if (message?.t === 'refused' && !host) events.onStatus(message.reason);
+    else if (peer === host && message?.t === 'state') events.onState(message.state, false);
+    else if (peer === host && message?.t === 'pose') events.onPose(message.pose);
+  });
+  transport.onLeave((peer) => {
+    if (peer !== host) return;
+    host = null;
+    events.onPose(null);
+    events.onStatus('partner-left');
+  });
+
+  events.onStatus('waiting');
+  return {
+    get role() {
+      return role;
+    },
+    dispatch: (intent) => host && transport.send({ t: 'intent', intent } satisfies Message, host),
+    sendPose: (pose) => host && transport.send({ t: 'pose', pose } satisfies Message, host),
+    close: () => transport.close(),
+  };
+}
+
+export const newHostSave = (role: Role): HostSave => ({ role, state: initialState(), guestToken: null });

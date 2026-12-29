@@ -1,0 +1,25 @@
+import type { GameState, Intent, Pose, Role } from '../core/types';
+
+/**
+ * The seam between the game core and the 3D scene.
+ * The scene never decides an outcome and never touches the network: it reports
+ * what the player did, and draws whatever state it is given.
+ */
+export interface SceneOptions {
+  role: Role;
+  onIntent(intent: Intent): void;
+}
+
+export interface Scene {
+  /**
+   * Draw this state, animating and playing sounds for whatever differs from the
+   * last one. `initial: true` means snap silently (first draw, late join, reconnect).
+   */
+  applyState(state: GameState, options: { initial: boolean }): void;
+  /** The other player's position, or null when they are not connected. */
+  setRemotePlayer(pose: Pose | null): void;
+  getPose(): Pose;
+  dispose(): void;
+}
+
+export type CreateScene = (container: HTMLElement, options: SceneOptions) => Scene;
