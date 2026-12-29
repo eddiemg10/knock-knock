@@ -513,16 +513,27 @@ function findHost(transport: Transport, as: Part, me: Newcomer, events: Pick<Ses
   };
 }
 
+/** How long a spectator has to find a host that reloaded. */
+const FORGET_MS = 10_000;
+
 export function guestSession(transport: Transport, me: Newcomer, events: SessionEvents): Session {
   let role: Role | null = null;
   let talking = false;
   let watcher: Watcher | null = null;
+  let forgetting: ReturnType<typeof setTimeout> | undefined;
   const door = findHost(transport, 'player', me, events);
   const voice = voiceLink(transport, (stream) => events.onVoice?.(stream));
   const introduce = () => {
     voice.talkTo(door.host, watcher?.peer);
     voice.hearFrom(door.host);
   };
+  const setWatcher = (by: Watcher | null) => {
+    watcher = by;
+    introduce();
+    events.onWatched?.(by && cleanName(by.name));
+  };
+  const here = new Set<string>();
+  transport.onJoin((peer) => void here.add(peer));
   const post = (message: Message) => door.host !== null && transport.send(message, door.host);
 
   transport.onMessage((raw, peer) => {
@@ -542,12 +553,19 @@ export function guestSession(transport: Transport, me: Newcomer, events: Session
       const text = cleanSay(message.text);
       if (text && talking) events.onSay?.(text);
     } else if (message?.t === 'watched') {
-      watcher = message.by;
-      introduce();
-      events.onWatched?.(watcher && cleanName(watcher.name));
+      clearTimeout(forgetting);
+      // A host that just reloaded has not met the spectator again yet. They are still connected here and
+      // still listening, so the sign stays and the voice is not taken back only to be sent again.
+      if (!message.by && watcher && here.has(watcher.peer)) forgetting = setTimeout(() => setWatcher(null), FORGET_MS);
+      else setWatcher(message.by);
     }
   });
   transport.onLeave((peer) => {
+    here.delete(peer);
+    if (peer === watcher?.peer) {
+      clearTimeout(forgetting);
+      setWatcher(null);
+    }
     if (!door.left(peer)) return;
     introduce();
     events.onStatus('partner-left');
@@ -573,7 +591,10 @@ export function guestSession(transport: Transport, me: Newcomer, events: Session
       return text;
     },
     answer() {},
-    close: () => transport.close(),
+    close() {
+      clearTimeout(forgetting);
+      return transport.close();
+    },
   };
 }
 

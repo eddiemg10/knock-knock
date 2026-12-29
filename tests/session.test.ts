@@ -310,3 +310,28 @@ test('a page from another version is told so', async () => {
   await settle();
   expect(got).toEqual([{ t: 'refused', reason: 'version' }]);
 });
+
+test('while the host reloads, the second player keeps knowing about the spectator, and their voice is not interrupted', async () => {
+  const room = loopbackRoom();
+  const h = recorder();
+  const g = recorder();
+  const s = spectator();
+  const first = room.join('h');
+  const host = hostSession(first, newHostSave('living', 1, true), h.events);
+  const end = room.join('g');
+  let stopped = 0;
+  const guest = guestSession({ ...end, stopStream: (_, peer) => void (peer === 's' && stopped++) }, known('g'), g.events);
+  guest.setVoice(mic('guest'));
+  spectatorSession(room.join('s'), stranger('s'), s.events);
+  await settle();
+  host.answer('s', true);
+  await settle();
+  const from = g.seen.watched.length;
+  void host.close();
+  hostSession(room.join('h2'), JSON.parse(JSON.stringify(h.seen.save)), recorder().events);
+  await settle();
+  expect(g.seen.watched.slice(from).every((name) => name === 's')).toBe(true);
+  expect(g.seen.watched.at(-1)).toBe('s');
+  expect(stopped).toBe(0);
+  expect(s.seen.status.at(-1)).toBe('playing');
+});

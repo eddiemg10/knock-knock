@@ -21,6 +21,9 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
   let source: MediaStreamAudioSourceNode | null = null;
   let effect: VoiceEffect | null = null;
   let stream: MediaStream | null = null;
+  /** The one being played. A stream keeps its identity when a voice is taken back and sent again, but the track is new. */
+  let track: MediaStreamTrack | null = null;
+  const liveTrack = (from: MediaStream | null) => from?.getAudioTracks().findLast((t) => t.readyState === 'live') ?? null;
 
   const refresh = () => {
     const running = effect !== null && ctx?.state === 'running';
@@ -32,7 +35,7 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
     effect?.close();
     source = effect = null;
   };
-  const plug = async (voice: MediaStream) => {
+  const plug = async (voice: MediaStreamTrack) => {
     try {
       if (!ctx) {
         ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -41,8 +44,8 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
         loudness.connect(ctx.destination);
       }
       const noise = await loadEffects(ctx);
-      if (stream !== voice) return; // replaced or closed while loading
-      source = ctx.createMediaStreamSource(voice);
+      if (track !== voice) return; // replaced or closed while loading
+      source = ctx.createMediaStreamSource(new MediaStream([voice]));
       effect = makeEffect(ctx, EFFECT, STRENGTH, true, noise);
       source.connect(effect.input);
       effect.output.connect(loudness!);
@@ -59,27 +62,33 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
     if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => undefined);
   };
 
+  const setStream = (next: MediaStream | null) => {
+    const voice = liveTrack(next);
+    if (next && next === stream && voice === track) return play();
+    unplug();
+    stream?.removeEventListener('addtrack', onTrack);
+    stream = next;
+    track = voice;
+    next?.addEventListener('addtrack', onTrack);
+    element.srcObject = next;
+    refresh();
+    if (voice) void plug(voice).then(play);
+    play();
+  };
+  const onTrack = () => setStream(stream);
+
   return {
     /** Browsers may refuse sound until the player taps, so call this on every tap as well. */
     play,
-    setStream(next: MediaStream | null) {
-      // Taken back a moment ago. It comes here again when it has a voice in it.
-      if (next && !next.getAudioTracks().length) next = null;
-      if (next === stream && next) return play();
-      unplug();
-      stream = next;
-      element.srcObject = next;
-      refresh();
-      if (next) void plug(next).then(play);
-      play();
-    },
+    setStream,
     setVolume(value: number) {
       volume = value;
       element.volume = value;
       if (loudness) loudness.gain.value = value;
     },
     close() {
-      stream = null;
+      stream?.removeEventListener('addtrack', onTrack);
+      stream = track = null;
       unplug();
       element.srcObject = null;
       if (ctx) {
