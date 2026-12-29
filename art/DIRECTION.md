@@ -61,3 +61,7 @@ Light groups (one lightmap each, added together at runtime): kitchen `base` (dus
 
 `meta` passed to finish(): `spawn: {position:[x,y,z] three.js, yaw}`, `colliders: [[minX,minZ,maxX,maxZ],...]` in three.js coordinates (furniture and walls; keep them simple), `bounds`.
 Budget per room: under 250k triangles, under 7 MB total.
+
+## Added in the browser, not in Blender
+The forest outside is `art/forest.py`, rendered once to `public/assets/forest.webp` and shown by `src/scene/outside.ts`; the painted backdrops in the room files are hidden. The gauge, plate, notes, switch numbers and stove knob are in `src/scene/props.ts`. The stove-hood clue is a small note on the tiles, not a sign, because Eddie found the sign too obvious.
+On-screen prompts show once and then go away. Wind, fire and clock are background only.

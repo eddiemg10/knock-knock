@@ -3,6 +3,7 @@ import { SAY_MAX } from '../core/session';
 import type { OpeningState, Role } from '../core/types';
 import { openMicrophone } from '../net/microphone';
 import { canTalk } from '../puzzles/opening';
+import { onSettings, settings } from '../scene/settings';
 
 const CAPTION_MS = 9000;
 
@@ -28,6 +29,9 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
 
   const speaker = new Audio();
   speaker.autoplay = true;
+  const setVolume = () => void (speaker.volume = settings.volume);
+  setVolume();
+  const offSettings = onSettings(setVolume);
 
   let mic: MediaStream | null = null;
   let problem: 'refused' | 'missing' | null = null;
@@ -160,6 +164,7 @@ export function createRadio(root: HTMLElement, session: () => Session | null, so
       closed = true;
       mic?.getTracks().forEach((track) => track.stop());
       speaker.srcObject = null;
+      offSettings();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', play);
     },

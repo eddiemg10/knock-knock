@@ -4,7 +4,7 @@ A two-player browser puzzle game. Each player is in a different room of the same
 
 ```sh
 npm install
-npm run dev      # then open /?solo to play both rooms on one screen
+npm run dev      # then open /?solo to play both rooms on one screen, /?solo&skip to start at the breakers
 npm test
 npm run build
 npm run e2e      # two real browsers over WebRTC; needs a global Playwright
@@ -25,5 +25,7 @@ A click in the scene becomes an `Intent`. The player who made the room runs `red
 ## Networking
 
 Players connect over WebRTC with [Trystero](https://github.com/dmotz/trystero), which introduces them through several public Nostr relays, so one relay being down does not stop a game. No server, account or bill is involved. Some pairs of networks cannot connect directly and need a TURN relay. `VITE_TURN` takes a JSON array of ICE servers at build time; only use a plan that has no way to charge.
+
+Voice chat uses the same connection. It is sent only to the other player, and only once both have opened their tins in the opening puzzle. A player without a microphone can type.
 
 Pushes to `main` are tested, built and published to GitHub Pages.

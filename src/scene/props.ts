@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { CIRCUITS, DIAL_MAX, GREEN, WRITING } from '../puzzles/breakers';
 
 const HAND = '600 48px Caveat, "Segoe Print", cursive';
@@ -73,20 +74,18 @@ export function kitchenProps() {
   magnet.rotation.x = Math.PI / 2;
   magnet.position.set(2.063, 1.066, -1.329);
 
-  const enamel = canvas(1024, 200, (c) => {
-    c.fillStyle = '#efe6d3';
-    c.fillRect(0, 0, 1024, 200);
-    c.strokeStyle = '#8c2a1c';
-    c.lineWidth = 8;
-    c.strokeRect(16, 16, 992, 168);
-    c.fillStyle = '#8c2a1c';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.font = `bold 92px ${PRINT}`;
-    c.fillText(WRITING.hood[0], 512, 106, 900);
-  });
-  const hoodLabel = sheet('writing.hood', 0.41, 0.08, flat(enamel, 0.1, 0.3), 0.004);
-  hoodLabel.position.set(0, 1.775, -1.462);
+  // Small and tucked under the hood: found by walking up to the stove, not from the doorway.
+  const hoodNote = sheet('writing.hood', 0.095, 0.095, flat(paper(WRITING.hood, 270, 270, '#ecd9a0')), 0.001);
+  hoodNote.position.set(-0.33, 1.17, -1.978);
+  hoodNote.rotation.set(-0.05, 0, 0.07);
+
+  // A raised panel in the hood's own green. It also covers where an earlier note was baked into the hood.
+  const moulding = new THREE.Mesh(
+    new RoundedBoxGeometry(0.46, 0.112, 0.012, 4, 0.005),
+    new THREE.MeshStandardMaterial({ color: 0x2f4a44, roughness: 0.5, emissive: 0x2f4a44, emissiveIntensity: 0.035 }),
+  );
+  moulding.position.set(0, 1.779, -1.469);
+  group.add(moulding);
 
   const hoodLamp = new THREE.Mesh(
     new THREE.SphereGeometry(0.011, 16, 12),
@@ -109,8 +108,8 @@ export function kitchenProps() {
   knob.add(disc, grip, pointer);
   knob.position.set(0.175, 0.826, -1.374);
 
-  group.add(stoveCard, fridgeNote, magnet, hoodLabel, hoodLamp, knob);
-  return { group, stoveCard, fridgeNote, hoodLabel, hoodLamp, knob };
+  group.add(stoveCard, fridgeNote, magnet, hoodNote, hoodLamp, knob);
+  return { group, stoveCard, fridgeNote, hoodNote, hoodLamp, knob };
 }
 
 const SWEEP = Math.PI * 1.4;
@@ -201,23 +200,23 @@ export function panelProps(switchX: readonly number[]) {
   const low = lamp('LOW', 0.875, 0xffb347);
   const high = lamp('HIGH', 1.005, 0xff3a1c);
 
-  const plate = sheet('writing.plate', 0.4, 0.15, flat(
-    canvas(1024, 384, (c) => {
+  const plate = sheet('writing.plate', 0.46, 0.19, flat(
+    canvas(1240, 512, (c) => {
       c.fillStyle = '#b8955c';
-      c.fillRect(0, 0, 1024, 384);
+      c.fillRect(0, 0, 1240, 512);
       for (let i = 0; i < 500; i++) {
         c.fillStyle = `rgba(${i % 2 ? '255,230,170' : '70,45,15'},.05)`;
-        c.fillRect(0, Math.random() * 384, 1024, 1);
+        c.fillRect(0, Math.random() * 512, 1240, 1);
       }
       c.fillStyle = '#2a1d0c';
       c.textAlign = 'center';
+      c.font = `bold 84px ${PRINT}`;
+      c.fillText(WRITING.plate[0], 620, 104);
       c.font = `bold 62px ${PRINT}`;
-      c.fillText(WRITING.plate[0], 512, 82);
-      c.font = `bold 43px ${PRINT}`;
-      let y = 158;
-      for (const text of WRITING.plate.slice(1)) for (const l of wrap(c, text, 930)) (c.fillText(l, 512, y), (y += 56));
+      let y = 196;
+      for (const text of WRITING.plate.slice(1)) for (const l of wrap(c, text, 1160)) (c.fillText(l, 620, y), (y += 74));
     }), 0.2, 0.45, 0.2), 0.004);
-  plate.position.set(0.94, 1.19, -2.488);
+  plate.position.set(0.94, 1.18, -2.488);
   group.add(plate);
 
   CIRCUITS.forEach(({ burnt }, i) => {
@@ -248,6 +247,24 @@ export function panelProps(switchX: readonly number[]) {
     );
     scorch.position.set(switchX[i]!, 1.465, -2.4585);
     group.add(scorch);
+  });
+
+  // Round tags in a plain face, so a switch's number is never taken for a reading on the dial.
+  switchX.forEach((x, i) => {
+    const map = canvas(128, 128, (c) => {
+      c.fillStyle = '#e9e0cc';
+      c.beginPath();
+      c.arc(64, 64, 60, 0, 7);
+      c.fill();
+      c.fillStyle = '#1f2a29';
+      c.font = '700 88px system-ui, "Helvetica Neue", Arial, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(String(i + 1), 64, 70);
+    });
+    const tag = new THREE.Mesh(new THREE.CircleGeometry(0.0135, 32), flat(map, 0.3, 0.5));
+    tag.position.set(x, 1.586, -2.459);
+    group.add(tag);
   });
 
   const labels = switchX.map((x, i) => {
