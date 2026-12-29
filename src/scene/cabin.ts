@@ -10,6 +10,7 @@ import '@fontsource/caveat/700.css';
 import './cabin.css';
 import type { BreakersPuzzle, BreakersState, DeviceId, GameState, KnobResult, Pose } from '../core/types';
 import { LABEL_MAX } from '../puzzles/breakers';
+import { otherRole } from '../core/types';
 import type { CreateScene } from './api';
 import { CabinAudio } from './audio';
 import { makeOutside, trimWindowSides } from './outside';
@@ -22,6 +23,7 @@ import { createDesk } from './desk';
 import { createFellows } from './fellows';
 import { createLevel } from './level';
 import { createMixing } from './mixing';
+import { createOven } from './oven';
 import { createOpening, type Facing, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
@@ -33,6 +35,8 @@ const SPEED = 2.1;
 const REACH = 2.6;
 const HOLD_MS = 1000;
 const HOLD = 'Hold to lift';
+/** Things that work for as long as they are held say so. */
+const isHeld = (prompt: string | undefined) => prompt?.startsWith('Hold to') === true;
 /** A failed knob try is seen for this long before the power goes. */
 const TRY_MS = 750;
 const DEVICES: readonly DeviceId[] = ['radio', 'kettle', 'pendant', 'fridge', 'fan', 'toaster'];
@@ -278,7 +282,17 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   // --- pointer and keys -----------------------------------------------------
   let holdFrom: number | null = null;
   let holdDone = false;
+  /** What to do when the button or finger comes up. */
+  let letGo: (() => void) | null = null;
+  const grab = (then: () => void) => {
+    letGo = then;
+    ring.style.setProperty('--p', '1');
+    ring.style.opacity = '1';
+  };
   const releaseHold = () => {
+    const then = letGo;
+    letGo = null;
+    then?.();
     holdFrom = null;
     ring.style.opacity = '0';
     ring.style.left = ring.style.top = '';
@@ -380,7 +394,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
   const fingers = makeFingers(root, renderer.domElement, {
     hold(x, y) {
       const it = under(x, y);
-      if (it?.prompt() !== HOLD) return false;
+      if (!it || !isHeld(it.prompt())) return false;
       it.press();
       const box = root.getBoundingClientRect();
       ring.style.left = `${x - box.left}px`;
@@ -940,13 +954,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
     if (disposed) return;
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
     const holding = () => level?.holding() ?? null;
-    decorate({ role, scene, room: gltf.scene, addTarget, addSpot, show, marks: state.photos.puzzle.marks });
+    decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, show, marks: state.photos.puzzle.marks });
     const cupboard = role === 'kitchen' ? createCupboard({ scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent }, state) : null;
     const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, show, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
     level = createLevel({ role, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, show, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook } : {} }, state);
     for (const part of [cupboard, desk]) if (part) parts.push(part);
     parts.push(
       createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, show }),
+      createOven({ role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, show, grab }),
       createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }),
     );
     opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => holding() === 'key' });
@@ -1056,7 +1071,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
       nameTag.classList.toggle('on', show);
       if (show) {
         nameTag.textContent = prompt;
-        if (prompt !== HOLD) {
+        if (!isHeld(prompt)) {
           taught.add(prompt);
           promptTimer = window.setTimeout(() => nameTag.classList.remove('on'), 2200);
         }
@@ -1134,6 +1149,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onTog
       }
       level?.apply(state, initial);
       for (const part of parts) part.apply(state, initial);
+      ring.dataset.partner = String(state.oven.holding[otherRole(role)] || state.ending.blowing[otherRole(role)]);
       opening?.apply(state.opening, initial);
       room.apply(breakers, initial ? null : shown);
       shown = breakers;

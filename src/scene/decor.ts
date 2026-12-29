@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { PhotosPuzzle, Role } from '../core/types';
-import { CHART, crayonFellow, dish, paper, seesaw } from './ink';
+import type { OvenPuzzle, PhotosPuzzle, Role } from '../core/types';
+import { CHART, crayonFellow, paper, seesaw } from './ink';
 import { chartPage, flat } from './level';
+import { dishesPage } from './oven';
 import { box, frame, lit, oakFrom, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
 
 /**
@@ -11,6 +12,7 @@ import { box, frame, lit, oakFrom, shadow, texture, warm, type AddTarget, type F
  */
 interface Deps {
   role: Role;
+  oven: OvenPuzzle;
   scene: THREE.Scene;
   room: THREE.Object3D;
   addTarget: AddTarget;
@@ -22,7 +24,7 @@ interface Deps {
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const TURN = { south: 0, north: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 } as const;
 
-export function decorate({ role, scene, room, addTarget, addSpot, show, marks }: Deps) {
+export function decorate({ role, oven, scene, room, addTarget, addSpot, show, marks }: Deps) {
   const oak = oakFrom(room);
   const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, roughness: 0.6 });
@@ -53,13 +55,7 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, marks }:
   if (role === 'kitchen') {
     hang(chartPage(marks), 0.25, CHART.height, vec(2.374, CHART.foot + CHART.height / 2, -1.078), 'west', 'Look at the chart', { depth: 0.016, glow: 0.12 });
 
-    const dishes = texture(640, 480, (c) => {
-      paper(c, 640, 480, '#efe6d0');
-      dish(c, 0, 170, 230, 210);
-      dish(c, 1, 450, 220, 220);
-      dish(c, 2, 310, 440, 190);
-    });
-    hang(dishes, 0.2, 0.15, vec(1.985, 1.44, -1.292), 'south', 'Look at the drawing', { tilt: -0.04, pin: true });
+    hang(dishesPage(oven), 0.2, 0.25, vec(1.9, 1.44, -1.292), 'south', 'Look at the drawing', { tilt: -0.04, pin: true });
 
     // A stand with nothing on it, and two plates.
     const stand = new THREE.Group();
@@ -107,31 +103,6 @@ export function decorate({ role, scene, room, addTarget, addSpot, show, marks }:
     return;
   }
 
-  // Tonight's programmes, folded shut, on the desk.
-  const guide = texture(360, 480, (c) => {
-    paper(c, 360, 480, '#e4d8bb');
-    c.fillStyle = '#8f4128';
-    c.fillRect(0, 0, 360, 104);
-    c.fillStyle = '#f1e7cf';
-    c.textAlign = 'center';
-    c.font = '700 60px Georgia, serif';
-    c.fillText('Wireless', 180, 72);
-    c.fillStyle = '#3a2c22';
-    c.font = `italic 36px Georgia, serif`;
-    c.fillText('This evening', 180, 170);
-    c.strokeStyle = '#3a2c22';
-    c.lineWidth = 5;
-    c.strokeRect(100, 220, 160, 110);
-    c.beginPath();
-    c.arc(150, 275, 32, 0, 7);
-    c.moveTo(230, 220);
-    c.lineTo(276, 170);
-    c.stroke();
-    c.fillStyle = 'rgba(58,44,34,.4)';
-    for (let i = 0; i < 4; i++) c.fillRect(70, 376 + i * 22, i === 3 ? 120 : 220, 7);
-  });
-  const folded = box(0.105, 0.14, 0.005, [china, china, china, china, lit(guide, 0.14), china]);
-  scene.add(flat(folded, 1.26, 0.7535, 2.22, Math.PI - 0.22), flat(shadow(0.1, 0.135, 0.008, 0.5), 1.258, 0.7512, 2.217, Math.PI - 0.22));
 
   hang(
     texture(640, 520, (c) => {
