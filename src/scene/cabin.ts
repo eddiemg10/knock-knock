@@ -9,9 +9,11 @@ import '@fontsource/caveat/600.css';
 import '@fontsource/caveat/700.css';
 import './cabin.css';
 import type { BreakersState, DeviceId, KnobResult, Pose } from '../core/types';
-import { CIRCUITS, LABEL_MAX, WRITING, isLocked } from '../puzzles/breakers';
+import { CIRCUITS, LABEL_MAX, WRITING } from '../puzzles/breakers';
 import type { CreateScene } from './api';
 import { CabinAudio } from './audio';
+import { makeOutside, trimWindowSides } from './outside';
+import { onSettings, settings, settingsPanel } from './settings';
 import { makeFlame, useLightmaps, type LightRig } from './materials';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
 
@@ -21,6 +23,7 @@ const RADIUS = 0.24;
 const SPEED = 2.1;
 const REACH = 2.6;
 const HOLD_MS = 1000;
+const HOLD = 'Hold to lift';
 /** A failed knob try is seen for this long before the power goes. */
 const TRY_MS = 750;
 const DEVICES: readonly DeviceId[] = ['radio', 'kettle', 'pendant', 'fridge', 'fan', 'toaster'];
@@ -32,10 +35,14 @@ interface RoomInfo {
   colliders: [number, number, number, number][];
 }
 
+/** Prompts already shown, across both halves of a shared page. */
+const taught = new Set<string>();
+
 interface Target {
   /** Roomy invisible box that is easier to hit than the thing itself. */
   hit: THREE.Object3D;
-  name(): string;
+  /** What it does, shown the first time only. Empty for things that explain themselves. */
+  prompt(): string;
   press(): void;
 }
 
@@ -78,13 +85,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   renderer.toneMappingExposure = role === 'kitchen' ? 1.75 : 1.15;
   renderer.domElement.tabIndex = 0;
   renderer.domElement.setAttribute('aria-label', role === 'kitchen' ? 'The kitchen' : 'The living room');
-  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, loading);
+  root.append(renderer.domElement, ring, dot, nameTag, help, sheet, loading, settingsPanel());
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d14);
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.03, 40);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.06, 40);
   camera.rotation.order = 'YXZ';
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
   const composer = new EffectComposer(renderer, target);
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.1, 0.4, 2);
   composer.addPass(new RenderPass(scene, camera));
@@ -92,6 +99,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   composer.addPass(new OutputPass());
 
   const audio = new CabinAudio(ASSETS);
+  audio.setVolume(settings.volume);
   void audio.load();
 
   let disposed = false;
@@ -115,14 +123,16 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   const ray = new THREE.Raycaster();
   ray.far = REACH;
   let hovered: Target | null = null;
+  let promptTimer = 0;
 
   const setHelp = (text: string) => {
     help.textContent = text;
     help.classList.toggle('off', !text);
   };
-  setHelp('Click to look around');
+  if (!taught.has('look')) setHelp('Click to look around');
   const syncActive = () => {
     audio.setActive(active === id);
+    if (taught.has('look') && active !== id) setHelp('');
     if (active !== id) {
       keys.clear();
       releaseHold();
@@ -131,7 +141,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
   listeners.add(syncActive);
 
   const look = (dx: number, dy: number, sensitivity: number) => {
-    const k = sensitivity * (camera.fov / 62);
+    const k = sensitivity * settings.sensitivity * (camera.fov / 62);
     yaw -= dx * k;
     pitch = THREE.MathUtils.clamp(pitch - dy * k, -1.35, 1.35);
   };
@@ -241,8 +251,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     cursor.set(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2);
   };
   renderer.domElement.addEventListener('pointerdown', (event) => {
-    const fresh = active !== id || help.dataset.seen !== '1';
-    help.dataset.seen = '1';
+    const fresh = active !== id || !taught.has('look');
+    taught.add('look');
     activate(id);
     audio.resume();
     renderer.domElement.focus();
@@ -258,13 +268,16 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       if (!fresh) aim()?.press();
       if (event.pointerType === 'mouse' && holdFrom === null && !editor) lock();
     }
-    setHelp(role === 'living' ? 'WASD to walk, mouse to look, click to use, right-click to look closer. Click a paper label to write on it.' : 'WASD to walk, mouse to look, click to use or read, right-click to look closer.');
-    clearTimeout(helpTimer);
-    helpTimer = window.setTimeout(() => setHelp(''), 9000);
+    if (!taught.has('walk')) {
+      taught.add('walk');
+      setHelp('WASD to walk. Right-click to look closer. Esc for settings.');
+      clearTimeout(helpTimer);
+      helpTimer = window.setTimeout(() => setHelp(''), 5000);
+    } else if (help.textContent === 'Click to look around') setHelp('');
   });
   let helpTimer = 0;
   const onMove = (event: PointerEvent) => {
-    if (locked()) look(event.movementX, event.movementY, 0.0021);
+    if (locked()) look(event.movementX, event.movementY, 0.0018);
     else if (drag) {
       drag.moved += Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
       if (holdFrom === null) look(drag.x - event.clientX, drag.y - event.clientY, 0.004);
@@ -317,13 +330,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
 
   // --- the rooms ------------------------------------------------------------
   const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  const addTarget = (at: THREE.Vector3, size: [number, number, number], name: string | (() => string), press: () => void) => {
+  const addTarget = (at: THREE.Vector3, size: [number, number, number], prompt: string | (() => string), press: () => void) => {
     const hit = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial());
     hit.visible = false; // the raycaster still sees it
     hit.position.copy(at);
     hit.updateMatrixWorld();
     scene.add(hit);
-    targets.push({ hit, name: typeof name === 'string' ? () => name : name, press });
+    targets.push({ hit, prompt: typeof prompt === 'string' ? () => prompt : prompt, press });
   };
 
   /** Fade the glow of a named part between its authored strength and off. */
@@ -372,9 +385,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
 
     addTarget(props.stoveCard.position, [0.27, 0.22, 0.05], 'Read the card', () => read('stove', WRITING.stove));
     addTarget(props.fridgeNote.position, [0.26, 0.2, 0.05], 'Read the note', () => read('fridge', WRITING.fridge));
-    addTarget(props.hoodLabel.position, [0.44, 0.12, 0.05], 'Read the label', () => read('hood', WRITING.hood));
+    addTarget(props.hoodNote.position, [0.14, 0.14, 0.05], 'Read the note', () => read('hood', WRITING.hood));
     let twist = 0;
-    addTarget(vec(0.175, 0.826, -1.35), [0.1, 0.1, 0.09], () => (shown?.solved ? 'The stove is lit' : 'Turn the stove on'), () => {
+    addTarget(vec(0.175, 0.826, -1.35), [0.1, 0.1, 0.09], () => (shown?.solved ? '' : 'Turn the stove on'), () => {
       if (shown?.solved) return;
       twist = 1;
       audio.play('switch_off', { position: at.stove, gain: 0.6, rate: 1.25 });
@@ -520,7 +533,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
         if (hour) hour.rotation.z = (-((date.getHours() % 12) + date.getMinutes() / 60) / 12) * Math.PI * 2;
         if (date.getSeconds() !== lastSecond) {
           lastSecond = date.getSeconds();
-          audio.play('clock_tick', { position: vec(1.13, 1.9, -1.98), gain: 0.5 });
+          audio.play('clock_tick', { position: vec(1.13, 1.9, -1.98), gain: 0.3 * settings.ambience });
         }
       },
     };
@@ -536,12 +549,12 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     const panelAt = vec(1.6, 1.45, -2.4);
 
     levers.forEach((lever, index) => {
-      addTarget(lever.position.clone().add(vec(0, 0.01, 0.03)), [0.058, 0.13, 0.09], () => (shown && isLocked(shown, index) ? 'Locked on' : `Switch ${index + 1}`), () =>
+      addTarget(lever.position.clone().add(vec(0, 0.01, 0.03)), [0.058, 0.13, 0.09], '', () =>
         onIntent({ type: 'breaker/toggle', index }));
       addTarget(props.labels[index]!.mesh.position, [0.056, 0.036, 0.02], 'Write a label', () => editLabel(index));
     });
-    addTarget(props.plate.position, [0.42, 0.17, 0.04], 'Read the plate', () => read('plate', WRITING.plate));
-    addTarget(vec(handle.position.x, 1.45, -2.36), [0.13, 0.27, 0.12], () => (shown?.main ? 'Main switch' : 'Hold to lift the main'), () => {
+    addTarget(props.plate.position, [0.48, 0.2, 0.04], '', () => read('plate', WRITING.plate));
+    addTarget(vec(handle.position.x, 1.45, -2.36), [0.13, 0.27, 0.12], () => (shown?.main ? '' : HOLD), () => {
       if (shown?.main) return;
       holdFrom = performance.now();
       holdDone = false;
@@ -625,6 +638,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
           ring.style.setProperty('--p', String(held));
           if (held >= 1 && !holdDone) {
             holdDone = true;
+            taught.add(HOLD);
+            nameTag.classList.remove('on');
             onIntent({ type: 'breaker/lift-main' });
             releaseHold();
           }
@@ -674,12 +689,23 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
     };
   }
 
+  /** Background only: at the default setting the wind and fire sit well under everything that matters. */
+  const ambience = () => {
+    audio.startLoop('wind', 'wind_loop', { gain: 0.4 * settings.ambience });
+    if (role === 'living') audio.startLoop('fire', 'fire_loop', { gain: 0.6 * settings.ambience, position: vec(-0.5, 0.4, -2.3) });
+  };
+  const offSettings = onSettings(() => {
+    audio.setVolume(settings.volume);
+    if (room) ambience();
+  });
+
   // --- loading --------------------------------------------------------------
   const load = async () => {
     const textures = new THREE.TextureLoader();
-    const [roomInfo, gltf] = await Promise.all([
+    const [roomInfo, gltf, forest] = await Promise.all([
       fetch(`${ASSETS}${role}.json`).then((r) => r.json() as Promise<RoomInfo>),
       new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${ASSETS}${role}.glb`),
+      textures.loadAsync(`${ASSETS}forest.webp`),
       loadHandwriting(),
     ]);
     const names = Object.keys(roomInfo.groups);
@@ -702,6 +728,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       if (o.name.startsWith('anchor')) o.visible = false;
       if (!(o instanceof THREE.Mesh)) return;
       const material = o.material as THREE.MeshStandardMaterial;
+      if (material.name === 'backdrop' || material.name === 'dusk') {
+        o.visible = false; // the older painted view
+        return;
+      }
       for (const t of [material.map, material.normalMap, material.roughnessMap]) if (t) t.anisotropy = 8;
       if (o.name.startsWith('flame')) {
         const box = new THREE.Box3().setFromObject(o);
@@ -724,13 +754,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       scene.add(flame);
     }
     scene.add(gltf.scene);
+    scene.add(makeOutside(role, forest));
+    if (role === 'kitchen') trimWindowSides(gltf.scene);
 
     info = roomInfo;
     const [x, , z] = roomInfo.spawn.position;
     feet.set(x, 0, z);
     yaw = roomInfo.spawn.yaw;
-    audio.startLoop('wind', 'wind_loop');
-    if (role === 'living') audio.startLoop('fire', 'fire_loop', { position: vec(-0.5, 0.4, -2.3) });
+    ambience();
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light) : makeLiving(gltf.scene, light);
     if (waiting) {
       room.apply(waiting, null);
@@ -805,10 +836,20 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       if (hovered && active === id) audio.play('hover');
       if (!hovered) releaseHold();
       dot.classList.toggle('on', hovered !== null);
-      nameTag.classList.toggle('on', hovered !== null);
+      const prompt = hovered?.prompt() ?? '';
+      // Holding is easy to miss, so that one stays until it has worked once.
+      const show = prompt !== '' && !taught.has(prompt) && active === id;
+      clearTimeout(promptTimer);
+      nameTag.classList.toggle('on', show);
+      if (show) {
+        nameTag.textContent = prompt;
+        if (prompt !== HOLD) {
+          taught.add(prompt);
+          promptTimer = window.setTimeout(() => nameTag.classList.remove('on'), 2200);
+        }
+      }
       renderer.domElement.style.cursor = hovered ? 'pointer' : '';
     }
-    if (hovered) nameTag.textContent = hovered.name();
     room.update(dt, time.value);
     if (time.value >= reflectAt) {
       reflect();
@@ -838,8 +879,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
           pitch = Math.atan2(at[1] - EYE, Math.hypot(at[0] - x, at[2] - z));
         },
         free,
-        hovered: () => hovered?.name() ?? null,
+        hovered: () => (hovered ? targets.indexOf(hovered) : -1),
         info: () => renderer.info.render,
+        scene,
       },
     });
 
@@ -866,6 +908,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent }) => 
       renderer.setAnimationLoop(null);
       observer.disconnect();
       listeners.delete(syncActive);
+      offSettings();
       if (active === id) active = null;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);

@@ -65,6 +65,8 @@ export class CabinAudio {
   private readonly voices = new Set<Voice>();
   private loading: Promise<void> | null = null;
   private awake = false;
+  private active = true;
+  private volume = 1;
   private disposed = false;
 
   /** @param assetBase URL of the folder that contains `sfx/`, such as `/assets`. */
@@ -173,7 +175,18 @@ export class CabinAudio {
 
   /** Fade the whole scene in or out, for when two of them share a page. */
   setActive(active: boolean): void {
-    if (this.master && !this.disposed) this.ramp(this.master.gain, active ? 1 : 0, 0.25);
+    this.active = active;
+    this.applyVolume();
+  }
+
+  /** Overall level, 0 to 1. Squared, because loudness is heard that way. */
+  setVolume(volume: number): void {
+    this.volume = volume * volume;
+    this.applyVolume();
+  }
+
+  private applyVolume(): void {
+    if (this.master && !this.disposed) this.ramp(this.master.gain, this.active ? this.volume : 0, 0.25);
   }
 
   dispose(): void {
