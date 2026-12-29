@@ -1,3 +1,4 @@
+import { finished } from '../core/hints';
 import { poseTrack } from '../core/pose';
 import { spectatorSession, type Newcomer, type SpectatorEvents, type Status } from '../core/session';
 import { ROLES, otherRole, type Role } from '../core/types';
@@ -107,8 +108,8 @@ export function mountSpectator(parent: HTMLElement, onStatus: (status: Status) =
         v.scene.applyState(state, { initial });
       }
       if (initial) draw();
-      else if (state.ending.won && !won) explain('They did it. Happy birthday.');
-      won = state.ending.won;
+      else if (finished(state) && !won) explain('They did it. Happy birthday.');
+      won = finished(state);
     },
     onCast(here, names) {
       for (const role of ROLES) {

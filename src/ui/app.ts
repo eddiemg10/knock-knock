@@ -1,6 +1,7 @@
 import { POSE_IDLE_MS, POSE_MS } from '../core/pose';
 import { NAME_MAX, PROTOCOL, cleanName, guestSession, hostSession, newHostSave, type HostSave, type Newcomer, type Part, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Pose, Role, Seen } from '../core/types';
+import { finished } from '../core/hints';
 import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
@@ -135,7 +136,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
   const beganKey = `began:${roomCode}`;
   const showEnding = () => {
     const first = save?.log[0];
-    const won = save?.log.find((entry) => entry.did.endsWith('WON'));
+    const won = save?.log.at(-1); // called the moment it is won
     const began = store.get<number>(beganKey);
     const minutes = Math.round((first && won ? won.at - first.at : began ? Date.now() - began : 0) / 60_000);
     const log = () =>
@@ -153,7 +154,8 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
       );
     actions.append(act('Stay in the cabin', () => say()));
     if (document.pointerLockElement) document.exitPointerLock();
-    say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes > 0 ? ` in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}` : ''}`, actions);
+    const time = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+    say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes ? ` in ${time}` : ''}`, actions);
     game.classList.replace('away', 'over'); // the room itself goes dark, not the start page's fire
   };
   const show = (status: Status) => {
@@ -180,8 +182,8 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
       scene.applyState(state, { initial });
       hints.apply(state.hints, role, initial);
       radio.apply(state.opening, role);
-      if (state.ending.won && !wasSolved && !initial) showEnding();
-      wasSolved = state.ending.won;
+      if (finished(state) && !wasSolved && !initial) showEnding();
+      wasSolved = finished(state);
     },
     onVoice: (stream) => radio.setVoice(stream),
     onSay: (text) => radio.heard(text),

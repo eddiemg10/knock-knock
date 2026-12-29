@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { currentPuzzle } from '../src/core/hints';
+import { currentPuzzle, finished } from '../src/core/hints';
 import { initialState, reduce, skippedState } from '../src/core/reduce';
 import type { GameState, Intent, Role, Stain } from '../src/core/types';
 import * as cups from '../src/puzzles/cups';
@@ -138,12 +138,14 @@ test('the whole level can be played from the tins to the candles, for many seeds
     expect(fellows.target(s.fellows)).not.toBe(first);
     s = act(s, K, { type: 'jar/pick', index: fellows.target(s.fellows) });
     expect(currentPuzzle(s)).toBe('oven');
+    expect(finished(s, 'oven')).toBe(false);
     s = act(s, L, { type: 'timer/set', minutes: s.oven.puzzle.minutes }, { type: 'oven/hold', on: true });
     s = act(s, K, { type: 'oven/turn', mark: (s.oven.puzzle.mark % 12) + 1 }, { type: 'oven/hold', on: true });
     expect(s.oven).toMatchObject({ baking: false, tries: 1, holding: { kitchen: false, living: false } });
     s = act(s, K, { type: 'oven/turn', mark: s.oven.puzzle.mark }, { type: 'oven/hold', on: true });
     s = act(s, L, { type: 'oven/hold', on: true });
     expect(s.oven.baking).toBe(true);
+    expect([finished(s, 'oven'), finished(s, 'ending')]).toEqual([true, false]);
     expect(currentPuzzle(s)).toBe(null);
     s = act(s, K, { type: 'item/slide', item: 'candles' });
     s = act(s, L, { type: 'candles/light' }, { type: 'candles/blow', on: true }); // not back on the cake yet

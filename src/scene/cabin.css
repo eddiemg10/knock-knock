@@ -4,12 +4,13 @@
 .cabin-dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff6e4b0; box-shadow: 0 0 3px #000a; transition: transform .15s, background .15s; pointer-events: none; }
 .cabin.idle .cabin-dot, .cabin.reading .cabin-dot { opacity: 0; }
 .cabin-dot.on { transform: scale(2.6); background: #ffcf8acc; }
-.cabin-ring { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--ember) calc(var(--p, 0) * 1turn), #0006 0); mask: radial-gradient(circle, #0000 17px, #000 18px); opacity: 0; }
+.cabin-ring { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--ember) calc(var(--p, 0) * 1turn), #0006 0); mask: radial-gradient(circle, #0000 19.5px, #000 20.5px 22.5px, #0000 23px); opacity: 0; }
 .cabin-paper { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 1rem; background: #0d0705c0; cursor: pointer; animation: fade .35s both; }
 .cabin-paper[hidden] { display: none; }
 @supports (transition-behavior: allow-discrete) { .cabin-paper { transition: display .3s allow-discrete, opacity .3s; } .cabin-paper[hidden] { opacity: 0; pointer-events: none; } }
 @keyframes lift { from { opacity: 0; transform: translateY(1.6rem) rotate(1deg); } }
 .cabin-paper > div { max-width: min(30rem, 92%); padding: 2.2rem 2.4rem; background: #f1e7cf; color: #2b2f45; font: 600 clamp(1.3rem, 5cqw, 1.9rem)/1.25 Caveat, 'Segoe Print', cursive; box-shadow: 0 20px 60px #000a; transform: rotate(-1deg); border-radius: 2px; animation: lift .5s var(--ease) both; }
+.cabin-page { display: block; max-width: min(34rem, 94%); max-height: min(92vh, 52rem); width: auto; height: auto; object-fit: contain; filter: drop-shadow(0 20px 40px #000a); transform: rotate(-.6deg); animation: lift .5s var(--ease) both; }
 .cabin-paper p { margin: 0 0 1rem; }
 .cabin-paper p:last-child { margin: 0; }
 .cabin-paper .fridge { background: #f3d977; }
@@ -26,7 +27,7 @@
 .touch .new .cabin-stick, .touch .new.cabin .cabin-stick { opacity: .8; }
 .touch .cabin-stick.on { opacity: .55; transition: none; }
 .touch .cabin.idle:not(.reading) .cabin-dot { opacity: 1; }
-.touch .cabin-ring { width: 120px; height: 120px; margin: -60px; mask: radial-gradient(circle, #0000 51px, #000 52px); }
+.touch .cabin-ring { width: 120px; height: 120px; margin: -60px; mask: radial-gradient(circle, #0000 55.5px, #000 56.5px 59.5px, #0000 60px); }
 .cabin { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 
 /* Words and controls over the room, in the look of src/ui/style.css. */
@@ -56,5 +57,22 @@
 .touch .cabin-closer.on { opacity: 1; pointer-events: auto; }
 /* Below this the walking thumb needs the bottom of the screen. */
 @container (max-width: 760px) { .touch .whisper.cabin-help { bottom: calc(12.5rem + env(safe-area-inset-bottom)); } }
+/* Nothing covers what is being read. */
+.whisper, .hud { transition: opacity .3s; }
+.cabin.reading .whisper { opacity: 0; }
+@container (max-width: 760px) { .game:has(.cabin.reading) .hud { opacity: 0; } .game:has(.cabin.reading) .hud button { pointer-events: none; } }
+/* An open hint has its answers where "Look closer" sits. */
+.touch .game:has(.hint-card:not([hidden])) .cabin-closer.on { opacity: 0; pointer-events: none; }
+/* Holding together: the left half is you, the right half your partner. Both fill from the bottom and meet at the top. */
+@property --mine { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --theirs { syntax: '<number>'; inherits: false; initial-value: 0; }
+.cabin-ring { transition: --mine .7s var(--ease), --theirs .7s var(--ease), opacity .3s, filter .4s; }
+.cabin-ring[data-shared] {
+  --mine: 1; width: 96px; height: 96px; margin: -48px; mask: radial-gradient(circle, #0000 43.5px, #000 44.5px 47px, #0000 48px);
+  background: conic-gradient(from 180deg, #0000 .012turn, var(--ember) 0 calc(.012turn + var(--mine) * .476turn), #fbeeda55 0 .488turn, #0000 0 .512turn, #fbeeda55 0 calc(.988turn - var(--theirs) * .476turn), #ffe2b5 0 .988turn, #0000 0);
+}
+.cabin-ring[data-partner='true'] { --theirs: 1; }
+.cabin-ring[data-shared][data-partner='true'] { filter: drop-shadow(0 0 7px #ff9a4a); }
+.touch .cabin-ring[data-shared] { width: 132px; height: 132px; margin: -66px; mask: radial-gradient(circle, #0000 61px, #000 62px 65px, #0000 66px); }
 /* A spectator's view: the room alone. */
 .cabin.watched :is(.cabin-dot, .cabin-ring, .cabin-stick, .cabin-closer, .cabin-help, .cabin-name) { display: none; }

@@ -35,6 +35,11 @@ export const HINTS: Record<PuzzleId, PuzzleHints> = {
   oven: { together: true, lines: oven.HINTS },
 };
 
+/** Where the published game ends. The rules go on to the candles; this moves there when the ending is drawn. */
+export const ENDS_AFTER: 'oven' | 'ending' = 'oven';
+export const finished = ({ oven: { baking }, ending }: Pick<GameState, 'oven' | 'ending'>, after: 'oven' | 'ending' = ENDS_AFTER): boolean =>
+  after === 'oven' ? baking : ending.won;
+
 /** The puzzle both players are on, or null between puzzles. */
 export function currentPuzzle(state: GameState): PuzzleId | null {
   if (!opening.canTalk(state.opening)) return 'opening';

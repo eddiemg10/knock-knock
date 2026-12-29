@@ -10,14 +10,20 @@ import '@fontsource/caveat/700.css';
 import './cabin.css';
 import type { BreakersPuzzle, BreakersState, DeviceId, GameState, KnobResult, Pose, Seen } from '../core/types';
 import { LABEL_MAX } from '../puzzles/breakers';
+import { otherRole } from '../core/types';
 import type { CreateScene } from './api';
 import { CabinAudio } from './audio';
 import { makeOutside, trimWindowSides } from './outside';
 import { makeFingers, onTouchChange, usingTouch } from './touch';
 import { onSettings, settings, settingsPanel } from './settings';
 import { makeFlame, useLightmaps, type LightRig } from './materials';
+import { decorate } from './decor';
+import { createFellows } from './fellows';
+import { createLevel } from './level';
+import { createMixing } from './mixing';
+import { createOven } from './oven';
+import { createOpening, type Facing, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
-import { createOpening } from './opening';
 import { glow as light, whisper } from '../ui/glow';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
 
@@ -28,6 +34,8 @@ const SPEED = 2.1;
 const REACH = 2.6;
 const HOLD_MS = 1000;
 const HOLD = 'Hold to lift';
+/** Things that work for as long as they are held say so. */
+const isHeld = (prompt: string | undefined) => prompt?.startsWith('Hold to') === true;
 /** A failed knob try is seen for this long before the power goes. */
 const TRY_MS = 750;
 const DEVICES: readonly DeviceId[] = ['radio', 'kettle', 'pendant', 'fridge', 'fan', 'toaster'];
@@ -44,7 +52,7 @@ const taught = new Set<string>();
 
 interface Target {
   /** Roomy invisible box that is easier to hit than the thing itself. */
-  hit: THREE.Object3D;
+  hit: THREE.Mesh;
   /** What it does, shown the first time only. Empty for things that explain themselves. */
   prompt(): string;
   press(): void;
@@ -65,18 +73,8 @@ const activate = (id: symbol) => {
 };
 
 const div = (className: string, text = '') => Object.assign(document.createElement('div'), { className, textContent: text });
-/** Exponential approach that behaves the same at any frame rate. */
-interface Spot {
-  at: THREE.Vector3;
-  w: number;
-  h: number;
-  normal: THREE.Vector3;
-  /** How far above its middle the eye goes. */
-  rise: number;
-  box: THREE.Box3;
-}
-
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+/** Exponential approach that behaves the same at any frame rate. */
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
 export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute, watching }) => {
@@ -139,6 +137,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   let arrived: (state: GameState) => void = () => undefined;
   const firstState = new Promise<GameState>((resolve) => (arrived = resolve));
   let opening: ReturnType<typeof createOpening> | null = null;
+  let level: ReturnType<typeof createLevel> | null = null;
+  /** Puzzles that only need the state and the time. */
+  const parts: { apply(state: GameState, initial: boolean): void; update(dt: number, now: number): void }[] = [];
   const targets: Target[] = [];
   const time = { value: 0 };
 
@@ -228,11 +229,19 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     seen = { sheet: { kind, lines } };
     const card = div(kind);
     for (const text of lines) card.append(Object.assign(document.createElement('p'), { textContent: text }));
+    hold(card);
+  };
+  const hold = (card: HTMLElement) => {
     sheet.replaceChildren(card);
     sheet.hidden = false;
     root.classList.add('reading');
     keys.clear();
     audio.play('paper_pick');
+  };
+  /** A page that is drawn, not typed. The same canvas the thing in the room is painted with, so it changes as that does. */
+  const show = (page: HTMLCanvasElement) => {
+    page.className = 'cabin-page';
+    hold(page);
   };
   const closeSheet = () => {
     if (sheet.hidden) return;
@@ -280,8 +289,19 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   // --- pointer and keys -----------------------------------------------------
   let holdFrom: number | null = null;
   let holdDone = false;
+  /** What to do when the button or finger comes up. */
+  let letGo: (() => void) | null = null;
+  const grab = (then: () => void) => {
+    letGo = then;
+    ring.dataset.shared = 'true'; // your half fills, and your partner's when they hold too
+    ring.style.opacity = '1';
+  };
   const releaseHold = () => {
+    const then = letGo;
+    letGo = null;
+    then?.();
     holdFrom = null;
+    delete ring.dataset.shared;
     ring.style.opacity = '0';
     ring.style.left = ring.style.top = '';
   };
@@ -312,13 +332,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     const hit = new THREE.Vector3();
     let best: Spot | null = null;
     for (const s of spots)
-      if (ray.ray.intersectBox(s.box, hit) && hit.distanceTo(camera.position) < 3.6 && (!best || s.w * s.h < best.w * best.h)) best = s;
+      if (!s.off && ray.ray.intersectBox(s.box, hit) && hit.distanceTo(camera.position) < 3.6 && (!best || s.w * s.h < best.w * best.h)) best = s;
     return best;
   };
   /** Lean in and look at it squarely. With nothing there, just narrow the view. */
   const inspect = (to: Spot | null) => {
     if (spot || zoomed || !sheet.hidden || editor) return;
     if (!to) {
+      if (level?.readHand()) return;
       zoomed = true;
       return;
     }
@@ -326,23 +347,28 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     before = { yaw, pitch };
     const tall = Math.tan(THREE.MathUtils.degToRad((camera.aspect < 1 ? 74 : 62) / 2));
     const far = Math.max(0.42, (to.h / 2 / tall) * 1.25, (to.w / 2 / (tall * camera.aspect)) * 1.12);
-    eyeAt.copy(to.at).addScaledVector(to.normal, far).setY(to.at.y + to.rise);
-    face(Math.atan2(eyeAt.x - to.at.x, eyeAt.z - to.at.z), Math.atan2(to.at.y - eyeAt.y, far));
+    eyeAt.copy(to.at).addScaledVector(to.normal, far);
+    eyeAt.y += to.rise;
+    const away = Math.hypot(eyeAt.x - to.at.x, eyeAt.z - to.at.z);
+    face(Math.atan2(eyeAt.x - to.at.x, eyeAt.z - to.at.z), Math.atan2(to.at.y - eyeAt.y, away));
   };
   const face = (toYaw: number, toPitch: number) => {
     turn.yaw = THREE.MathUtils.euclideanModulo(toYaw - yaw + Math.PI, Math.PI * 2) - Math.PI;
     turn.pitch = toPitch - pitch;
   };
+  const near = () => zoomed || spot !== null;
   const stand = () => {
     zoomed = false;
     if (!spot) return;
     spot = null;
     if (before) face(before.yaw, before.pitch);
   };
-  const addSpot = (at: THREE.Vector3, w: number, h: number, facing: 'south' | 'west' | 'east', rise = 0) => {
-    const normal = { south: vec(0, 0, 1), west: vec(-1, 0, 0), east: vec(1, 0, 0) }[facing];
-    const size = facing === 'south' ? vec(w, h, 0.16) : vec(0.16, h, w);
-    spots.push({ at: at.clone(), w, h, normal, rise, box: new THREE.Box3().setFromCenterAndSize(at, size) });
+  const addSpot = (at: THREE.Vector3, w: number, h: number, facing: Facing, rise = 0) => {
+    const normal = typeof facing === 'string' ? { south: vec(0, 0, 1), north: vec(0, 0, -1), west: vec(-1, 0, 0), east: vec(1, 0, 0) }[facing] : facing.clone().normalize();
+    const size = Math.abs(normal.y) > 0.5 ? vec(w, 0.16, h) : Math.abs(normal.x) > 0.5 ? vec(0.16, h, w) : vec(w, h, 0.16);
+    const made: Spot = { at: at.clone(), w, h, normal, rise, box: new THREE.Box3().setFromCenterAndSize(at, size) };
+    spots.push(made);
+    return made;
   };
   // Mouse events, because with one button already down the browser sends no pointer event for the second.
   const onButton = (event: MouseEvent) => {
@@ -370,12 +396,12 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const say = (text: string) => {
     nameTag.set(text);
     clearTimeout(promptTimer);
-    promptTimer = window.setTimeout(() => nameTag.set(''), 1800);
+    promptTimer = window.setTimeout(() => nameTag.set(''), 1800 + text.length * 50);
   };
   const fingers = makeFingers(root, renderer.domElement, {
     hold(x, y) {
       const it = under(x, y);
-      if (it?.prompt() !== HOLD) return false;
+      if (!it || !isHeld(it.prompt())) return false;
       it.press();
       const box = root.getBoundingClientRect();
       ring.style.left = `${x - box.left}px`;
@@ -944,9 +970,18 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     const state = waiting ?? (await firstState);
     if (disposed) return;
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
-    opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot });
+    decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, show, block: (rect) => info!.colliders.push(rect) });
+    parts.push(
+      createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, show }),
+      createOven({ role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, show, grab }),
+      createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }),
+    );
+    level = createLevel({ role, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, show, say, touch: usingTouch }, state.card.puzzle);
+    opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => level!.hasKey() });
     if (muted) opening.setMuted(true);
     if (waiting) {
+      level.apply(waiting, true);
+      for (const part of parts) part.apply(waiting, true);
       opening.apply(waiting.opening, true);
       room.apply(waiting.breakers, null);
       shown = waiting.breakers;
@@ -1063,7 +1098,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       clearTimeout(promptTimer);
       nameTag.set(show ? prompt : '');
       if (show) {
-        if (prompt !== HOLD) {
+        if (!isHeld(prompt)) {
           taught.add(prompt);
           promptTimer = window.setTimeout(() => nameTag.set(''), 2600);
         }
@@ -1071,13 +1106,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       renderer.domElement.style.cursor = hovered ? 'pointer' : '';
     }
     if (usingTouch()) {
-      const near = zoomed || spot !== null;
-      const can = active === id && sheet.hidden && !editor && (near || spotAt() !== null);
+      const can = active === id && sheet.hidden && !editor && (near() || spotAt() !== null || level?.canRead() === true);
       closer.classList.toggle('on', can);
-      if (can) closer.textContent = near ? 'Step back' : 'Look closer';
+      if (can) closer.textContent = near() ? 'Step back' : 'Look closer';
     }
     room.update(dt, time.value);
     opening?.update(dt, time.value);
+    level?.update(dt, time.value, near());
+    for (const part of parts) part.update(dt, time.value);
     if (time.value >= reflectAt) {
       reflect();
       reflectAt = Infinity;
@@ -1118,6 +1154,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
         info: () => renderer.info.render,
         scene,
         opening: () => opening,
+        breakers: () => shown,
+        /** What could be pressed from here, by the size of its box: the browser test finds things that way. */
+        targets: () => targets.map((t) => ({ size: Object.values((t.hit.geometry as THREE.BoxGeometry).parameters).slice(0, 3), at: t.hit.getWorldPosition(new THREE.Vector3()).toArray(), on: t.hit.layers.isEnabled(0), prompt: t.prompt() })),
       },
     });
 
@@ -1134,6 +1173,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
         arrived(state);
         return;
       }
+      level?.apply(state, initial);
+      for (const part of parts) part.apply(state, initial);
+      ring.dataset.partner = String(state.oven.holding[otherRole(role)] || state.ending.blowing[otherRole(role)]);
       opening?.apply(state.opening, initial);
       room.apply(breakers, initial ? null : shown);
       shown = breakers;

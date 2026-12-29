@@ -11,7 +11,20 @@ import type { CabinAudio } from './audio';
  * belong to the puzzle; the rest is looks.
  */
 
-type AddTarget = (at: THREE.Vector3, size: [number, number, number], name: string | (() => string), press: () => void) => THREE.Object3D;
+/** A wall a thing hangs on is named by where the thing faces. Anything else, such as a table top, gives the direction to look from. */
+export type Facing = 'south' | 'north' | 'west' | 'east' | THREE.Vector3;
+export interface Spot {
+  at: THREE.Vector3;
+  w: number;
+  h: number;
+  normal: THREE.Vector3;
+  /** How far above its middle the eye goes. */
+  rise: number;
+  box: THREE.Box3;
+  /** Set while there is nothing to see. */
+  off?: boolean;
+}
+export type AddTarget = (at: THREE.Vector3, size: [number, number, number], name: string | (() => string), press: () => void) => THREE.Object3D;
 interface Deps {
   role: Role;
   /** This game's counts, tins and drawing. They never change once a game has started. */
@@ -25,14 +38,16 @@ interface Deps {
   onIntent(intent: Intent): void;
   /** The walkie-talkie was tapped. */
   onToggleMute(): void;
+  /** The player has the brass key in hand. */
+  hasKey(): boolean;
   /** Something worth leaning in to: its middle, how wide and tall it is, and which way it faces. */
-  addSpot(at: THREE.Vector3, w: number, h: number, facing: 'south' | 'west' | 'east', rise?: number): void;
+  addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
 }
 
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** Where things are. Both doors are on the east wall, which is x = wall. */
-const PLACE = {
+export const PLACE = {
   living: { wall: 3, door: 1.35, chart: vec(2.985, 1.665, 0.44), tin: vec(2.86, 1.07, 0.44), shelf: true },
   kitchen: { wall: 2.4, door: -0.3, chart: vec(2.39, 1.62, 0.47), tin: vec(2.17, 0.869, 0.86), shelf: false },
 } as const;
@@ -129,7 +144,7 @@ function trace(c: CanvasRenderingContext2D, picture: Picture, x: number, y: numb
 
 const COLOUR: Record<Picture, string> = { star: '#c98a12', heart: '#a8321f', bell: '#8a6420', fish: '#2f6a86', bird: '#4b6b3c', moon: '#5b5a86' };
 
-function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+export function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
   const el = Object.assign(document.createElement('canvas'), { width: w, height: h });
   draw(el.getContext('2d')!);
   const map = new THREE.CanvasTexture(el);
@@ -137,7 +152,7 @@ function texture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => vo
   map.anisotropy = 8;
   return map;
 }
-const lit = (map: THREE.Texture, glow: number, roughness = 0.85) =>
+export const lit = (map: THREE.Texture, glow: number, roughness = 0.85) =>
   new THREE.MeshStandardMaterial({ map, roughness, emissiveMap: map, emissive: 0xffd9a8, emissiveIntensity: glow });
 
 /** Pressed metal: the outline rounded over at its edges. Covers the shape's own x and y, from -0.7 to 0.7. */
@@ -180,7 +195,7 @@ function pressed(picture: Picture): THREE.Texture {
 }
 
 /** Nothing here is in the bake, so each thing brings its own soft shadow, on a card just off the surface behind it. */
-function shadow(w: number, h: number, blur: number, opacity: number, picture?: Picture): THREE.Mesh {
+export function shadow(w: number, h: number, blur: number, opacity: number, picture?: Picture): THREE.Mesh {
   const W = w + blur * 4;
   const H = h + blur * 4;
   const k = 256 / Math.max(W, H);
@@ -203,7 +218,7 @@ function shadow(w: number, h: number, blur: number, opacity: number, picture?: P
 }
 
 /** A flat frame with rounded corners, `rim` wide, standing `depth` out towards +z. */
-function frame(w: number, h: number, rim: number, depth: number, radius: number): THREE.ExtrudeGeometry {
+export function frame(w: number, h: number, rim: number, depth: number, radius: number): THREE.ExtrudeGeometry {
   const ring = <T extends THREE.Path>(path: T, a: number, b: number, q: number) => {
     path.moveTo(-a + q, -b).lineTo(a - q, -b).absarc(a - q, -b + q, q, -Math.PI / 2, 0);
     path.lineTo(a, b - q).absarc(a - q, b - q, q, 0, Math.PI / 2);
@@ -272,38 +287,68 @@ const drawing = (order: readonly Picture[]) =>
     c.fillText(second!, 384, 972);
   });
 
+/** Nothing made here is in the bake, so a little self-light stands in for the light it would have caught. */
+export const warm = (colour: number, glow: number, roughness: number, metalness = 0) =>
+  new THREE.MeshStandardMaterial({ color: colour, roughness, metalness, emissive: new THREE.Color(colour).multiply(new THREE.Color(0xffd9a8)), emissiveIntensity: glow });
+const placed = (geometry: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], x: number, y: number, z: number) => {
+  const mesh = new THREE.Mesh(geometry, m);
+  mesh.position.set(x, y, z);
+  return mesh;
+};
+export const box = (w: number, h: number, d: number, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0) => placed(new THREE.BoxGeometry(w, h, d), m, x, y, z);
+export const rounded = (w: number, h: number, d: number, radius: number, m: THREE.Material, x = 0, y = 0, z = 0) => placed(new RoundedBoxGeometry(w, h, d, 3, radius), m, x, y, z);
+export const rod = (top: number, bottom: number, length: number, m: THREE.Material, x = 0, y = 0, z = 0) => placed(new THREE.CylinderGeometry(top, bottom, length, 24), m, x, y, z);
+/** The room's own oak, for things built in the browser. */
+export function oakFrom(room: THREE.Object3D): THREE.MeshStandardMaterial {
+  const oak = warm(0xffffff, 0.02, 0.7);
+  room.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (m && !oak.map && (m.name === 'oak' || m.name.startsWith('timber.grey-oak')) && m.map) oak.map = m.map;
+  });
+  if (!oak.map) oak.color.set(0x6b4a30);
+  return oak;
+}
+/** Box UVs in metres, so the grain is the same size on everything. */
+export function planed(mesh: THREE.Mesh): THREE.Mesh {
+  mesh.geometry.computeBoundingBox();
+  const p = mesh.geometry.getAttribute('position');
+  const n = mesh.geometry.getAttribute('normal');
+  const uv = mesh.geometry.getAttribute('uv');
+  const s = mesh.geometry.boundingBox!.getSize(new THREE.Vector3());
+  const long = s.x >= s.y && s.x >= s.z ? 0 : s.y >= s.z ? 1 : 2;
+  for (let i = 0; i < p.count; i++) {
+    const a = [p.getX(i), p.getY(i), p.getZ(i)];
+    const f = [Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))];
+    const flat = f.indexOf(Math.max(...f));
+    const across = [0, 1, 2].find((k) => k !== long && k !== flat)!;
+    uv.setXY(i, a[flat === long ? (long + 1) % 3 : long]!, a[flat === long ? (long + 2) % 3 : across]!);
+  }
+  return mesh;
+}
+/** A small old brass key, its bow up. */
+export function makeKey(): THREE.Group {
+  const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
+  const key = new THREE.Group();
+  const bow = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.004, 10, 28), brass);
+  bow.position.y = 0.05;
+  key.add(bow, rod(0.003, 0.003, 0.052, brass, 0, 0.011, 0), rod(0.005, 0.005, 0.004, brass, 0, 0.032, 0), box(0.012, 0.005, 0.003, brass, 0.007, -0.011, 0), box(0.009, 0.005, 0.003, brass, 0.006, -0.002, 0));
+  return key;
+}
+
 const COVER_DEPTH = 0.05;
 const DIGIT = (Math.PI * 2) / 10;
 
-export function createOpening({ role, puzzle, scene, room, audio, puff, addTarget, onIntent, onToggleMute, addSpot }: Deps) {
+export function createOpening({ role, puzzle, scene, room, audio, puff, addTarget, onIntent, onToggleMute, addSpot, hasKey }: Deps) {
   const other: Role = role === 'living' ? 'kitchen' : 'living';
   const place = PLACE[role];
   const doorAt = vec(place.wall - 0.06, 1.35, place.door);
   let state: OpeningState | null = null;
 
-  const warm = (colour: number, glow: number, roughness: number, metalness = 0) =>
-    new THREE.MeshStandardMaterial({ color: colour, roughness, metalness, emissive: new THREE.Color(colour).multiply(new THREE.Color(0xffd9a8)), emissiveIntensity: glow });
   const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, roughness: 0.6 });
   const rust = warm(0x8f4128, 0.1, 0.38);
   const green = warm(0x2f4238, 0.18, 0.4);
   const twine = warm(0x8a7350, 0.06, 0.95);
-  const box = (w: number, h: number, d: number, m: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-    mesh.position.set(x, y, z);
-    return mesh;
-  };
-
-  const rounded = (w: number, h: number, d: number, radius: number, m: THREE.Material, x = 0, y = 0, z = 0) => {
-    const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, radius), m);
-    mesh.position.set(x, y, z);
-    return mesh;
-  };
-  const rod = (top: number, bottom: number, length: number, m: THREE.Material, x = 0, y = 0, z = 0) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, length, 24), m);
-    mesh.position.set(x, y, z);
-    return mesh;
-  };
 
   // --- things to count ---
   const metals = new Map<Picture, THREE.Material[]>();
@@ -378,7 +423,8 @@ export function createOpening({ role, puzzle, scene, room, audio, puff, addTarge
   }
   curl.computeVertexNormals();
   const page = new THREE.Mesh(curl, lit(drawing(puzzle.chart), 0.14));
-  page.position.y = -0.24;
+  page.position.set(0, -0.24, 0.003);
+  page.renderOrder = 2; // its own shadow is drawn before it, or shows through from far away
   const pin = new THREE.Mesh(new THREE.SphereGeometry(0.009, 20, 14), brass);
   pin.scale.z = 0.6;
   pin.position.set(0, -0.018, 0.005);
@@ -404,15 +450,7 @@ export function createOpening({ role, puzzle, scene, room, audio, puff, addTarge
   under.position.y = 0.001;
   tin.add(under);
   if (place.shelf) {
-    const oak = warm(0xffffff, 0.02, 0.7);
-    room.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m?.name === 'oak' && m.map) oak.map = m.map;
-    });
-    if (!oak.map) oak.color.set(0x6b4a30);
-    const board = rounded(0.46, 0.03, 0.22, 0.005, oak, 0, -0.015, 0.02);
-    const uv = board.geometry.getAttribute('uv');
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.46, uv.getY(i) * 0.22);
+    const board = planed(rounded(0.46, 0.03, 0.22, 0.005, oakFrom(room), 0, -0.015, 0.02));
     tin.add(board);
     for (const x of [-0.17, 0.17]) tin.add(rounded(0.018, 0.12, 0.006, 0.002, brass, x, -0.09, -0.118), rounded(0.018, 0.006, 0.17, 0.002, brass, x, -0.033, -0.035));
     const below = shadow(0.44, 0.1, 0.035, 0.5);
@@ -490,7 +528,7 @@ export function createOpening({ role, puzzle, scene, room, audio, puff, addTarge
   tin.updateMatrixWorld(true);
   tinHits.push(addTarget(tin.localToWorld(vec(0, H, D / 2 + 0.01)), [0.06, 0.05, 0.12], '', () => onIntent({ type: 'tin/try' })));
 
-  // --- the walkie-talkie, and the panel key in the living room's tin ---
+  // --- the walkie-talkie, ---
   const radio = new THREE.Group();
   const grille = lit(
     texture(176, 176, (c) => {
@@ -528,18 +566,6 @@ export function createOpening({ role, puzzle, scene, room, audio, puff, addTarge
   radioHit.layers.set(1);
   radio.position.set(-0.06, 0.008, 0);
   tin.add(radio);
-  const makeKey = () => {
-    const key = new THREE.Group();
-    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.004, 10, 28), brass);
-    bow.position.y = 0.05;
-    key.add(bow, rod(0.003, 0.003, 0.052, brass, 0, 0.011, 0), rod(0.005, 0.005, 0.004, brass, 0, 0.032, 0), box(0.012, 0.005, 0.003, brass, 0.007, -0.011, 0), box(0.009, 0.005, 0.003, brass, 0.006, -0.002, 0));
-    return key;
-  };
-  const key = makeKey();
-  key.position.set(0.075, 0.125, 0.02);
-  key.visible = false;
-  tin.add(key);
-
   // --- the door: every press is one knock ---
   addTarget(vec(place.wall - 0.03, 1.02, place.door), [0.1, 2, 0.84], 'Knock', () => onIntent({ type: 'door/knock' }));
   const dust = Array.from({ length: 5 }, (_, i) => {
@@ -595,9 +621,9 @@ export function createOpening({ role, puzzle, scene, room, audio, puff, addTarge
     coverKey.visible = false;
     cover.add(escutcheon, hole, bolt, coverKey);
     scene.add(cover);
-    coverHit = addTarget(vec(1.75, 1.45, -2.3 + COVER_DEPTH), [0.84, 0.53, 0.06], () => (state?.open.living ? 'Unlock' : 'Locked'), () => {
-      onIntent({ type: 'panel/unlock' });
-      if (!state?.open.living) {
+    coverHit = addTarget(vec(1.75, 1.45, -2.3 + COVER_DEPTH), [0.84, 0.53, 0.06], () => (hasKey() ? 'Unlock' : 'Locked'), () => {
+      if (hasKey()) onIntent({ type: 'panel/unlock' });
+      else {
         rattle = 1;
         audio.play('switch_off', { position: vec(1.4, 1.45, -2.3), gain: 0.5, rate: 0.8 });
       }
@@ -647,7 +673,6 @@ export function createOpening({ role, puzzle, scene, room, audio, puff, addTarge
         lidAt = next.open[role] ? 1 : 0;
         coverAt = next.panelOpen ? 1 : 0;
       }
-      key.visible = role === 'living' && next.open.living && !next.panelOpen;
       if (coverKey) coverKey.visible = next.panelOpen;
       // The pointer passes straight through anything off layer 0, to what is behind it.
       coverHit?.layers.set(next.panelOpen ? 1 : 0);
@@ -675,7 +700,7 @@ export function createOpening({ role, puzzle, scene, room, audio, puff, addTarge
       lidAt = toward(lidAt, state?.open[role] ? 1 : 0, 5);
       lid.rotation.x = -1.9 * lidAt;
       radio.position.y = 0.008 + 0.075 * lidAt;
-      radio.visible = key.visible || lidAt > 0.01;
+      radio.visible = lidAt > 0.01;
       lampMaterial.emissiveIntensity = state && canTalk(state) ? (muted ? 4 : 5) : state?.open[role] ? 1.6 + 1.6 * Math.sin(now * 5) : 0;
       if (cover) {
         rattle = Math.max(0, rattle - dt * 3);
