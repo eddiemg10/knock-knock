@@ -1,4 +1,5 @@
 import * as breakers from '../puzzles/breakers';
+import * as card from '../puzzles/card';
 import * as opening from '../puzzles/opening';
 import { otherRole, type GameState, type HintState, type PuzzleId, type Role } from './types';
 
@@ -19,13 +20,17 @@ const MINUTE_MS = Number(import.meta.env.VITE_HINT_MINUTE_MS ?? 60_000);
 export const HINTS: Record<PuzzleId, PuzzleHints> = {
   // Before they can talk, neither could know that the other wants one.
   opening: { together: false, lines: opening.HINTS },
+  swap: { together: true, lines: card.SWAP_HINTS },
   breakers: { together: true, lines: breakers.HINTS },
+  heat: { together: true, lines: card.HEAT_HINTS },
 };
 
 /** The puzzle both players are on, or null between puzzles. */
 export function currentPuzzle(state: GameState): PuzzleId | null {
   if (!opening.canTalk(state.opening)) return 'opening';
-  return state.opening.panelOpen && !state.breakers.solved ? 'breakers' : null;
+  if (!state.opening.panelOpen) return 'swap';
+  if (!state.breakers.solved) return 'breakers';
+  return state.card.revealed ? null : 'heat';
 }
 
 const none = (puzzle: PuzzleId | null, since: number | null): HintState => ({

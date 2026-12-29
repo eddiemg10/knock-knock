@@ -98,6 +98,6 @@ export function tryTin(state: OpeningState, role: Role): OpeningState {
   };
 }
 
-/** The key is in the living room's tin. */
-export const unlockPanel = (state: OpeningState): OpeningState =>
-  state.open.living && !state.panelOpen ? { ...state, panelOpen: true } : state;
+/** The key is in the kitchen's tin, so it has to come under the door first. */
+export const unlockPanel = (state: OpeningState, hasKey: boolean): OpeningState =>
+  hasKey && canTalk(state) && !state.panelOpen ? { ...state, panelOpen: true } : state;

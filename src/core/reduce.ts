@@ -1,5 +1,6 @@
 import { variantFor as breakersFor } from '../puzzles/breaker-variants';
 import * as breakers from '../puzzles/breakers';
+import * as card from '../puzzles/card';
 import * as opening from '../puzzles/opening';
 import * as hints from './hints';
 import type { GameState, Intent, Role } from './types';
@@ -10,9 +11,15 @@ export const initialState = (seed: number): GameState => ({
   hints: hints.initial(),
   opening: opening.initial(opening.variantFor(seed)),
   breakers: breakers.initial(breakersFor(seed)),
+  items: card.startingItems(),
+  card: card.initial(card.variantFor(seed)),
 });
-/** Starts at the breakers, with the opening already solved. */
-export const skippedState = (seed: number): GameState => ({ ...initialState(seed), opening: opening.solved(opening.variantFor(seed)) });
+/** Starts at the breakers, with the opening solved and the card and key already swapped. */
+export const skippedState = (seed: number): GameState => ({
+  ...initialState(seed),
+  opening: opening.solved(opening.variantFor(seed)),
+  items: { card: 'kitchen', key: 'living' },
+});
 
 /** When the game next changes by itself, or null. The host sets a timer for it and calls `tick`. */
 export function nextTick(state: GameState): number | null {
@@ -32,6 +39,9 @@ const ROOM: Record<Intent['type'], Role | 'either'> = {
   'hint/decline': 'either',
   'tin/turn': 'either',
   'tin/try': 'either',
+  'item/slide': 'either',
+  'card/place': 'kitchen',
+  'stove/flame': 'kitchen',
   'panel/unlock': 'living',
   'breaker/toggle': 'living',
   'breaker/lift-main': 'living',
@@ -52,7 +62,13 @@ function step(state: GameState, role: Role, intent: Intent, now: number): Partia
     case 'tin/try':
       return { opening: opening.tryTin(state.opening, role) };
     case 'panel/unlock':
-      return { opening: opening.unlockPanel(state.opening) };
+      return { opening: opening.unlockPanel(state.opening, state.items.key === 'living') };
+    case 'item/slide':
+      return card.slide(state, role, intent.item);
+    case 'card/place':
+      return { card: card.place(state) };
+    case 'stove/flame':
+      return { card: card.heat(state, intent.flame) };
     case 'breaker/toggle':
       return { breakers: breakers.toggle(state.breakers, intent.index) };
     case 'breaker/lift-main':
@@ -74,6 +90,6 @@ export function reduce(state: GameState, role: Role, intent: Intent, now: number
   if (!room || (room !== 'either' && room !== role)) return state;
   if (intent.type.startsWith('breaker/') && !state.opening.panelOpen) return state;
   const next = { ...state, ...step(state, role, intent, now) };
-  const same = next.opening === state.opening && next.breakers === state.breakers && next.hints === state.hints;
+  const same = (Object.keys(next) as (keyof GameState)[]).every((key) => next[key] === state[key]);
   return same ? state : hints.follow(next, now);
 }

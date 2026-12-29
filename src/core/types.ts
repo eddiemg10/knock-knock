@@ -21,7 +21,13 @@ export type Intent =
   | { type: 'tin/turn'; index: number }
   /** Either room. Tries the tin's catch. */
   | { type: 'tin/try' }
-  /** Living room. Uses the key from the tin on the cover of the breaker panel. */
+  /** Either room. Pushes something this player holds under the door, once both tins are open. */
+  | { type: 'item/slide'; item: ItemId }
+  /** Kitchen. Lays the card on the burner, or picks it up again. */
+  | { type: 'card/place' }
+  /** Kitchen. Warms the card on the lit stove with a small, middle or large flame. */
+  | { type: 'stove/flame'; flame: Flame }
+  /** Living room. Uses the key on the cover of the breaker panel. It has to come from the kitchen first. */
   | { type: 'panel/unlock' }
   /** Living room. Switches are numbered 0 to 7, left to right. */
   | { type: 'breaker/toggle'; index: number }
@@ -100,7 +106,33 @@ export interface OpeningState {
   panelOpen: boolean;
 }
 
-export type PuzzleId = 'opening' | 'breakers';
+/** Things that go under the door. */
+export type ItemId = 'card' | 'key';
+
+/** The animals painted up the growth chart. */
+export type Animal = 'snail' | 'rabbit' | 'fox' | 'sheep' | 'deer' | 'bear' | 'giraffe';
+/** 0 small, 1 middle, 2 large. */
+export type Flame = 0 | 1 | 2;
+
+export interface CardPuzzle {
+  /** Drawn on granny's letter, left to right. Living room only. */
+  letter: readonly Animal[];
+}
+
+/** The birthday cake card. Rules in puzzles/card.ts. */
+export interface CardState {
+  puzzle: CardPuzzle;
+  /** Lying on the burner. Only possible while the kitchen holds it. */
+  onStove: boolean;
+  /** Flames used in this go. The ink darkens a little with each, right or wrong. */
+  flames: Flame[];
+  /** Goes up by one each time a wrong go lets the ink fade: smoke goes under the door. */
+  fades: number;
+  /** The recipe can be read, for good, in whichever room the card is. */
+  revealed: boolean;
+}
+
+export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat';
 
 /** Hints for the puzzle in play. Rules in core/hints.ts. */
 export interface HintState {
@@ -122,6 +154,9 @@ export interface GameState {
   seed: number;
   opening: OpeningState;
   breakers: BreakersState;
+  /** Which room each thing is in. Before both tins are open, it is still inside that room's tin. */
+  items: Record<ItemId, Role>;
+  card: CardState;
 }
 
 /** Where a player stands and looks. Cosmetic: never affects the rules. */

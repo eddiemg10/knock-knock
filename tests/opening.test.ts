@@ -75,12 +75,17 @@ test('knocks count per player, and a double click is one knock', () => {
   expect(state.opening.knocks).toEqual({ living: 2, kitchen: 1 });
 });
 
-test('the panel needs the key from the living room tin, and the breakers need the panel', () => {
+test('the panel needs the key from the kitchen, and the breakers need the panel', () => {
   const start = initialState(SEED);
-  expect(reduce(start, 'living', { type: 'panel/unlock' }, 0)).toBe(start);
+  const slide = (state: GameState, role: Role) => reduce(state, role, { type: 'item/slide', item: 'key' }, 0);
+  expect(slide(start, 'kitchen')).toBe(start); // still inside the tin
   expect(reduce(start, 'living', { type: 'breaker/toggle', index: 0 }, 0)).toBe(start);
-  let state = dial(start, 'living', answer(puzzle, 'living'));
+  let state = dial(dial(start, 'living', answer(puzzle, 'living')), 'kitchen', answer(puzzle, 'kitchen'));
+  expect(reduce(state, 'living', { type: 'panel/unlock' }, 0)).toBe(state);
+  expect(slide(state, 'living')).toBe(state); // not theirs to push
+  state = slide(state, 'kitchen');
   expect(reduce(state, 'kitchen', { type: 'panel/unlock' }, 0)).toBe(state);
   state = reduce(state, 'living', { type: 'panel/unlock' }, 0);
+  expect(slide(state, 'living')).toBe(state); // in the lock now
   expect(reduce(state, 'living', { type: 'breaker/toggle', index: 0 }, 0).breakers.switches[0]).toBe(false);
 });
