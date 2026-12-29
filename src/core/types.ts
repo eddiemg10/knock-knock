@@ -36,6 +36,8 @@ export interface BreakersState {
   powered: Record<DeviceId, boolean>;
   /** Where the needle rests.. Never draw this in the kitchen. */
   load: number;
+  /** Set (host's clock) during the one second an overloaded panel runs before it trips. */
+  surgeUntil: number | null;
   /** Goes up by one each time the main drops. */
   trips: number;
   /** `turns` goes up by one per turn; play `result` when it changes. `at` is the host's clock. */

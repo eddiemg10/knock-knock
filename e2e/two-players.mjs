@@ -59,9 +59,18 @@ async function step(name, run) {
   if (error) console.log(`      ${String(error.message).split('\n').slice(0, 12).join('\n      ')}`);
 }
 
+/** Everything starts on, so the first lift trips after a second. Then clear the panel and lift again. */
+async function liftFirstTime(living, kitchen) {
+  await living.locator('[data-main]').click();
+  await kitchen.locator('[data-appliance][data-on="true"]').first().waitFor();
+  await kitchen.getByText('Everything stops').waitFor();
+  for (let i = 0; i < 8; i++) await living.locator(`[data-switch="${i}"]`).click();
+  await living.locator('[data-main]').click();
+}
+
 /** Set the panel to exactly these switches (counting from 1), then turn the stove knob. */
 async function solve(living, kitchen) {
-  const want = [1, 2, 5, 6, 7];
+  const want = [2, 5, 6, 7, 8];
   const now = await switches(living);
   for (let i = 0; i < 8; i++) if (now[i] !== want.includes(i + 1)) await living.locator(`[data-switch="${i}"]`).click();
   await living.locator('[data-load="7"]').waitFor();
@@ -162,7 +171,7 @@ async function main() {
   });
 
   await step('2 A flips switch 3, B sees an appliance change', async () => {
-    await a.page.locator('[data-main]').click();
+    await liftFirstTime(a.page, b.page);
     const { ids, ms } = await flip(a.page, b.page, 3);
     return `changed: ${ids.join(', ')}, ${ms} ms after the click`;
   });
@@ -244,7 +253,7 @@ async function main() {
     await solo.page.goto(`${base}?solo`);
     await scene(solo.page, 'living').waitFor();
     await scene(solo.page, 'kitchen').waitFor();
-    await solo.page.locator('[data-main]').click();
+    await liftFirstTime(solo.page, solo.page);
     const { ids } = await flip(solo.page, solo.page, 3);
     await solve(solo.page, solo.page);
     await solo.context.close();

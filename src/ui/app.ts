@@ -1,4 +1,4 @@
-import { guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
+import { PROTOCOL, guestSession, hostSession, newHostSave, type HostSave, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Role } from '../core/types';
 import { loopbackPair, type Transport } from '../net/transport';
 import { createScene } from '../scene';
@@ -185,7 +185,8 @@ async function playOnline(app: HTMLElement, code: string) {
 
   const hostKey = `host:${code}`;
   const save = store.get<HostSave>(hostKey);
-  if (save) player.host(transport, save, (next) => store.set(hostKey, next));
+  // After an update an old save can't be read, but the room and the chosen side still stand.
+  if (save) player.host(transport, save.v === PROTOCOL ? save : newHostSave(save.role), (next) => store.set(hostKey, next));
   else {
     const token = store.get<string>('token') ?? crypto.randomUUID();
     store.set('token', token);

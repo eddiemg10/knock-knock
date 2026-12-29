@@ -1,4 +1,4 @@
-import { GREEN, KNOB_COOLDOWN_MS, LABEL_MAX, NOTE, PLATE } from '../puzzles/breakers';
+import { DIAL_MAX, GREEN, KNOB_COOLDOWN_MS, LABEL_MAX, WRITING, CIRCUITS } from '../puzzles/breakers';
 import type { BreakersState, KnobResult } from '../core/types';
 import type { CreateScene } from './api';
 
@@ -7,8 +7,8 @@ const KNOB_TEXT: Record<KnobResult, string> = {
   NO_POWER: 'A dry click. No lamp.',
   NO_FAN: 'The igniter ticks. A red lamp on the hood blinks three times.',
   BURNT: 'The light flares, then everything stops.',
-  TOO_LITTLE: 'The burner glows dull, then fades.',
-  TOO_MUCH: 'The burner surges, then everything stops.',
+  TOO_LITTLE: 'The burner glows dull and fades, then everything stops.',
+  TOO_MUCH: 'No glow. Everything stops.',
   LIT: 'The burner glows orange. The stove is lit!',
 };
 
@@ -47,25 +47,27 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
       list.append(row);
       return { toggle, label };
     });
-    list.before(line(PLATE.join(' ')), needle, main);
+    list.before(line(WRITING.plate.join(' ')), needle, main);
     update = (state, { tripped, turned }) => {
       main.textContent = state.main ? 'Main handle: up' : 'Main handle: down (lift it)';
-      needle.textContent = `Needle: ${state.load} of 20. Green is ${GREEN}.`;
+      needle.textContent = `Needle: ${state.load > DIAL_MAX ? 'off the end' : state.load} of ${DIAL_MAX}. Green is ${GREEN}.`;
       needle.dataset.load = String(state.load);
       rows.forEach(({ toggle, label }, i) => {
         toggle.setAttribute('aria-pressed', String(state.switches[i]));
-        toggle.textContent = `Switch ${i + 1}: ${state.switches[i] ? 'ON' : 'off'}${i === 3 ? ' (burn mark)' : ''}`;
+        toggle.textContent = `Switch ${i + 1}: ${state.switches[i] ? 'ON' : 'off'}${CIRCUITS[i]?.burnt ? ' (burn mark)' : ''}`;
         if (document.activeElement !== label) label.value = state.labels[i] ?? '';
       });
       const result = turned ? state.knob.result : null;
       event.textContent =
         result === 'BURNT'
-          ? 'Sparks at switch 4! The main drops.'
-          : tripped
-            ? 'Clunk! The main drops.'
-            : result === 'TOO_LITTLE'
-              ? `The needle climbs to ${state.load + 9}, then falls back.`
-              : state.solved
+          ? 'Sparks at the burnt switch! The main drops.'
+          : result === 'TOO_LITTLE'
+            ? 'The needle shivers, then the main drops.'
+            : result === 'TOO_MUCH'
+              ? 'The needle slams to the end. The main drops.'
+              : tripped
+                ? 'Clunk! The main drops.'
+                : state.solved
                 ? 'The needle settles in the green. Solved!'
                 : '';
     };
@@ -78,7 +80,8 @@ export const createDebugScene: CreateScene = (container, { role, onIntent }) => 
     });
     knob.dataset.knob = '';
     const note = document.createElement('blockquote');
-    note.append(...NOTE.map((text) => line(text)));
+    for (const [place, lines] of [['On the stove', WRITING.stove], ['On the fridge', WRITING.fridge], ['On the hood', WRITING.hood]] as const)
+      note.append(line(`${place}: ${lines.join(' ')}`));
     list.before(note);
     list.after(knob);
     let stove = '';
