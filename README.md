@@ -28,8 +28,6 @@ npm run build    # type check and build
 npm run e2e      # real browsers playing each other; needs Playwright installed globally
 ```
 
-To test alone, open `/?solo` and type the password from `src/admin.ts` in the code box. You get both rooms on one screen.
-
 ## How it works
 
 It is built with TypeScript, [three.js](https://threejs.org) and [Vite](https://vite.dev). The two browsers talk directly over WebRTC, for both the game and the voices, and [Trystero](https://github.com/dmotz/trystero) introduces them, so there is no game server. The player who made the room runs the rules and sends the result to the other.
