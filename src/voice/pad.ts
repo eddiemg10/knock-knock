@@ -1,7 +1,12 @@
 import './pad.css';
+import { isAdmin } from '../admin';
 import { openMicrophone } from '../net/microphone';
 import { EFFECTS, STRENGTHS, loadEffects, makeEffect, type EffectId, type Strength, type VoiceEffect } from './effects';
 import { loopback } from './loopback';
+
+// A testing page: without the password, the way in is the start page.
+if (isAdmin()) document.body.hidden = false;
+else location.replace('./');
 
 /**
  * A page for choosing how voices sound over the walkie-talkies. It is separate

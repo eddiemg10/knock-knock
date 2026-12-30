@@ -1,3 +1,4 @@
+import { adminParam, isAdmin, tryPassword } from '../admin';
 import { POSE_IDLE_MS, POSE_MS } from '../core/pose';
 import { NAME_MAX, PROTOCOL, cleanName, guestSession, hostSession, newHostSave, type HostSave, type Newcomer, type Part, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Pose, Role, Seen } from '../core/types';
@@ -22,20 +23,22 @@ const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) 
 const cleanCode = (text: string) => (text.split('#').pop() ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export function startApp(app: HTMLElement) {
-  const solo = new URLSearchParams(location.search).has('solo');
   const code = cleanCode(location.hash);
-  if (solo) playSolo(app);
+  if (wantsSolo()) playSolo(app);
   else if (code) void playOnline(app, code);
   else showLobby(app);
   window.addEventListener('hashchange', () => location.reload());
 }
 
+// The testing switches. They do nothing until the password is typed: see src/admin.ts.
+const wantsSolo = () => adminParam('solo') !== null;
+
 /** `?skip` starts at the breakers. */
-const skipping = () => new URLSearchParams(location.search).has('skip');
+const skipping = () => adminParam('skip') !== null;
 
 /** Every new game gets its own answers. `?seed=` replays a known game, for tests and bug reports. */
 function chosenSeed() {
-  const asked = new URLSearchParams(location.search).get('seed');
+  const asked = adminParam('seed');
   return asked && /^\d{1,10}$/.test(asked) ? Number(asked) >>> 0 : newSeed();
 }
 
@@ -47,6 +50,20 @@ function showLobby(app: HTMLElement) {
   };
   const input = el('input', { name: 'code', className: 'line', placeholder: 'Join with a code', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, required: true });
   input.setAttribute('aria-label', 'Room code or link');
+  const tools = el('div');
+  const showTools = () =>
+    tools.replaceChildren(
+      skipping() ? el('a', { href: './' }, 'Start from the beginning') : el('a', { href: '?skip' }, 'Start at the breakers'),
+      el('a', { href: '?solo' }, 'Play both rooms alone'),
+      el('a', { href: 'voices.html' }, 'Radio voices'),
+    );
+  if (isAdmin()) showTools();
+  input.oninput = () => {
+    if (!tryPassword(input.value)) return;
+    input.value = '';
+    if (wantsSolo()) playSolo(app);
+    else showTools();
+  };
   const join = el('form', {}, input, el('button', { type: 'submit' }, 'Join'));
   join.onsubmit = (event) => {
     event.preventDefault();
@@ -77,7 +94,7 @@ function showLobby(app: HTMLElement) {
           'div',
           { className: 'foot soft' },
           join,
-          el('div', {}, skipping() ? el('a', { href: './' }, 'Start from the beginning') : el('a', { href: '?skip' }, 'Start at the breakers'), el('a', { href: '?solo' }, 'Play both rooms alone')),
+          tools,
         ),
       ),
     ),
@@ -133,9 +150,9 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
         failed(this, text());
       }
     });
-  const invite = () => copying('Copy invite link', () => location.href, (_, link) => void prompt('Copy this link', link));
+  const invite = () => copying('Copy invite link', () => location.origin + location.pathname + location.hash, (_, link) => void prompt('Copy this link', link));
   const code = () => words('p', 'big', (roomCode ?? '').replace(/(.{4})(?=.)/, '$1 '));
-  /** Only the host has the log, so only the host is offered it. */
+  /** Only the host has the log. */
   let save: HostSave | null = null;
   /** When this player first saw both of them here, for the one who has no log. */
   const beganKey = `began:${roomCode}`;
@@ -151,7 +168,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
         ...save!.log.map((e) => `${((e.at - first!.at) / 1000).toFixed(1)}s  ${e.by}  ${e.did}  main=${e.main ? 'up' : 'down'} load=${e.load} trips=${e.trips}`),
       ].join('\n');
     const actions = el('div', { className: 'acts' }, act('Play again', () => (location.href = roomCode === null ? './?solo' : './')));
-    if (first)
+    if (first && isAdmin())
       actions.append(
         copying('Copy play log', log, (button, text) => {
           console.log(text);
@@ -181,7 +198,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
     else if (status === 'asking') say('Waiting for them to let you in');
     else if (status === 'declined') say("They can't have you in right now.", act('Ask again', () => location.reload()));
     else if (status === 'full')
-      say('This room already has two players.', el('div', { className: 'acts' }, ...(mayWatch() ? [act('Watch instead', () => onWatchInstead?.())] : []), el('a', { href: './', className: 'act soft' }, 'Start a new one')));
+      say('This room already has two players.', el('div', { className: 'acts' }, ...(isAdmin() ? [act('Watch instead', () => onWatchInstead?.())] : []), el('a', { href: './', className: 'act soft' }, 'Start a new one')));
     else say('The two of you have different versions of the game. Both of you, please reload.');
   };
 
@@ -252,13 +269,6 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
 /** Someone who opened a link: who they are and what they came for. */
 type Seat = Newcomer & { as: Part };
 
-/**
- * Typed as a name, this brings out "Just watch". Not a secret, since anyone can read this file: it
- * only keeps watching out of the way of people who came to play. The host still has to say yes.
- */
-const WATCH_PASSWORD = 'spy101';
-const mayWatch = () => store.get<boolean>('may-watch') === true;
-
 function askName(app: HTMLElement, done: (name: string, as: Part) => void) {
   const input = el('input', { name: 'name', className: 'line', placeholder: 'Your name', autocomplete: 'nickname', maxLength: NAME_MAX, value: store.get<string>('name') ?? '' });
   input.setAttribute('aria-label', 'Your name');
@@ -269,10 +279,9 @@ function askName(app: HTMLElement, done: (name: string, as: Part) => void) {
     done(name, as);
   };
   const justWatch = act('Just watch', () => enter('spectator'));
-  justWatch.hidden = !mayWatch();
+  justWatch.hidden = !isAdmin();
   input.oninput = () => {
-    if (input.value.trim().toLowerCase() !== WATCH_PASSWORD) return;
-    store.set('may-watch', true);
+    if (!tryPassword(input.value)) return;
     input.value = '';
     justWatch.hidden = false;
   };
@@ -384,7 +393,7 @@ function explainNoRoute({ network, details }: TransportError, retry: (microphone
 function playSolo(app: HTMLElement) {
   const board = el('div', { className: 'solo' });
   const seed = chosenSeed();
-  const asked = new URLSearchParams(location.search).get('at');
+  const asked = adminParam('at');
   let players: ReturnType<typeof mountPlayer>[] = [];
   const steps = createSteps((step) => open(step));
 

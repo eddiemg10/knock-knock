@@ -1,6 +1,6 @@
 /**
  * Two real browsers, a real WebRTC connection, and a relay on localhost.
- * Run with `npm run e2e`, or one part alone: `npm run e2e -- opening` (with voice), `-- breakers`, `-- level`, `-- watch`, `-- relay` or `-- blocked`. Needs Playwright and Chromium installed globally.
+ * Run with `npm run e2e`, or one part alone: `npm run e2e -- tools`, `-- opening` (with voice), `-- breakers`, `-- level`, `-- watch`, `-- relay` or `-- blocked`. Needs Playwright and Chromium installed globally.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -137,7 +137,7 @@ async function blocked(browser, base) {
           }
         };
       });
-    await a.page.goto(`${base}?text`);
+    await openAsTester(a.page, `${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
     await arrive(b.page, a.page.url());
@@ -159,7 +159,7 @@ async function opening(browser, base) {
   const b = await newPlayer(browser, 'B2');
   let codes;
   await step('9 the opening: knocks cross the door, and nobody is heard before both tins are open', async () => {
-    await a.page.goto(`${base}?text`);
+    await openAsTester(a.page, `${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
     await comeIn(a.page, b.page);
@@ -256,7 +256,7 @@ async function hints(browser, base) {
   const n = (page) => page.keyboard.press('n');
   const none = async (page) => assert.equal(await card(page, '').count(), 0, 'no card');
   await step('14 opening hints: alone, only after the wait, behind a yes, and rereadable', async () => {
-    await a.page.goto(`${base}?text`);
+    await openAsTester(a.page, `${base}?text`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
     await comeIn(a.page, b.page);
@@ -322,7 +322,7 @@ async function hints(browser, base) {
   await step('17 the same by touch, on two phones', async () => {
     const touch = { ...phone, hasTouch: true };
     const [c, d] = [await newPlayer(browser, 'C5', touch), await newPlayer(browser, 'D5', touch)];
-    await c.page.goto(`${base}?text&skip`);
+    await openAsTester(c.page, `${base}?text&skip`);
     await c.page.getByRole('button', { name: 'Start in the living room' }).tap();
     await says(c.page, 'Waiting for the other player');
     await comeIn(c.page, d.page);
@@ -361,7 +361,7 @@ async function level(browser, base) {
     await to.locator(`[data-slide="${item}"]:visible`).waitFor();
   };
   await step('20 the card, in a game started at the breakers', async () => {
-    await living.goto(`${base}?text&skip&seed=1`);
+    await openAsTester(living, `${base}?text&skip&seed=1`);
     await living.getByRole('button', { name: 'Start in the living room' }).click();
     await says(living, 'Waiting for the other player');
     await comeIn(living, kitchen);
@@ -580,7 +580,7 @@ async function watch(browser, base) {
     await c.page.locator(`.debug-scene[data-role="${role}"][data-pose="${to}"]`).waitFor();
   };
   await step('30 someone who wants to watch gets nothing until the host agrees', async () => {
-    await a.page.goto(`${base}?text&seed=1`);
+    await openAsTester(a.page, `${base}?text&seed=1`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
     await comeIn(a.page, b.page);
@@ -709,7 +709,7 @@ async function relayedVoice(browser, base) {
         };
       });
     }
-    await a.page.goto(`${base}?text&skip&seed=1`);
+    await openAsTester(a.page, `${base}?text&skip&seed=1`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await comeIn(a.page, b.page);
     await Promise.all([playing(a.page), playing(b.page)]);
@@ -814,17 +814,58 @@ async function newPlayer(browser, name, options = {}) {
   return { name, page, context };
 }
 
-/** Open the link like an invited friend, up to the moment the host is asked. */
+/** What someone who only came to play can and can't reach. */
+async function testingTools(browser, base) {
+  await step('0 the testing tools stay away until the password is typed, and only in that tab', async () => {
+    const { page, context } = await newPlayer(browser, 'T');
+    const box = page.getByLabel('Room code or link');
+    const links = page.locator('.foot a');
+    for (const path of ['', '?skip', '?solo', '?solo&at=oven', '?text&seed=1', 'voices.html']) {
+      await page.goto(base + path);
+      await box.waitFor();
+      assert.equal(await links.count(), 0, `${path || 'the start page'} offers no tools`);
+      assert.equal(await page.locator('.solo-page').count(), 0, `${path} does not open`);
+    }
+    await page.goto(`${base}?skip&seed=1`);
+    await page.getByRole('button', { name: 'Start in the living room' }).click();
+    await page.waitForFunction(() => Object.keys(sessionStorage).some((key) => key.startsWith('host:')));
+    const save = await page.evaluate(() => JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find((key) => key.startsWith('host:')))));
+    assert.ok(save.state.seed !== 1 && save.state.opening.panelOpen === false, 'an ordinary new game');
+    await page.goto(base);
+    await box.fill('spy101');
+    assert.deepEqual(await links.allTextContents(), ['Start at the breakers', 'Play both rooms alone', 'Radio voices']);
+    assert.equal(await box.inputValue(), '');
+    await links.last().click();
+    await page.getByRole('button', { name: 'Record' }).waitFor();
+    await page.goto(base);
+    await links.first().waitFor(); // still open in this tab
+    await context.close();
+    const other = await newPlayer(browser, 'T2');
+    await other.page.goto(`${base}?solo&text`);
+    await other.page.getByLabel('Room code or link').fill('spy101');
+    await other.page.locator('.solo-page .debug-scene').nth(1).waitFor(); // straight to where the link was going
+    await other.context.close();
+  });
+}
+
+/** The address switches do nothing until the password is typed on the start page. */
+async function openAsTester(page, url) {
+  await page.goto(url);
+  const box = page.getByLabel('Room code or link');
+  const loaded = page.locator('.solo-page').or(box);
+  await loaded.waitFor();
+  if (await box.count()) await box.fill('Spy101'); // an iPad starts with a capital
+}
+
+/** Open the link like an invited friend, up to the moment the host is asked. They type the password too, because it lets `?text` through. */
 async function arrive(page, url, { name = 'Sam', watch = false } = {}) {
   await page.goto(url);
   const input = page.getByLabel('Your name');
   const justWatch = page.getByRole('button', { name: 'Just watch' });
   assert.equal(await justWatch.count(), 0, 'watching is not offered');
-  if (watch) {
-    await input.fill('Spy101'); // an iPad starts with a capital
-    await justWatch.waitFor();
-    assert.equal(await input.inputValue(), '', 'the password is not left as the name');
-  }
+  await input.fill('Spy101');
+  await justWatch.waitFor();
+  assert.equal(await input.inputValue(), '', 'the password is not left as the name');
   await input.fill(name);
   await page.getByRole('button', { name: watch ? 'Just watch' : 'Come in and play' }).click();
 }
@@ -885,6 +926,8 @@ async function main() {
   const noErrors = () => step('8 no uncaught errors in any page', async () => assert.deepEqual(pageErrors, []));
   if (!only || only === 'blocked') await blocked(browser, base);
   if (only === 'blocked') return noErrors();
+  if (!only || only === 'tools') await testingTools(browser, base);
+  if (only === 'tools') return noErrors();
   if (!only || only === 'level') await level(browser, base);
   if (only === 'level') return noErrors();
   if (!only || only === 'watch') await watch(browser, base);
@@ -898,7 +941,7 @@ async function main() {
   const b = await newPlayer(browser, 'B');
 
   await step('1 A makes a room in the living room, B opens the link and lands in the kitchen', async () => {
-    await a.page.goto(`${base}?text&skip&seed=1`);
+    await openAsTester(a.page, `${base}?text&skip&seed=1`);
     await a.page.getByRole('button', { name: 'Start in the living room' }).click();
     await says(a.page, 'Waiting for the other player');
     await scene(a.page, 'living').waitFor();
@@ -1020,7 +1063,7 @@ async function main() {
 
   await step('7 ?solo plays both rooms on one page', async () => {
     const solo = await newPlayer(browser, 'solo');
-    await solo.page.goto(`${base}?solo&text&skip&seed=1`);
+    await openAsTester(solo.page, `${base}?solo&text&skip&seed=1`);
     await scene(solo.page, 'living').waitFor();
     await scene(solo.page, 'kitchen').waitFor();
     await liftFirstTime(solo.page, solo.page);
