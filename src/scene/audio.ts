@@ -95,9 +95,9 @@ export class CabinAudio {
     this.send.connect(room).connect(this.master);
   }
 
-  /** Fetch and decode everything. Never rejects. Loops asked for earlier start as it finishes. */
-  load(): Promise<void> {
-    this.loading ??= this.loadAll();
+  /** Fetch and decode everything but `never`. Never rejects. Loops asked for earlier start as it finishes. */
+  load(never: readonly string[] = []): Promise<void> {
+    this.loading ??= this.loadAll(never);
     return this.loading;
   }
 
@@ -204,7 +204,7 @@ export class CabinAudio {
 
   // ---------------------------------------------------------------- internals
 
-  private async loadAll(): Promise<void> {
+  private async loadAll(never: readonly string[]): Promise<void> {
     const { ctx } = this;
     if (!ctx) return;
     try {
@@ -216,7 +216,7 @@ export class CabinAudio {
     }
     await Promise.all(
       Object.entries(this.manifest).flatMap(([id, entry]) =>
-        entry.files.map(async (file) => {
+        (never.includes(id) ? [] : entry.files).map(async (file) => {
           const buffer = await fetchBuffer(ctx, this.base + file);
           if (!buffer || this.disposed) return;
           this.buffers.set(file, buffer);

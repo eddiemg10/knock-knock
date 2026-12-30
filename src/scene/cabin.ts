@@ -42,6 +42,11 @@ const HOLD = 'Hold to lift';
 const isHeld = (prompt: string | undefined) => prompt?.startsWith('Hold to') === true;
 /** A failed knob try is seen for this long before the power goes. */
 const TRY_MS = 750;
+/** Long sounds that only ever play in the other room. Decoded, they are most of the memory sound takes. */
+const OTHER_ROOM = {
+  kitchen: ['fire_loop', 'living_radio_loop'],
+  living: ['radio_loop', 'kettle_loop', 'fridge_loop', 'fan_loop', 'toaster_loop', 'stove_loop'],
+} as const;
 const DEVICES: readonly DeviceId[] = ['radio', 'kettle', 'pendant', 'fridge', 'fan', 'toaster'];
 
 interface RoomInfo {
@@ -136,7 +141,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
 
   const audio = new CabinAudio(ASSETS);
   audio.setVolume(settings.volume);
-  void audio.load();
+  void audio.load(OTHER_ROOM[role]);
 
   let disposed = false;
   let info: RoomInfo | null = null;

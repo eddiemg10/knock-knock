@@ -582,6 +582,7 @@ export function createLevel({ role, scene, camera, audio, puff, lamplight, time,
   let ticks: number[] = [];
   let drawn = '';
   const redraw = () => {
+    if (!card.visible) return; // in the other room; drawn as it should be when it comes back
     const now = `${warmth.toFixed(2)} ${lines.toFixed(1)} ${ticks.map((t) => t.toFixed(2)).join(' ')}`;
     if (now === drawn) return;
     drawn = now;

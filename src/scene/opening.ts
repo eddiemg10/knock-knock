@@ -161,7 +161,10 @@ export const lit = (map: THREE.Texture, glow: number, roughness = 0.85) =>
   new THREE.MeshStandardMaterial({ map, roughness, emissiveMap: map, emissive: 0xffd9a8, emissiveIntensity: glow });
 
 /** Pressed metal: the outline rounded over at its edges. Covers the shape's own x and y, from -0.7 to 0.7. */
+const pressings = new Map<Picture, THREE.Texture>();
 function pressed(picture: Picture): THREE.Texture {
+  const known = pressings.get(picture);
+  if (known) return known;
   const n = 192;
   const el = Object.assign(document.createElement('canvas'), { width: n, height: n });
   const c = el.getContext('2d', { willReadFrequently: true })!;
@@ -189,13 +192,19 @@ function pressed(picture: Picture): THREE.Texture {
   for (let i = 0; i < n * n; i++) {
     const x = i % n;
     const y = (i / n) | 0;
-    const normal = vec((at(x - 1, y) - at(x + 1, y)) * 7, (at(x, y + 1) - at(x, y - 1)) * 7, 1).normalize();
-    image.data.set([normal.x * 127 + 128, normal.y * 127 + 128, normal.z * 127 + 128, 255], i * 4);
+    const across = (at(x - 1, y) - at(x + 1, y)) * 7;
+    const up = (at(x, y + 1) - at(x, y - 1)) * 7;
+    const k = 127 / Math.hypot(across, up, 1);
+    image.data[i * 4] = across * k + 128;
+    image.data[i * 4 + 1] = up * k + 128;
+    image.data[i * 4 + 2] = k + 128;
+    image.data[i * 4 + 3] = 255;
   }
   c.putImageData(image, 0, 0);
   const map = new THREE.CanvasTexture(el);
   map.repeat.setScalar(1 / 1.4);
   map.offset.setScalar(0.5);
+  pressings.set(picture, map);
   return map;
 }
 
