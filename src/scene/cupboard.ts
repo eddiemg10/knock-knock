@@ -8,6 +8,7 @@ import { ingredients } from './ingredients';
 import { flat } from './level';
 import { roseSaucer } from './rosecup';
 import type { LampLight } from './materials';
+import { POWDER, picture } from './pictures';
 import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
 
 /**
@@ -225,7 +226,12 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
       }),
     );
   };
-  const HEAP: Record<Dry, THREE.Material> = { flour: warm(0xf3ead9, 0.015, 1), sugar: warm(0xffffff, 0.02, 0.35), milk: warm(0xfdfaf0, 0.015, 0.12) };
+  /** What lies in the small bowls. The same three surfaces as in the mixing bowl and in Grandma's photos. */
+  const surface = (dry: Dry, roughness: number) => {
+    const { map } = picture(512, 512, POWDER[dry]);
+    return new THREE.MeshStandardMaterial({ map, roughness, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.03 });
+  };
+  const SURFACE: Record<Dry, THREE.Material> = { flour: surface('flour', 1), sugar: surface('sugar', 0.3), milk: surface('milk', 0.1) };
   /** What it is poured from, just behind its bowl. */
   const glass = new THREE.MeshStandardMaterial({ color: 0xe6eef0, roughness: 0.06, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
   glass.envMapIntensity = 2;
@@ -267,7 +273,10 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
     g.name = `measured-${dry}`; // the mixing puzzle looks for it
     g.position.copy(BOWL[dry]);
     g.add(lathe([[0, 0.004], [0.03, 0.004], [0.033, 0], [0.037, 0.005], [0.06, 0.03], [0.072, 0.062], [0.069, 0.063], [0.057, 0.034], [0.033, 0.01], [0, 0.009]], china), flat(shadow(0.09, 0.09, 0.018, 0.55), 0, 0.001, 0));
-    const heap = lathe(dry === 'milk' ? [[0.067, 0], [0, 0.0005]] : [[0.066, 0], [0.04, 0.012], [0.015, 0.021], [0, 0.023]], HEAP[dry]);
+    const heap = lathe(dry === 'milk' ? [[0.067, 0], [0, 0.0005]] : [[0.066, 0], [0.04, 0.012], [0.015, 0.021], [0, 0.023]], SURFACE[dry]);
+    // Looked at from above, like the mixing bowl.
+    const [on, uv] = [heap.geometry.getAttribute('position'), heap.geometry.getAttribute('uv')];
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + on.getX(i) / 0.136, 0.5 - on.getZ(i) / 0.136);
     heap.visible = false;
     table.add(g, jarOf(dry));
     g.add(heap);

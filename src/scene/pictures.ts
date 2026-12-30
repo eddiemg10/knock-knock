@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Animal, Cake, Child, Ingredient } from '../core/types';
+import type { Animal, Cake, Child, Dry, Ingredient } from '../core/types';
 import { ANIMALS } from '../puzzles/card';
 import { VISIBLE } from '../puzzles/mixing';
 import { CAKES } from '../puzzles/photos';
@@ -41,10 +41,40 @@ export function picture(w: number, h: number, first?: string) {
   return { map, show };
 }
 
-// Seen from above. Three are white on purpose; each has a surface of its own.
-const FROM_ABOVE: Record<Ingredient, string> = {flour:'<path d="M-26 6Q-34 -10 -18 -16 -10 -32 6 -24 24 -28 26 -10 38 2 24 14 14 28 -2 22 -20 28 -26 6z" fill="#f3efe4" stroke="#d3ccb8"/>',
-sugar:'<path d="M-26 6Q-32 -12 -16 -18 -4 -30 10 -22 28 -20 28 0 30 18 10 22 -14 28 -26 6z" fill="#fbfbfb" stroke="#cfd3d6"/><g fill="#93a7b5">'+[[-14,-8],[-4,-16],[8,-12],[17,-3],[12,8],[-1,3],[-13,9],[1,14],[-20,1]].map(([x,y])=>`<path d="M${x!} ${y!-3}l1.4 3 -1.4 3 -1.4-3z"/>`).join('')+'</g>',
-milk:'<ellipse rx="30" ry="25" fill="#fff" stroke="#dcdfe0"/><path d="M-18 -9Q-8 -19 6 -17" stroke="#cbd4da" stroke-width="4" fill="none" stroke-linecap="round"/>',
+// Seen from above. Three are white on purpose, but nobody would mix them up: flour is a soft matt
+// heap, sugar is loose grains that glitter, milk is a wet pool with rings and a shine.
+/** Always the same scatter: `n` points in a ring, as [x, y, a number from 0 to 1]. */
+const scatter = (n: number, inner: number, outer: number) =>
+  Array.from({ length: n }, (_, i) => {
+    const a = i * 2.39996;
+    const r = Math.sqrt(inner * inner + ((outer * outer - inner * inner) * (i + 0.5)) / n);
+    const jitter = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+    return [Math.cos(a) * r + jitter * 1.6, Math.sin(a) * r * 0.88 - jitter * 1.3, Math.abs(jitter)] as const;
+  });
+const n1 = (v: number) => v.toFixed(1);
+const FLOUR = [
+  ...scatter(46, 27, 36).map(([x, y, k]) => `<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(0.5 + k)}" fill="#efe0bd"/>`),
+  '<path d="M-31 5Q-36 -9 -23 -15 -17 -29 -2 -26 12 -34 21 -23 34 -18 31 -3 36 12 22 17 15 29 0 25 -15 31 -22 19 -33 17 -31 5z" fill="#ecdcb6"/>',
+  '<path d="M-24 4Q-27 -8 -16 -13 -8 -23 4 -19 18 -20 21 -7 26 5 14 11 6 20 -5 16 -19 17 -24 4z" fill="#f5e9cb"/>',
+  '<path d="M-14 1Q-15 -8 -5 -10 6 -14 11 -4 13 6 2 8 -10 10 -14 1z" fill="#fdf6e2"/>',
+  '<path d="M-27 9Q-21 15 -14 15M10 20Q20 16 24 8M-19 -14Q-14 -20 -8 -21M-20 6Q-15 12 -8 12M8 13Q15 10 18 3" stroke="#cdb888" stroke-width="1.5" fill="none" stroke-linecap="round"/>',
+  ...scatter(30, 6, 27).map(([x, y]) => `<circle cx="${n1(x)}" cy="${n1(y)}" r=".7" fill="#c9b27c" opacity=".7"/>`),
+].join('');
+const SUGAR = [
+  '<ellipse rx="27" ry="23" fill="#c3d9e6"/>',
+  ...scatter(120, 0, 34).map(([x, y, k], i) => `<rect x="-1.9" y="-1.9" width="3.8" height="3.8" transform="translate(${n1(x)} ${n1(y)}) rotate(${Math.round(k * 90)})" fill="${['#ffffff', '#f2f9fd', '#d9ebf5', '#ffffff'][i % 4]}" stroke="#7fa3ba" stroke-width=".55"/>`),
+  ...scatter(7, 5, 24).map(([x, y]) => `<path transform="translate(${n1(x)} ${n1(y)})" d="M0 -5.500L1 -1 5.500 0 1 1 0 5.500 -1 1 -5.500 0 -1 -1z" fill="#fff" stroke="#8fb4ca" stroke-width=".4"/>`),
+].join('');
+const MILK = [
+  '<path d="M-34 1Q-35 -20 -14 -24 6 -31 24 -20 38 -11 33 6 34 21 16 23 4 30 -9 25 -32 26 -34 1z" fill="#9fc0d6"/>',
+  '<path d="M-32 0Q-32 -19 -13 -22 6 -28 23 -18 35 -10 31 5 31 19 15 21 4 27 -9 23 -30 23 -32 0z" fill="#fdfeff"/>',
+  '<g fill="none" stroke="#a9c8dc"><ellipse cx="2" cy="1" rx="21" ry="15" stroke-width="1.700"/><ellipse cx="3" cy="2" rx="13" ry="9" stroke-width="1.700"/><ellipse cx="4" cy="2.500" rx="5.500" ry="3.700" stroke-width="1.700"/></g>',
+  '<path d="M-25 -7Q-18 -18 -5 -19" stroke="#5f93b5" stroke-width="3.600" fill="none" stroke-linecap="round" opacity=".55"/><circle cx="2" cy="-20" r="1.900" fill="#5f93b5" opacity=".55"/>',
+  '<circle cx="38" cy="-13" r="3" fill="#fdfeff" stroke="#9fc0d6"/><circle cx="-36" cy="18" r="2.300" fill="#fdfeff" stroke="#9fc0d6"/>',
+].join('');
+const FROM_ABOVE: Record<Ingredient, string> = {flour:FLOUR,
+sugar:SUGAR,
+milk:MILK,
 eggs:'<path d="M-28 2Q-28 -22 -6 -24 24 -28 28 -2 28 22 2 24 -24 24 -28 2z" fill="#fff6d8" stroke="#e5d8ab"/><circle cx="1" r="13" fill="#f2a71f"/><circle cx="-4" cy="-5" r="3" fill="#ffd981"/>',
 cocoa:'<circle r="22" fill="#6b3b22"/><g fill="#6b3b22">'+[[-26,-5],[-22,14],[-8,25],[13,22],[26,6],[23,-14],[7,-26],[-15,-21]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3"/>`).join('')+'</g>',
 butter:'<g fill="#f8dc74" stroke="#d6b341"><path d="M-24 -16H-4V4H-24zM0 -22H20V-2H0zM-10 4H12V24H-10z"/></g>',
@@ -55,12 +85,12 @@ export const layers = (bowl: readonly Ingredient[]) =>
   bowl
     .map((what, i) => {
       const a = i * 2.094 + 0.5;
-      return `<g transform="translate(${(60 + 17 * Math.cos(a)).toFixed(1)} ${(60 + 17 * Math.sin(a)).toFixed(1)}) rotate(${i * 37})">${FROM_ABOVE[what]}</g>`;
+      return `<g transform="translate(${(60 + 17 * Math.cos(a)).toFixed(1)} ${(60 + 17 * Math.sin(a)).toFixed(1)}) rotate(${i * 37}) scale(1.12)">${FROM_ABOVE[what]}</g>`;
     })
     .slice(-VISIBLE)
     .join('');
-export const BATTER = '<circle cx="60" cy="60" r="51" fill="#e8d9b4"/>';
-const SMOOTH = '<path d="M28 60a32 32 0 0 1 56-20a22 22 0 0 1-32 30a12 12 0 0 1 12-18" stroke="#cfb67c" stroke-width="4" fill="none" stroke-linecap="round"/>';
+export const BATTER = '<circle cx="60" cy="60" r="51" fill="#cfae6c"/>';
+const SMOOTH = '<path d="M28 60a32 32 0 0 1 56-20a22 22 0 0 1-32 30a12 12 0 0 1 12-18" stroke="#a9853f" stroke-width="4" fill="none" stroke-linecap="round"/>';
 /** The inside of the bowl, to its rim. */
 export const bowlFrom = (bowl: readonly Ingredient[], mixed: boolean) => svg('9 9 102 102', 512, 512, mixed ? BATTER + SMOOTH : (bowl.length ? BATTER : '') + layers(bowl));
 
@@ -80,7 +110,7 @@ export function grandma(n: number, bowl: readonly Ingredient[]): string {
  <g fill="none" stroke="#3a2a22" stroke-width="2" stroke-linecap="round">${face}<circle cx="-8" cy="0" r="7.5" stroke="#8a6b3a" stroke-width="1.5"/><circle cx="9" cy="0" r="7.5" stroke="#8a6b3a" stroke-width="1.5"/></g></g>
  <path d="M0 118H240V250H0z" fill="url(#t${n})"/><path d="M0 118H240v5H0z" fill="#d7a26e"/><g fill="#fff" opacity=".5"><circle cx="28" cy="222" r="3"/><circle cx="42" cy="236" r="2"/><circle cx="215" cy="150" r="3"/><circle cx="206" cy="234" r="2.4"/></g>
  <ellipse cx="126" cy="196" rx="76" ry="48" fill="#4a2a15" opacity=".35"/>
- <g transform="translate(48 106) scale(1.2 1.14)"><circle cx="60" cy="60" r="59" fill="#e9e4d6"/><circle cx="60" cy="60" r="59" fill="none" stroke="#5f7fa0" stroke-width="3"/><circle cx="60" cy="60" r="51" fill="#e8d9b4"/>${layers(bowl)}</g>
+ <g transform="translate(48 106) scale(1.2 1.14)"><circle cx="60" cy="60" r="59" fill="#e9e4d6"/><circle cx="60" cy="60" r="59" fill="none" stroke="#5f7fa0" stroke-width="3"/><circle cx="60" cy="60" r="51" fill="#cfae6c"/>${layers(bowl)}</g>
  <path d="M66 112Q30 128 42 166" stroke="#5f7fa0" stroke-width="23" fill="none" stroke-linecap="round"/><path d="M40 158q-8 20 10 27 14 2 13-10l-6-18z" fill="#efbd9b"/>
  <path d="M178 112Q210 116 204 140" stroke="#5f7fa0" stroke-width="23" fill="none" stroke-linecap="round"/><path d="M208 134q8 16-4 22-15 3-16-9l4-15z" fill="#efbd9b"/><path d="M194 150L222 92" stroke="#a8713f" stroke-width="7" stroke-linecap="round"/><ellipse cx="225" cy="86" rx="9" ry="13" transform="rotate(25 225 86)" fill="#a8713f"/>
  <path d="M0 0H240V250H0z" fill="url(#v${n})"/>`);
@@ -131,3 +161,13 @@ export function birthdayPhoto(map: THREE.CanvasTexture, who: Child, reaches: Ani
     map.needsUpdate = true;
   });
 }
+
+// --- the three white ones, measured out -------------------------------------------------------
+/** The same three surfaces as in the mixing bowl, for the small bowls beside it: a square, wall to wall. */
+const wall = (inside: string) => svg('0 0 100 100', 512, 512, inside);
+const spread = (n: number, draw: (x: number, y: number, k: number, i: number) => string) => scatter(n, 0, 74).map(([x, y, k], i) => draw(50 + x, 50 + y / 0.88, k, i)).join('');
+export const POWDER: Record<Dry, string> = {
+  flour: wall(`<path d="M0 0H100V100H0z" fill="#f3e6c6"/>${spread(260, (x, y, k) => `<circle cx="${n1(x)}" cy="${n1(y)}" r="${n1(0.4 + k * 0.9)}" fill="${k > 0.5 ? '#fdf6e2' : '#d3bd8a'}" opacity=".8"/>`)}<path d="M22 60q10 14 26 14M62 30q14 4 18 18M30 34q6 -10 18 -11" stroke="#cdb888" stroke-width="1.600" fill="none" stroke-linecap="round"/>`),
+  sugar: wall(`<path d="M0 0H100V100H0z" fill="#b9d2e0"/>${spread(520, (x, y, k, i) => `<rect x="-1.900" y="-1.900" width="3.800" height="3.800" transform="translate(${n1(x)} ${n1(y)}) rotate(${Math.round(k * 90)})" fill="${['#ffffff', '#eef7fc', '#d5e8f3', '#ffffff'][i % 4]}" stroke="#7fa3ba" stroke-width=".5"/>`)}`),
+  milk: wall('<path d="M0 0H100V100H0z" fill="#fdfeff"/><g fill="none" stroke="#a9c8dc" stroke-width="1.500"><circle cx="54" cy="54" r="30"/><circle cx="54" cy="54" r="19"/><circle cx="54" cy="54" r="8.500"/></g><path d="M22 44Q28 24 46 20" stroke="#5f93b5" stroke-width="4" fill="none" stroke-linecap="round" opacity=".5"/>'),
+};
