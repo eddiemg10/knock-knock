@@ -1,6 +1,7 @@
 import { CAKES } from '../puzzles/photos';
 import { CUPS, DRY } from '../puzzles/cups';
 import { TRAITS } from '../puzzles/fellows';
+import { INGREDIENTS, onTop } from '../puzzles/mixing';
 import { MARKS, TIMER_MAX } from '../puzzles/oven';
 import type { Fellow, GameState, Intent, Role } from '../core/types';
 
@@ -43,11 +44,9 @@ export function createDebugLevel(root: HTMLElement, role: Role, onIntent: (inten
       button('cups-try', `Try the amounts${cups.tries ? ' (a puff of flour)' : ''}`, { type: 'cups/try' });
     }
     if (cups.solved && !mixing.solved) {
-      mixing.string.forEach((page, i) => {
-        text(`page-${i}`, `${page} over ${mixing.puzzle.under[page].join(' ') || 'nothing'}`);
-        button(`left-${i}`, `Move ${page} left`, { type: 'pages/move', page, to: i - 1 });
-      });
-      button('pages-try', `Try the order${mixing.tries ? ' (they sneeze)' : ''}`, { type: 'pages/try' });
+      text('bowl', `In the bowl: ${mixing.bowl.join(' ') || 'nothing'}`);
+      for (const what of INGREDIENTS) button(`put-${what}`, `${mixing.bowl.includes(what) ? 'Take out' : 'Put in'}: ${what}`, { type: 'bowl/put', what });
+      button('mix', `Mix${mixing.tries ? ` (tries: ${mixing.tries})` : ''}`, { type: 'bowl/mix' });
     }
     if (mixing.solved && !fellows.solved) {
       fellows.puzzle.jars.forEach((jar, index) => button(`jar-${index}`, `${fellows.picked.includes(index) ? '[down] ' : ''}${looks(jar)}`, { type: 'jar/pick', index }));
@@ -63,10 +62,10 @@ export function createDebugLevel(root: HTMLElement, role: Role, onIntent: (inten
 
   function living({ photos, cups, mixing, fellows, oven, ending, items }: GameState) {
     text('photos', `Birthday photos: ${photos.puzzle.photos.map((p) => `${p.child} ${p.reaches} ${p.cake}`).join('; ')}`);
+    text('snapshots', `Snapshots of the bowl, bottom to top: ${mixing.puzzle.snapshots.map((s) => onTop(s).join(' ')).join('; ')}`);
     if (items.deskKey === 'living' && !photos.desk) button('desk', 'Unlock the desk', { type: 'desk/unlock' });
     if (photos.desk) {
       text('scales', `Scales: ${cups.puzzle.scales.map((s) => `${s.left.join(' ')} = ${s.right.join(' ')}`).join('; ')}`);
-      text('aprons', `Baking photos: ${mixing.puzzle.photos.map((p) => `${p.stains.join(' ')}${p.carrot ? ' orange' : ''}`).join('; ')}`);
     }
     text('party', `The party: ${fellows.puzzle.seats.map((i) => (i === null ? 'empty chair' : looks(fellows.puzzle.jars[i]!))).join('; ')}`);
     if (fellows.solved && !oven.baking) {

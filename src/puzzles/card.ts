@@ -14,7 +14,7 @@ export const ANIMALS: readonly Animal[] = ['snail', 'rabbit', 'fox', 'sheep', 'd
 export const FLAMES = 4;
 
 export const CARD_WRITING = {
-  title: 'Birthday Cake',
+  title: "Grandma's Birthday Cake Recipe",
   /** Browned into the card by the right heat, top to bottom. */
   lines: [
     'The cupboard opens for the children.',

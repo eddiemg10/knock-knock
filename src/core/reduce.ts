@@ -20,7 +20,7 @@ export const initialState = (seed: number): GameState => ({
   card: card.initial(card.variantFor(seed)),
   photos: photos.initial(photos.variantFor(seed)),
   cups: cups.initial(cups.variantFor(seed)),
-  mixing: mixing.initial(mixing.variantFor(seed), seed),
+  mixing: mixing.initial(mixing.variantFor(seed)),
   fellows: fellows.initial(fellows.variantFor(seed)),
   oven: oven.initial(oven.variantFor(seed)),
   ending: oven.ending(),
@@ -59,8 +59,8 @@ const ROOM: Record<Intent['type'], Role | 'either'> = {
   'cups/scoop': 'kitchen',
   'cups/empty': 'kitchen',
   'cups/try': 'kitchen',
-  'pages/move': 'kitchen',
-  'pages/try': 'kitchen',
+  'bowl/put': 'kitchen',
+  'bowl/mix': 'kitchen',
   'jar/pick': 'kitchen',
   'jar/pinch': 'kitchen',
   'timer/set': 'living',
@@ -107,10 +107,10 @@ function step(state: GameState, role: Role, intent: Intent, now: number): Partia
       return { cups: cups.tipOut(state.cups) };
     case 'cups/try':
       return { cups: cups.tryAmounts(state.cups) };
-    case 'pages/move':
-      return { mixing: mixing.move(state.mixing, intent.page, intent.to) };
-    case 'pages/try':
-      return { mixing: mixing.tryOrder(state.mixing) };
+    case 'bowl/put':
+      return { mixing: mixing.put(state.mixing, intent.what) };
+    case 'bowl/mix':
+      return { mixing: mixing.mix(state.mixing) };
     case 'jar/pick':
       return { fellows: fellows.pick(state.fellows, intent.index) };
     case 'jar/pinch':
@@ -144,7 +144,7 @@ const NEEDS: Record<string, (state: GameState) => boolean> = {
   breaker: ({ opening }) => opening.panelOpen,
   cupboard: ({ card }) => card.revealed,
   cups: ({ photos }) => photos.open,
-  pages: ({ cups }) => cups.solved,
+  bowl: ({ cups }) => cups.solved,
   tray: ({ mixing }) => mixing.solved,
   jar: ({ mixing }) => mixing.solved,
   timer: ({ fellows }) => fellows.solved,

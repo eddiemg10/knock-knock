@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { OvenPuzzle, PhotosPuzzle, Role } from '../core/types';
-import { CHART, paper, seesaw } from './ink';
+import { CHART, paper } from './ink';
 import { chartPage, flat } from './level';
 import { dishesPage } from './oven';
-import { box, frame, lit, oakFrom, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
+import { box, lit, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * Things that make the rooms lived in, each a quiet hint at a step to come.
@@ -24,9 +24,8 @@ interface Deps {
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const TURN = { south: 0, north: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 } as const;
 
-export function decorate({ role, oven, scene, room, addTarget, addSpot, reads, marks }: Deps) {
+export function decorate({ role, oven, scene, addTarget, addSpot, reads, marks }: Deps) {
   let leaves = 0;
-  const oak = oakFrom(room);
   const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, roughness: 0.6 });
   const china = warm(0xe9e2d2, role === 'kitchen' ? 0.035 : 0.12, 0.3);
@@ -108,64 +107,4 @@ export function decorate({ role, oven, scene, room, addTarget, addSpot, reads, m
     scene.add(trivet);
     return;
   }
-
-
-  hang(
-    texture(640, 520, (c) => {
-      paper(c, 640, 520);
-      seesaw(c, 320, 480, 460);
-    }),
-    0.26, 0.211, vec(1.3, 1.36, 2.496), 'north', 'Look at the sketch',
-  ).add(new THREE.Mesh(frame(0.3, 0.251, 0.02, 0.014, 0.004), oak));
-
-  // Granny's apron on the rail: whatever she mixed, she wore.
-  const stains = texture(512, 768, (c) => {
-    c.fillStyle = '#d8ccb2';
-    c.fillRect(0, 0, 512, 768);
-    for (let i = 0; i < 128; i++) {
-      c.fillStyle = `rgba(120,95,60,${0.03 + (i % 3) * 0.02})`;
-      c.fillRect(i * 4, 0, 2, 768);
-      c.fillRect(0, i * 6, 512, 2);
-    }
-    const blot = (x: number, y: number, r: number, colour: string) => {
-      c.fillStyle = colour;
-      c.beginPath();
-      for (let k = 0; k <= 24; k++) {
-        const a = (k / 24) * Math.PI * 2;
-        const d = r * (1 + 0.16 * Math.sin(a * 3 + x) + 0.1 * Math.sin(a * 5 + y));
-        c.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
-      }
-      c.fill();
-    };
-    blot(190, 330, 44, 'rgba(92,52,24,.6)');
-    blot(330, 420, 58, 'rgba(150,40,46,.42)');
-    blot(230, 540, 36, 'rgba(214,160,40,.5)');
-    blot(300, 380, 18, 'rgba(92,52,24,.5)');
-    blot(380, 590, 26, 'rgba(92,52,24,.45)');
-  });
-  const apronShape = new THREE.PlaneGeometry(0.42, 0.72, 32, 24);
-  const p = apronShape.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    const u = p.getX(i) / 0.21;
-    const v = Math.max(0, 0.5 - p.getY(i) / 0.72);
-    // Gathered at the peg, full at the hem.
-    const wide = v < 0.3 ? 0.1 + 0.36 * (v / 0.3) ** 1.2 : 0.46 + 0.26 * ((v - 0.3) / 0.7) ** 0.6;
-    p.setX(i, u * 0.21 * wide);
-    p.setZ(i, 0.022 + 0.02 * Math.sin(u * 7 + v) * Math.min(1, v * 2) + 0.014 * (1 - u * u));
-    p.setY(i, 0.36 - v * 0.72 - 0.016 * u * u * v);
-  }
-  apronShape.computeVertexNormals();
-  const linen = lit(stains, 0.1, 0.95);
-  linen.side = THREE.DoubleSide;
-  const apron = new THREE.Group();
-  apron.position.set(-0.3, 1.245, 2.478);
-  apron.rotation.y = Math.PI;
-  const loop = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0035, 8, 24), warm(0xd8ccb2, 0.1, 0.95));
-  loop.scale.y = 1.4;
-  loop.position.set(0, 0.367, 0.035);
-  const apronCast = shadow(0.24, 0.6, 0.03, 0.45);
-  apronCast.position.set(0.02, -0.06, 0.001);
-  apron.add(new THREE.Mesh(apronShape, linen), loop, apronCast);
-  scene.add(apron);
-  addSpot(vec(-0.3, 1.2, 2.44), 0.4, 0.8, 'north');
 }

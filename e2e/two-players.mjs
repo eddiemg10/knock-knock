@@ -415,23 +415,26 @@ async function level(browser, base) {
     await lvl(kitchen, 'bowl-flour').filter({ hasText: 'empty' }).waitFor();
     for (const [into, amount] of Object.entries(amounts)) await scoop(into, only(pairs.filter(([x, y]) => cups[x] + cups[y] === amount), into));
     await press(kitchen, 'cups-try');
-    await lvl(kitchen, 'pages-try').waitFor();
+    await lvl(kitchen, 'mix').waitFor();
   });
   await step('23 the mixing order needs both rooms', async () => {
-    const pages = [];
-    for (let i = 0; i < 7; i++) pages.push((await lvl(kitchen, `page-${i}`).textContent()).split(' over '));
-    const under = pages.map(([page, below]) => [page, below === 'nothing' ? [] : below.split(' ')]);
-    const aprons = (await rows(living, 'aprons')).filter((stains) => !stains.includes('orange'));
-    const fromPages = orders(under.map(([page]) => page)).filter((o) => under.every(([page, below]) => below.every((x) => o.indexOf(x) < o.indexOf(page))));
-    assert.ok(fromPages.length > 1, 'the kitchen cannot do it alone');
-    const order = only(fromPages.filter((o) => aprons.every((stains) => stains.every((x) => o.indexOf(x) < stains.length))), 'mixing');
-    const now = async () => Promise.all([0, 1, 2, 3, 4, 5, 6].map(async (i) => (await lvl(kitchen, `page-${i}`).textContent()).split(' ')[0]));
-    for (let to = 0; to < 7; to++)
-      for (let at = (await now()).indexOf(order[to]); at > to; at--) {
-        await press(kitchen, `left-${at}`);
-        await lvl(kitchen, `page-${at - 1}`).filter({ hasText: new RegExp(`^${order[to]} `) }).waitFor();
+    const shots = (await lvl(living, 'snapshots').textContent()).split(': ')[1].split('; ').map((s) => s.split(' '));
+    const order = [...only(shots.filter((s) => !shots.some((t) => t !== s && t[2] === s[0])), 'the first snapshot')];
+    for (let next; (next = shots.find((s) => s[0] === order.at(-1))); ) order.push(...next.slice(1));
+    assert.equal(new Set(order).size, 7);
+    const put = async (list) => {
+      for (const what of list) {
+        await press(kitchen, `put-${what}`);
+        await lvl(kitchen, `put-${what}`).filter({ hasText: 'Take out' }).waitFor();
       }
-    await press(kitchen, 'pages-try');
+    };
+    await put([...order].reverse());
+    await press(kitchen, 'mix');
+    await lvl(kitchen, 'mix').filter({ hasText: 'tries: 1' }).waitFor();
+    await press(kitchen, `put-${order[6]}`);
+    await lvl(kitchen, 'bowl').filter({ hasText: 'nothing' }).waitFor();
+    await put(order);
+    await press(kitchen, 'mix');
     await lvl(kitchen, 'pinch').waitFor();
     return order.join(' ');
   });

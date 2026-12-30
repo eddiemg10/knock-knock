@@ -38,9 +38,9 @@ export type Intent =
   | { type: 'cups/empty' }
   /** Kitchen. Tries all three amounts at once. */
   | { type: 'cups/try' }
-  /** Kitchen. Hangs a page at a place on the string, 0 to 6; the others make room. */
-  | { type: 'pages/move'; page: Stain; to: number }
-  | { type: 'pages/try' }
+  /** Kitchen. Puts an ingredient in the mixing bowl, or takes it out again with everything on top of it. */
+  | { type: 'bowl/put'; what: Ingredient }
+  | { type: 'bowl/mix' }
   /** Kitchen. Takes a spice jar down, or puts it back. */
   | { type: 'jar/pick'; index: number }
   /** Kitchen. A pinch from both jars into the bowl. */
@@ -201,20 +201,18 @@ export interface CupsState {
   solved: boolean;
 }
 
-export type Stain = 'egg' | 'cocoa' | 'raspberry' | 'pistachio' | 'blueberry' | 'cream' | 'poppy';
+export type Ingredient = 'flour' | 'sugar' | 'milk' | 'eggs' | 'cocoa' | 'butter' | 'raspberries';
 
 export interface MixingPuzzle {
   /** The answer. Never show it. */
-  order: readonly Stain[];
-  /** For each page, the stains lying under its own. Kitchen only. */
-  under: Record<Stain, readonly Stain[]>;
-  /** Granny's apron in each photo. `carrot` is the other cake: it has an orange stain too. Living room only. */
-  photos: readonly { stains: readonly Stain[]; carrot: boolean }[];
+  order: readonly Ingredient[];
+  /** What was in the bowl in each snapshot, first to last. Only the last three can be seen. Living room only. */
+  snapshots: readonly (readonly Ingredient[])[];
 }
 export interface MixingState {
   puzzle: MixingPuzzle;
-  /** The pages on the string, left to right. */
-  string: Stain[];
+  /** What is in the bowl, first to last. */
+  bowl: Ingredient[];
   tries: number;
   solved: boolean;
 }

@@ -206,10 +206,10 @@ function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fe
       return 'tip the bowls out';
     case 'cups/try':
       return `amounts ${cups.solved ? 'RIGHT' : 'wrong'}`;
-    case 'pages/move':
-      return `pages ${mixing.string.join(' ')}`;
-    case 'pages/try':
-      return `pages ${mixing.solved ? 'RIGHT' : 'wrong'}`;
+    case 'bowl/put':
+      return `bowl ${mixing.bowl.join(' ') || 'empty'}`;
+    case 'bowl/mix':
+      return `mix ${mixing.solved ? 'RIGHT' : 'wrong'}`;
     case 'jar/pick':
       return `jars down: ${fellows.picked.map((i) => i + 1).join(' ') || 'none'}`;
     case 'jar/pinch':

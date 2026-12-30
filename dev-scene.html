@@ -9,7 +9,7 @@ s={...s,opening:opening.solved(s.opening.puzzle),items:{...s.items,card:'kitchen
 if(n>0)s={...s,breakers:{...s.breakers,solved:true,main:true},card:{...s.card,revealed:true}};
 if(n>1)s={...s,photos:{...s.photos,open:true,desk:true},items:{...s.items,deskKey:'living'}};
 if(n>2)s={...s,cups:{...s.cups,solved:true}};
-if(n>3)s={...s,mixing:{...s.mixing,string:[...s.mixing.puzzle.order],solved:true}};
+if(n>3)s={...s,mixing:{...s.mixing,bowl:[...s.mixing.puzzle.order],solved:true}};
 if(n>4)s={...s,fellows:{...s.fellows,picked:[...s.fellows.puzzle.missing],solved:true}};
 const scene=createCabinScene(document.getElementById('s'),{role,controls:document.getElementById("h"),onIntent:(i)=>{window.log.push(i);window.dispatch(role,i)}});
 window.log=[];window.scene=scene;window.get=()=>s;
