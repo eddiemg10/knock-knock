@@ -22,6 +22,8 @@ const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const AT = vec(1.12, 0, 2.27);
 /** The row over the desk: six years, and room for one more. */
 const ROW = { x: 1.12, y: 1.86, z: 2.496, step: 0.186 };
+/** The seventh of them, where the ending starts. */
+export const LAST_PHOTO = [ROW.x - 3 * ROW.step, ROW.y + Math.sin(6 * 2.4) * 0.004, ROW.z - 0.007] as const;
 
 export function createDesk({ scene, room, audio, addTarget, addSpot, onIntent, reads, hasKey, block }: Deps, first: GameState) {
   const oak = oakFrom(room);

@@ -90,6 +90,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
   if (active === null && !watching) active = id;
   /** Watching only: a hidden room is not drawn. */
   let visible = true;
+  /** The ending has the camera. */
+  let film: (() => Pose) | 'away' | null = null;
+  /** Where the player was looking before. */
+  let home: [number, number] = [0, 0];
 
   // --- page -----------------------------------------------------------------
   const root = div('cabin idle');
@@ -574,7 +578,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
   };
   const typing = (event: Event) => event.target instanceof HTMLInputElement;
   const onKey = (event: KeyboardEvent) => {
-    if (active !== id || typing(event)) return;
+    if (active !== id || film || typing(event)) return;
     if (!sheet.hidden && ['Escape', 'KeyE', 'Space', 'Enter'].includes(event.code)) return closeSheet();
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // In full screen Chrome leaves Escape to the game: first it frees the mouse, then it leaves.
@@ -1075,7 +1079,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
     const cupboard = role === 'kitchen' ? createCupboard({ lamplight, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }, state) : null;
     const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
     icing = createIcing({ lamplight, role, scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, onArm: (arm) => void (!watching && onArm?.(arm)), say, pull, lean: leanTo }, state);
-    const ending = createEnding({ role, scene, audio, puff: puff(), time, addTarget, addSpot, onIntent, grab, holding, setDown: () => level?.setDown(), reads, ...(desk ? { frame: desk.lastFrame } : {}) }, state);
+    const ending = createEnding({ cakeTop: icing.top, role, scene, audio, puff: puff(), time, addTarget, addSpot, onIntent, grab, holding, setDown: () => level?.setDown(), reads, ...(desk ? { frame: desk.lastFrame } : {}) }, state);
     level = createLevel({ lamplight, role, cakeReady: ending.ready, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, reads, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook, candles: ending.candleHome! } : {} }, state);
     for (const part of [cupboard, desk, ending]) if (part) parts.push(part);
     parts.push(
@@ -1162,6 +1166,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
   const forward = new THREE.Vector3();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    if (film === 'away') return;
     // The half of a shared page nobody is using draws less often.
     if (watching ? !visible && warmth > WARM_FRAMES : active !== id && ++frame % 3 !== 0) return;
     const real = (now - last) / 1000;
@@ -1172,7 +1177,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
     time.value += dt;
     const walking = fingers.stick.x || fingers.stick.y || [...keys].some((k) => /^(Key[WASD]|Arrow)/.test(k));
     if (walking && active === id && !pulling) stand();
-    if (active === id) walk(dt);
+    if (active === id && !film) walk(dt);
     if (fingers.stick.x || fingers.stick.y) {
       taught.add('walk');
       root.classList.remove('new');
@@ -1189,13 +1194,17 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
     turn.yaw -= turn.yaw * part;
     turn.pitch -= turn.pitch * part;
     camera.rotation.set(pitch, yaw, 0);
-    if (watching) follow(watching.pose());
+    if (film) {
+      const pose = film();
+      [yaw, pitch] = [pose.yaw, pose.pitch]; // for whoever watches
+      follow(pose);
+    } else if (watching) follow(watching.pose());
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     audio.setListener(camera.position, forward);
 
     const previous = hovered;
-    if (!pulling) hovered = !watching && sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
+    if (!pulling) hovered = !watching && !film && sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
     if (hovered !== previous) {
       if (hovered && active === id) audio.play('hover');
       if (!hovered && !fingers.holding()) releaseHold();
@@ -1315,6 +1324,24 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
     setSeen(seen) {
       if (room) showSeen(seen);
       else seenEarly = seen;
+    },
+    film(camera) {
+      if (camera === film) return;
+      if (!film) home = [yaw, pitch];
+      film = camera;
+      root.classList.toggle('filmed', camera !== null);
+      if (camera) {
+        keys.clear();
+        fingers.drop();
+        releaseHold();
+        closeSheet();
+        stand();
+        if (camera !== 'away') activate(id);
+      } else {
+        last = performance.now();
+        [yaw, pitch] = home;
+      }
+      audio.setActive(camera !== 'away' && (watching ? visible : active === id));
     },
     show(now) {
       visible = now;

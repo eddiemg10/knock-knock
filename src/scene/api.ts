@@ -39,6 +39,8 @@ export interface Scene {
   setSeen?(seen: Seen): void;
   /** Watching only. A hidden room stops drawing and falls silent, but stays ready. */
   show?(visible: boolean): void;
+  /** The ending: a camera of its own instead of the player's, 'away' while another room is on screen, or null to hand it back. */
+  film?(camera: (() => Pose) | 'away' | null): void;
   dispose(): void;
 }
 
