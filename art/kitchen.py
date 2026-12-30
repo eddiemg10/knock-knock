@@ -404,12 +404,11 @@ def cooker(M):
     for cx, cy, r in COILS: o.append(lathe('bowl', [(r*.25, .0015), (r+.004, .0015), (r+.010, .007), (r+.016, .007), (r+.020, .001)], (cx, cy, .902), M.steel, 40))
     # control panel
     o += [box('fascia', (w+.002, .032, .098), (0, y-.010, .824), C, .008, seg=3), box('trimb', (w, .008, .005), (0, y-.024, .7715), B, .001, seg=1)]
-    for i, x in enumerate((-.375, -.275, -.175, .175, .275, .375)):
+    for i, x in enumerate((-.375, -.275, None, .175, .275, .375)):       # the third knob sets the flame and is drawn by the game
+        if x is None: continue
         o.append(lathe('kn', [(0, 0), (.026, 0), (.027, .003), (.024, .005), (.018, .006), (.0195, .010), (.0185, .028), (.016, .032), (0, .033)], (x, y-.026, .826), B, 28, (D(90), 0, 0)))
         a = (0, 0, 25, 0, -15, 0)[i]; o.append(box('mark', (.0032, .003, .015), (x+.008*math.sin(D(a)), y-.0595, .826+.008*math.cos(D(a))), M.black, .0008, (0, D(a), 0), 1))
         o += [cyl('tick', .0016, .002, (x+.034*math.sin(q), y-.0265, .826+.034*math.cos(q)), M.black, 6, (D(90), 0, 0), 0) for q in [D(-120+40*k) for k in range(7)]]
-    bz = image_mat('badge', TX+'badge.png', .35); bz.node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value = .9
-    o += [rprism('badgeback', .15, .034, .004, B, (0, y-.0275, .836), (.017,)*4, .0012, 6, 1), plane('badge', .112, .021, (0, y-.0300, .836), bz, (D(90), 0, 0))]
     o.append(lathe('pil', [(.0085, 0), (.0085, .004), (.0055, .005)], (0, y-.026, .800), B, 20, (D(90), 0, 0)))
     # doors
     def door(x0, x1, z0, z1, win=False, hinge=1):
@@ -519,12 +518,12 @@ def small(M):
         g = join(q, 'cutting board'); g.data.transform(g.matrix_world); g.matrix_world = Matrix.Translation((x, L-.012-yo-.009, z+.002)) @ Matrix.Rotation(D(-tl), 4, 'X'); bpy.context.view_layer.update(); boxuv(g)
         for q in g.data.uv_layers['UVMap'].data: q.uv = (q.uv[1], q.uv[0])
     # clock
-    c = Vector((1.13, L, 1.86)); r = .155; lathe('clockrim', [(r*.5, 0), (r+.006, 0), (r+.012, .010), (r+.012, .026), (r+.004, .036), (r-.006, .036), (r-.010, .028), (r-.012, .014)], c, B, 56, (D(90), 0, 0))
+    c = Vector((1.02, L, 1.985)); r = .155; lathe('clockrim', [(r*.5, 0), (r+.006, 0), (r+.012, .010), (r+.012, .026), (r+.004, .036), (r-.006, .036), (r-.010, .028), (r-.012, .014)], c, B, 56, (D(90), 0, 0))
     v = [(0, 0, 0)]+[(math.cos(2*math.pi*k/48)*(r-.009), 0, math.sin(2*math.pi*k/48)*(r-.009)) for k in range(48)]; me = bpy.data.meshes.new('face'); me.from_pydata(v, [], [(0, 1+k, 1+(k+1) % 48) for k in range(48)]); uv = me.uv_layers.new(name='UVMap')
     for l in me.loops: q = v[l.vertex_index]; uv.data[l.index].uv = (.5+q[0]/(r-.009)/2, .5+q[2]/(r-.009)/2)
     me.materials.append(image_mat('clock face', TX+'clock.png', .5)); f = bpy.data.objects.new('clock face', me); bpy.context.scene.collection.objects.link(f); f.location = c-Vector((0, .0145, 0)); bpy.context.view_layer.update()
     for n, ln, wd, yy, m in (('clock.hour', .078, .0095, .019, M.black), ('clock.minute', .116, .0065, .022, M.black), ('clock.second', .122, .0022, .025, M.rustm)):
-        g = join([box('h', (wd, .0018, ln+.022), (0, 0, (ln-.022)/2), m, .0006, seg=1), cyl('hb', .010 if wd > .003 else .006, .0022, (0, 0, 0), m if wd > .003 else B, 20, (D(90), 0, 0), .0004)], n); g.data.transform(g.matrix_world); g.matrix_world = Matrix.Translation(c-Vector((0, yy, 0))); dyn(g)
+        g = join([box('h', (wd, .0018, ln+.022), (0, 0, (ln-.022)/2), m, .0006, seg=1), cyl('hb', .010 if wd > .003 else .006, .0022, (0, 0, 0), m if wd > .003 else B, 20, (D(90), 0, 0), .0004)], n); bpy.context.view_layer.update(); g.data.transform(g.matrix_world); g.matrix_world = Matrix.Translation(c-Vector((0, yy, 0))); dyn(g)
     # sill plant and soap
     p = prop('plant.table', (-W-.07, .47, WZ0+.014), .6, .85, 'sill plant')
     lathe('soap', [(0, 0), (.028, 0), (.030, .004), (.030, .085), (.022, .10), (.010, .104), (.010, .118), (0, .118)], (-W+.075, 1.21, z), M.stonew, 28); tube('pump', [(-W+.075, 1.21, z+.115), (-W+.075, 1.21, z+.140), (-W+.088, 1.21, z+.145), (-W+.115, 1.21, z+.140)], .0035, B)

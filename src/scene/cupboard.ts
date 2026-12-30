@@ -3,32 +3,40 @@ import type { Cup, CupsState, Dry, GameState, Intent } from '../core/types';
 import { CAKES } from '../puzzles/photos';
 import { CUPS, DRY, MAX_SCOOPS } from '../puzzles/cups';
 import type { CabinAudio } from './audio';
-import { cakeShape, dryGoods, glaze, roseHead, type Crockery } from './ink';
+import { cakeShape, dryGoods, glaze, type Crockery } from './ink';
+import { ingredients } from './ingredients';
 import { flat } from './level';
+import { roseSaucer } from './rosecup';
+import type { LampLight } from './materials';
 import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
 
 /**
- * The kitchen's cupboard with its four picture wheels, and what is in it:
- * granny's cups, to measure into the bowls on the worktop underneath.
+ * The kitchen's glass cupboard over its four spice drawers, each with a picture card to turn, and
+ * what is in it: granny's cups, to measure into the bowls on the worktop underneath.
  */
 interface Deps {
   scene: THREE.Scene;
   room: THREE.Object3D;
   audio: CabinAudio;
   puff: THREE.Texture;
+  lamplight: LampLight;
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
   onIntent(intent: Intent): void;
 }
 const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const W = 0.86;
-const H = 0.36;
-const D = 0.23;
-const AT = vec(1.12, 1.355, -1.982);
-const WINDOW = 0.128;
+const W = 0.84;
+const H = 0.385;
+const D = 0.215;
+/** Clear of the fridge, and the clock hangs above it. */
+const AT = vec(1.02, 1.375, -1.998);
+/** The band of drawers under the doors. */
+const RAIL = 0.108;
+const DOOR = { h: H - RAIL - 0.006, y: RAIL + 0.004, rail: 0.032 };
+const CARD = 0.068;
 const TOP = 0.902;
-const BOWL: Record<Dry, THREE.Vector3> = { flour: vec(0.83, TOP, -1.49), sugar: vec(1.005, TOP, -1.49), milk: vec(1.18, TOP, -1.49) };
-const MIXING = vec(1.4, TOP, -1.5);
+const BOWL: Record<Dry, THREE.Vector3> = { flour: vec(0.82, TOP, -1.545), sugar: vec(0.98, TOP, -1.545), milk: vec(1.14, TOP, -1.545) };
+const MIXING = vec(1.345, TOP, -1.6);
 
 const lathe = (points: [number, number][], m: THREE.Material, from = 0, sweep = Math.PI * 2) =>
   new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 48, from, sweep), m);
@@ -36,11 +44,11 @@ const lathe = (points: [number, number][], m: THREE.Material, from = 0, sweep = 
 /** A bowl looks full after two scoops, and only creeps up after that. */
 const heaped = (scoops: number) => (scoops <= 2 ? scoops : 2 + (scoops - 2) * 0.1);
 
-export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, onIntent }: Deps, first: GameState) {
-  const brass = warm(0xb08d57, 0.05, 0.32, 0.85);
-  const green = warm(0x2f4238, 0.1, 0.45);
-  const inside = warm(0xc4ad84, 0.05, 0.85);
-  const china = warm(0x4d626c, 0.06, 0.3);
+export function createCupboard({ scene, room, audio, puff, lamplight, addTarget, addSpot, onIntent }: Deps, first: GameState) {
+  const brass = warm(0xa07a45, 0.008, 0.36, 0.85);
+  const green = warm(0x3a5145, 0.012, 0.5);
+  const inside = warm(0xc9b795, 0.012, 0.85);
+  const china = warm(0x59625a, 0.012, 0.4);
   const live = (hit: THREE.Object3D, on: boolean) => hit.layers.set(on ? 0 : 1);
   let state = first;
 
@@ -50,22 +58,23 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
   scene.add(body);
   const oak = oakFrom(room);
   body.add(
-    planed(rounded(W + 0.03, 0.022, D + 0.02, 0.005, oak, 0, H, D / 2)),
+    planed(rounded(W + 0.034, 0.022, D + 0.03, 0.005, oak, 0, H + 0.01, D / 2 + 0.004)),
     box(W, 0.016, D, green, 0, 0.008, D / 2),
-    box(0.016, H, D, green, -W / 2 + 0.008, H / 2, D / 2),
-    box(0.016, H, D, green, W / 2 - 0.008, H / 2, D / 2),
-    box(W - 0.03, H - 0.02, 0.006, inside, 0, H / 2, 0.004),
-    box(W - 0.03, 0.012, 0.13, inside, 0, 0.185, 0.07),
+    box(0.018, H, D, green, -W / 2 + 0.009, H / 2, D / 2),
+    box(0.018, H, D, green, W / 2 - 0.009, H / 2, D / 2),
+    box(W - 0.03, H - 0.01, 0.006, inside, 0, H / 2, 0.018),
+    box(W - 0.03, 0.028, D - 0.03, inside, 0, RAIL + 0.014, D / 2 - 0.012),
+    box(W - 0.03, 0.014, D - 0.02, inside, 0, RAIL - 0.004, D / 2 - 0.006),
   );
-  const cast = shadow(W, H, 0.05, 0.5);
-  cast.position.set(0.01, H / 2 - 0.04, 0.001);
+  const cast = shadow(W, H, 0.05, 0.55);
+  cast.position.set(0.012, H / 2 - 0.045, 0.002);
   body.add(cast);
   const wheelsSpot = addSpot(AT.clone().add(vec(0, H / 2, D)), W + 0.04, H + 0.06, 'south');
   // Far enough back to see both the cups and the bowls.
-  const work = addSpot(vec(1.12, 1.25, -1.7), 0.98, 1.04, 'south', 0.12);
+  const work = addSpot(vec(1.05, 1.25, -1.7), 0.98, 1.04, 'south', 0.12);
   work.off = true;
 
-  // --- two doors, two wheels on each ---
+  // --- four drawers, each with a picture card in its holder, and two glass doors ---
   const strip = texture(256, 1536, (c) => {
     CAKES.forEach((cake, i) => {
       c.fillStyle = '#efe4c8';
@@ -75,155 +84,164 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
       cakeShape(c, cake, 128, i * 256 + 226, 190);
     });
   });
-  const wheels: { map: THREE.Texture; at: number; to: number; shutter: THREE.Object3D; hit: THREE.Object3D }[] = [];
+  const wheels: { map: THREE.Texture; at: number; to: number; hit: THREE.Object3D }[] = [];
+  const turned = (points: [number, number][]) => {
+    const m = lathe(points, brass);
+    m.rotation.x = Math.PI / 2;
+    return m;
+  };
+  first.photos.puzzle.wheels.forEach((year, index) => {
+    const x = (index - 1.5) * (W / 4);
+    body.add(rounded(W / 4 - 0.004, RAIL - 0.004, 0.02, 0.002, green, x, RAIL / 2, D + 0.0005));
+    const map = strip.clone();
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(1, 1 / CAKES.length);
+    map.needsUpdate = true;
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(CARD, CARD), lit(map, 0.015, 0.75));
+    face.position.set(x - 0.042, RAIL / 2, D + 0.0112);
+    const holder = new THREE.Mesh(frame(CARD + 0.006, CARD + 0.006, 0.005, 0.004, 0.003), brass);
+    holder.position.set(x - 0.042, RAIL / 2, D + 0.0105);
+    const painted = texture(300, 130, (c) => {
+      c.fillStyle = 'rgba(226,214,191,.95)';
+      c.font = '600 92px Georgia, serif';
+      c.textAlign = 'center';
+      c.fillText(String(year), 150, 96);
+    });
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.0269), Object.assign(lit(painted, 0.015, 0.6), { transparent: true }));
+    label.position.set(x + 0.05, 0.078, D + 0.0112);
+    const pull = turned([[0.005, 0], [0.005, 0.008], [0.01, 0.013], [0.01, 0.017], [0, 0.02]]);
+    pull.position.set(x + 0.05, 0.036, D + 0.01);
+    body.add(face, holder, label, pull);
+    const at = AT.clone().add(vec(x, RAIL / 2, D + 0.02));
+    wheels[index] = { map, at: first.photos.wheels[index]!, to: first.photos.wheels[index]!, hit: addTarget(at, [W / 4 - 0.006, RAIL + 0.002, 0.05], '', () => onIntent({ type: 'cupboard/turn', index })) };
+  });
+  const pane = new THREE.MeshStandardMaterial({ color: 0xdfe8f0, roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false });
+  pane.envMapIntensity = 2.5;
   const doors = [-1, 1].map((side) => {
     const door = new THREE.Group();
-    door.position.set((side * W) / 2, 0, D);
-    const w = W / 2 - 0.002;
+    door.position.set((side * W) / 2, DOOR.y, D);
+    const w = W / 2 - 0.003;
     const middle = (-side * w) / 2;
-    door.add(rounded(w, H - 0.004, 0.02, 0.004, green, middle, H / 2, 0.01));
-    const bead = new THREE.Mesh(frame(w - 0.03, H - 0.034, 0.003, 0.004, 0.004), brass);
-    bead.position.set(middle, H / 2, 0.02);
-    door.add(bead);
-    for (const y of [0.07, H - 0.07]) door.add(rod(0.005, 0.005, 0.045, brass, side * 0.001, y, 0.018));
-    [-1, 1].forEach((k) => {
-      const index = (side < 0 ? 0 : 2) + (k < 0 ? 0 : 1);
-      const x = middle + k * 0.098;
-      const map = strip.clone();
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      map.repeat.set(1, 1 / CAKES.length);
-      map.needsUpdate = true;
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(WINDOW, WINDOW), lit(map, 0.14, 0.7));
-      face.position.set(x, 0.15, 0.0206);
-      const rim = new THREE.Mesh(frame(WINDOW + 0.018, WINDOW + 0.018, 0.011, 0.012, 0.008), brass);
-      rim.position.set(x, 0.15, 0.02);
-      // Stays down until there is a reason to look behind it.
-      const shutter = box(WINDOW, WINDOW, 0.003, warm(0x3a5145, 0.1, 0.5), x, 0.15, 0.0235);
-      const plate = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.102, 0.036),
-        lit(
-          texture(280, 100, (c) => {
-            c.fillStyle = '#efe4c8';
-            c.fillRect(0, 0, 280, 100);
-            c.fillStyle = '#2a1d0c';
-            c.font = 'bold 76px Georgia, serif';
-            c.textAlign = 'center';
-            c.fillText(String(first.photos.puzzle.wheels[index]), 140, 76);
-          }),
-          0.14, 0.5,
-        ),
-      );
-      plate.position.set(x, 0.278, 0.0208);
-      const plateRim = new THREE.Mesh(frame(0.11, 0.044, 0.004, 0.004, 0.004), brass);
-      plateRim.position.set(x, 0.278, 0.02);
-      door.add(face, rim, shutter, plate, plateRim);
-      const at = AT.clone().add(vec((side * W) / 2 + x, 0.15, D + 0.03));
-      wheels[index] = { map, at: first.photos.wheels[index]!, to: first.photos.wheels[index]!, shutter, hit: addTarget(at, [0.15, 0.151, 0.05], '', () => onIntent({ type: 'cupboard/turn', index })) };
-    });
+    const { h, rail } = DOOR;
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - 2 * rail, h - 2 * rail), pane);
+    glass.position.set(middle, h / 2, 0.012);
+    const pull = turned([[0.006, 0], [0.006, 0.01], [0.013, 0.016], [0.014, 0.021], [0.009, 0.026], [0, 0.027]]);
+    pull.position.set(middle - (side * w) / 2 + (side * rail) / 2, 0.05, 0.021);
+    door.add(
+      rounded(rail, h, 0.021, 0.002, green, middle - w / 2 + rail / 2, h / 2, 0.0105),
+      rounded(rail, h, 0.021, 0.002, green, middle + w / 2 - rail / 2, h / 2, 0.0105),
+      rounded(w - 2 * rail, rail, 0.0205, 0.002, green, middle, rail / 2, 0.0105),
+      rounded(w - 2 * rail, rail, 0.0205, 0.002, green, middle, h - rail / 2, 0.0105),
+      rounded(0.012, h - 2 * rail, 0.012, 0.002, green, middle, h / 2, 0.0105),
+      glass,
+      pull,
+    );
     body.add(door);
     return { door, side };
   });
   const catchPart = new THREE.Group();
-  catchPart.position.set(0, 0.15, D + 0.026);
+  catchPart.position.set(0, DOOR.y + 0.14, D + 0.024);
+  catchPart.scale.setScalar(0.75);
   const knob = rod(0.016, 0.018, 0.012, brass);
   knob.rotation.x = Math.PI / 2;
   catchPart.add(knob, rounded(0.013, 0.062, 0.009, 0.004, brass, 0, 0, 0.009));
   body.add(catchPart);
-  const catchHit = addTarget(AT.clone().add(vec(0, 0.15, D + 0.035)), [0.045, 0.12, 0.052], 'Try the catch', () => onIntent({ type: 'cupboard/try' }));
+  const catchHit = addTarget(AT.clone().add(vec(0, DOOR.y + 0.11, D + 0.03)), [0.09, 0.2, 0.052], 'Try the catch', () => onIntent({ type: 'cupboard/try' }));
 
   // --- the cups ---
   const cups = {} as Record<Cup, { model: THREE.Group; home: THREE.Vector3; hit: THREE.Object3D }>;
   const makeCup = (which: Crockery) => {
     const map = texture(512, 128, (c) => {
       glaze(c, which, 0, 0, 512, 128, 12);
-      if (which === 'rose') for (let i = 0; i < 4; i++) roseHead(c, 64 + i * 128, 66, 36);
     });
-    const skin = which === 'gold' ? warm(0xd3a637, 0.09, 0.28, 0.75) : lit(map, 0.09, 0.3);
+    const skin = which === 'gold' ? warm(0xd3a637, 0.015, 0.28, 0.75) : lit(map, 0.015, 0.3);
     skin.side = THREE.DoubleSide;
     const profile: [number, number][] = [[0.021, 0], [0.024, 0.004], [0.034, 0.02], [0.041, 0.045], [0.044, 0.07]];
     const cup = new THREE.Group();
-    const bite = which === 'rose' ? 0.9 : 0;
-    cup.add(lathe(profile, skin, bite / 2, Math.PI * 2 - bite));
-    // Below the break it is still whole.
-    if (bite) cup.add(lathe(profile.slice(0, 3), skin));
+    cup.add(lathe(profile, skin));
     const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.024, 32), skin);
     cup.add(flat(bottom, 0, 0.004, 0));
-    if (which === 'rose') {
-      const shard = lathe(profile.slice(2), skin, 0, 0.7);
-      shard.rotation.set(1.35, 0.4, 0.3);
-      shard.position.set(-0.03, 0.03, 0.06);
-      cup.add(shard);
-    } else {
-      const ear = new THREE.Mesh(new THREE.TorusGeometry(0.017, 0.0042, 10, 28, Math.PI * 1.15), skin);
-      ear.rotation.z = -Math.PI * 0.6;
-      ear.position.set(0.044, 0.042, 0);
-      cup.add(ear);
-    }
+    const ear = new THREE.Mesh(new THREE.TorusGeometry(0.017, 0.0042, 10, 28, Math.PI * 1.15), skin);
+    ear.rotation.z = -Math.PI * 0.6;
+    ear.position.set(0.044, 0.042, 0);
+    cup.add(ear);
     cup.add(flat(shadow(0.05, 0.05, 0.01, 0.5), 0, 0.0008, 0));
     return cup;
   };
   CUPS.forEach((which, i) => {
     const model = makeCup(which);
-    const home = vec(-0.3 + i * 0.2, 0.018, 0.115);
+    const home = vec([-0.335, -0.225, -0.105, 0.315][i]!, RAIL + 0.03, 0.12);
     model.position.copy(home);
     model.rotation.y = -0.5;
     body.add(model);
-    const hit = addTarget(AT.clone().add(home).add(vec(0, 0.045, 0.02)), [0.13, 0.112, 0.12], '', () => {
+    const hit = addTarget(AT.clone().add(home).add(vec(0, 0.045, 0.02)), [0.109, 0.112, 0.12], '', () => {
       chosen = chosen === which ? null : which;
       audio.play('hover', { position: AT, gain: 2.4, rate: 0.7 });
     });
     cups[which] = { model, home, hit };
   });
-  const broken = makeCup('rose');
-  broken.position.set(-0.28, 0.192, 0.075);
-  broken.rotation.y = 0.7;
-  // The loose pages, tied up. They hang on the string once the amounts are right.
-  const bundle = new THREE.Group();
-  bundle.position.set(0.24, 0.192, 0.075);
-  for (let i = 0; i < 7; i++) {
-    const sheet = box(0.15, 0.0022, 0.1, warm(0xe2d3b0 - (i % 2) * 0x080a0c, 0.06, 0.9), ((i * 5) % 3) * 0.002, 0.002 + i * 0.0032, 0);
-    sheet.rotation.y = Math.sin(i * 3.1) * 0.07;
-    bundle.add(sheet);
-  }
-  const twine = warm(0x8f4128, 0.1, 0.9);
-  bundle.add(box(0.004, 0.026, 0.108, twine, 0, 0.013, 0), box(0.158, 0.026, 0.004, twine, 0, 0.013, 0));
-  body.add(broken, bundle);
+  const saucer = roseSaucer();
+  saucer.position.set(0.13, RAIL + 0.03, 0.1);
+  body.add(saucer);
   // Where the rose key hangs, for level.ts to fill.
   const keyHook = new THREE.Group();
-  keyHook.position.set(0, 0.255, 0.09);
+  keyHook.position.set(0.235, 0.27, 0.06);
   keyHook.add(rod(0.0022, 0.0022, 0.03, brass, 0, 0.055, 0));
   body.add(keyHook);
   body.updateMatrixWorld(true);
+  lamplight(body);
 
   // --- the bowls, cleared away when the cake is in ---
   const table = new THREE.Group();
   scene.add(table);
   let chosen: Cup | null = null;
   const bowls = {} as Record<Dry, { heap: THREE.Mesh; level: number; hit: THREE.Object3D }>;
-  const HEAP: Record<Dry, THREE.Material> = { flour: warm(0xf3ead9, 0.08, 1), sugar: warm(0xffffff, 0.14, 0.35), milk: warm(0xfdfaf0, 0.1, 0.12) };
+  const HEAP: Record<Dry, THREE.Material> = { flour: warm(0xf3ead9, 0.015, 1), sugar: warm(0xffffff, 0.02, 0.35), milk: warm(0xfdfaf0, 0.015, 0.12) };
+  /** What it is poured from, just behind its bowl. */
+  const glass = new THREE.MeshStandardMaterial({ color: 0xe6eef0, roughness: 0.06, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+  glass.envMapIntensity = 2;
+  const jarOf = (dry: Dry) => {
+    const g = new THREE.Group();
+    g.name = `ingredient-${dry}`;
+    g.position.copy(BOWL[dry]).add(vec(-0.03, 0, -0.175));
+    let r = 0.052;
+    let middle = 0.062;
+    if (dry === 'milk') {
+      r = 0.037;
+      middle = 0.05;
+      g.add(
+        lathe([[0, 0.004], [0.034, 0.004], [0.034, 0.1], [0.03, 0.118], [0, 0.118]], warm(0xfbf6ea, 0.01, 0.3)),
+        lathe([[0, 0], [0.036, 0], [0.037, 0.004], [0.037, 0.105], [0.019, 0.142], [0.018, 0.168], [0.021, 0.172]], glass),
+        rod(0.02, 0.02, 0.006, warm(0x6b7f86, 0.01, 0.4), 0, 0.173, 0),
+      );
+    } else {
+      const h = dry === 'flour' ? 0.138 : 0.1575;
+      g.add(
+        lathe([[0, 0.004], [r - 0.004, 0.004], [r - 0.004, h * 0.72], [r * 0.5, h * 0.76], [0, h * 0.79]], warm(dry === 'flour' ? 0xf0e5cf : 0xfffdf8, 0.01, 0.95)),
+        lathe([[0, 0], [r - 0.002, 0], [r, 0.005], [r, h - 0.012], [r * 0.9, h]], glass),
+        rod(r * 0.9, r * 0.86, 0.022, warm(0xb48a5c, 0.01, 0.9), 0, h + 0.006, 0),
+      );
+    }
+    const paperLabel = texture(192, 192, (c) => {
+      c.fillStyle = '#efe4c8';
+      c.fillRect(0, 0, 192, 192);
+      dryGoods(c, dry, 96, 172, 150);
+    });
+    const turn = 0.05 / r;
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.0008, r + 0.0008, 0.05, 24, 1, true, -turn / 2, turn), lit(paperLabel, 0.015));
+    label.position.y = middle;
+    g.add(label, flat(shadow(0.08, 0.08, 0.018, 0.6), 0.004, 0.001, 0.006));
+    return g;
+  };
   for (const dry of DRY) {
     const g = new THREE.Group();
+    g.name = `measured-${dry}`; // the mixing puzzle looks for it
     g.position.copy(BOWL[dry]);
-    g.add(lathe([[0, 0.004], [0.03, 0.004], [0.033, 0], [0.037, 0.005], [0.06, 0.03], [0.072, 0.062], [0.069, 0.063], [0.057, 0.034], [0.033, 0.01], [0, 0.009]], china));
+    g.add(lathe([[0, 0.004], [0.03, 0.004], [0.033, 0], [0.037, 0.005], [0.06, 0.03], [0.072, 0.062], [0.069, 0.063], [0.057, 0.034], [0.033, 0.01], [0, 0.009]], china), flat(shadow(0.09, 0.09, 0.018, 0.55), 0, 0.001, 0));
     const heap = lathe(dry === 'milk' ? [[0.067, 0], [0, 0.0005]] : [[0.066, 0], [0.04, 0.012], [0.015, 0.021], [0, 0.023]], HEAP[dry]);
     heap.visible = false;
-    const tag = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.056, 0.056),
-      lit(
-        texture(192, 192, (c) => {
-          c.fillStyle = '#efe4c8';
-          c.fillRect(0, 0, 192, 192);
-          dryGoods(c, dry, 96, 178, 160);
-        }),
-        0.14,
-      ),
-    );
-    tag.rotation.x = -0.5;
-    tag.position.set(0, 0.028, 0.086);
-    const back = rounded(0.062, 0.062, 0.005, 0.003, brass, 0, 0.0268, 0.0828);
-    back.rotation.x = -0.5;
-    table.add(g);
-    g.add(heap, back, tag, flat(shadow(0.09, 0.09, 0.018, 0.55), 0, 0.001, 0));
+    table.add(g, jarOf(dry));
+    g.add(heap);
     const hit = addTarget(BOWL[dry].clone().add(vec(0, 0.045, 0.02)), [0.152, 0.1, 0.17], () => (chosen ? 'Pour it in' : 'Tip them all out'), () => {
       if (chosen && state.cups.bowls[dry].length < MAX_SCOOPS) {
         onIntent({ type: 'cups/scoop', into: dry, cup: chosen });
@@ -238,20 +256,19 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
   // --- the mixing bowl: everything goes in at once, or not at all ---
   const big = new THREE.Group();
   big.position.copy(MIXING);
-  big.scale.setScalar(1.25);
-  big.add(lathe([[0, 0.005], [0.036, 0.005], [0.04, 0], [0.045, 0.006], [0.074, 0.04], [0.09, 0.085], [0.093, 0.085], [0.09, 0.092], [0.085, 0.088], [0.07, 0.044], [0.04, 0.012], [0, 0.011]], warm(0xc9a77a, 0.05, 0.4)), flat(shadow(0.12, 0.12, 0.022, 0.55), 0, 0.001, 0));
+  big.name = 'mixingbowl';
+  big.scale.setScalar(1.3);
+  big.add(lathe([[0, 0.005], [0.036, 0.005], [0.04, 0], [0.045, 0.006], [0.074, 0.04], [0.09, 0.085], [0.093, 0.085], [0.09, 0.092], [0.085, 0.088], [0.07, 0.044], [0.04, 0.012], [0, 0.011]], warm(0xece6da, 0.012, 0.3)), flat(shadow(0.12, 0.12, 0.022, 0.55), 0, 0.001, 0));
   const spoon = new THREE.Group();
-  const wood = warm(0xb98d5a, 0.05, 0.7);
+  const wood = warm(0xb98d5a, 0.012, 0.7);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.018, 24, 16), wood);
   head.scale.set(1, 1.35, 0.35);
   spoon.add(rod(0.0045, 0.0055, 0.17, wood, 0, 0.1, 0), head);
   spoon.position.set(0.02, 0.035, 0);
   spoon.rotation.z = -0.62;
-  const batter = lathe([[0.075, 0], [0.05, 0.004], [0, 0.007]], warm(0xe8cf94, 0.08, 0.5));
-  batter.position.y = 0.052;
-  batter.visible = false;
-  big.add(spoon, batter);
-  table.add(big);
+  big.add(spoon);
+  table.add(big, ingredients());
+  lamplight(table);
   const bigHit = addTarget(MIXING.clone().add(vec(0, 0.07, 0)), [0.24, 0.16, 0.22], 'Mix them together', () => {
     if (DRY.every((dry) => state.cups.bowls[dry].length > 0)) onIntent({ type: 'cups/try' });
     else audio.play('switch_off', { position: MIXING, gain: 0.4, rate: 1.6 });
@@ -291,7 +308,6 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
 
   let openAt = first.photos.open ? 1 : 0;
   let rattle = 0;
-  let shutters = first.card.revealed ? 1 : 0;
 
   const reach = () => {
     const { photos, cups: c, card } = state;
@@ -322,9 +338,7 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
       });
       if (!last) {
         openAt = next.photos.open ? 1 : 0;
-        shutters = next.card.revealed ? 1 : 0;
       } else {
-        if (next.card.revealed && !last.card.revealed) audio.play('switch_on', { position: AT, gain: 0.8, rate: 0.6 });
         if (next.photos.open && !last.photos.open) audio.play('solved');
         else if (next.photos.tries > last.photos.tries) {
           rattle = 1;
@@ -343,22 +357,16 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
       }
       if (next.cups.solved) chosen = null;
       table.visible = !next.oven.baking;
-      bundle.visible = !next.cups.solved;
-      batter.visible = next.cups.solved;
       reach();
     },
     update(dt: number, now: number) {
       const to = THREE.MathUtils.damp;
       openAt = to(openAt, state.photos.open ? 1 : 0, 3, dt);
       rattle = Math.max(0, rattle - dt * 2.6);
-      for (const { door, side } of doors) door.rotation.y = side * 1.95 * openAt + Math.sin(now * 48) * 0.008 * rattle;
+      for (const { door, side } of doors) door.rotation.y = side * (Math.PI / 2) * openAt + Math.sin(now * 48) * 0.008 * rattle;
       catchPart.visible = openAt < 0.02;
       catchPart.rotation.z = Math.sin(Math.min(1, rattle * 1.6) * Math.PI) * 0.5;
-      shutters = to(shutters, state.card.revealed ? 1 : 0, 2.5, dt);
       for (const w of wheels) {
-        w.shutter.scale.y = Math.max(0.0001, 1 - shutters);
-        w.shutter.position.y = 0.15 + (WINDOW / 2) * shutters;
-        w.shutter.visible = shutters < 0.985;
         w.at = to(w.at, w.to, 13, dt);
         w.map.offset.y = 1 - ((w.at % CAKES.length) + 1) / CAKES.length;
       }
@@ -379,7 +387,7 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
       }
       for (const dry of DRY) {
         const b = bowls[dry];
-        b.level = to(b.level, state.cups.solved ? 0 : heaped(state.cups.bowls[dry].length), 4, dt);
+        b.level = to(b.level, state.mixing.solved || state.mixing.bowl.includes(dry) ? 0 : heaped(state.cups.bowls[dry].length), 4, dt);
         b.heap.visible = b.level > 0.03;
         const r = 0.62 + b.level * 0.18;
         b.heap.scale.set(r, dry === 'milk' ? 1 : 0.5 + b.level * 0.4, r);

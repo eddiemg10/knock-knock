@@ -4,9 +4,10 @@ import { ANIMALS, CARD_WRITING, FLAMES } from '../puzzles/card';
 import { DRY } from '../puzzles/cups';
 import type { CabinAudio } from './audio';
 import { CHART, HAND, animal, childSign, dryGoods, roseHead, paper, sign, wrap, type Sign } from './ink';
-import { makeFlame } from './materials';
+import { makeFlame, type LampLight } from './materials';
+import { flamePrint, wallTiles } from './tiles';
 import { makeCandles } from './ending';
-import { PLACE, box, frame, lit, makeKey, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
+import { PLACE, box, lit, makeKey, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * What the players hand each other, and the recipe card, in 3D.
@@ -20,6 +21,7 @@ export interface LevelDeps {
   camera: THREE.PerspectiveCamera;
   audio: CabinAudio;
   puff: THREE.Texture;
+  lamplight: LampLight;
   time: { value: number };
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
@@ -44,7 +46,8 @@ const CARD_H = 0.15;
 const SIGNS: readonly Sign[] = ['height', 'rose', 'apron', 'doodle', 'radio'];
 /** The middle burner, just above the coil. */
 const BURNER = vec(0, 0.921, -1.7);
-const PLATE = vec(0, 0.912, -1.47);
+/** The third knob on the cooker's front: the heat under the front burner. */
+const HEAT = vec(-0.175, 0.826, -1.3735);
 
 const page = (map: THREE.CanvasTexture) => map.image as HTMLCanvasElement;
 export const flat = (mesh: THREE.Object3D, x: number, y: number, z: number, turn = 0) => {
@@ -193,7 +196,7 @@ export const chartPage = (marks: PhotosPuzzle['marks']) =>
     });
   });
 
-export function createLevel({ role, scene, camera, audio, puff, time, addTarget, addSpot, onIntent, reads, say, touch, homes, cakeReady }: LevelDeps, { card: { puzzle }, cups: { puzzle: { amounts } } }: GameState) {
+export function createLevel({ role, scene, camera, audio, puff, lamplight, time, addTarget, addSpot, onIntent, reads, say, touch, homes, cakeReady }: LevelDeps, { card: { puzzle }, cups: { puzzle: { amounts } } }: GameState) {
   const place = PLACE[role];
   const doorAt = vec(place.wall, 0.02, place.door);
   let state: GameState | null = null;
@@ -388,7 +391,8 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   const ring = new THREE.Group();
   let heat = 0;
   let size: Flame = 0;
-  const plateLamp: THREE.MeshStandardMaterial[] = [];
+  const flameLamp: THREE.MeshStandardMaterial[] = [];
+  const heatKnob = new THREE.Group();
   if (role === 'kitchen') {
     burnerHit = addTarget(BURNER.clone().setY(0.95), [0.25, 0.08, 0.25], () => (state?.card.onStove ? 'Take the card' : 'Lay the card down'), () => {
       if (state?.card.onStove || hand === 'card') onIntent({ type: 'card/place' });
@@ -402,46 +406,40 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     ring.position.copy(BURNER).setY(0.913);
     scene.add(ring);
 
-    // A little enamel plate at the front of the hob, tipped up towards the cook.
-    const plate = new THREE.Group();
-    plate.position.copy(PLATE);
-    plate.rotation.x = 0.42;
-    plate.add(rounded(0.3, 0.014, 0.088, 0.006, warm(0x2f4238, 0.15, 0.4), 0, 0.012, 0));
-    const rim = new THREE.Mesh(frame(0.296, 0.084, 0.003, 0.003, 0.006), warm(0xb08d57, 0.08, 0.32, 0.85));
-    plate.add(flat(rim, 0, 0.018, 0));
-    [0, 1, 2].forEach((n) => {
+    // One of the cooker's own knobs, with three flames printed round it the way cookers have them.
+    const print = (n: number, x: number, y: number, h: number) => {
       const map = texture(192, 192, (c) => {
-        const k = [0.42, 0.68, 1][n]!;
         c.translate(96, 176);
-        c.scale(k * 1.5, k * 1.5);
-        c.fillStyle = '#f0dcae';
-        c.beginPath();
-        c.moveTo(0, 0);
-        c.bezierCurveTo(-42, -4, -44, -46, -16, -66);
-        c.bezierCurveTo(-16, -48, -6, -46, -4, -58);
-        c.bezierCurveTo(-2, -78, 4, -92, 8, -104);
-        c.bezierCurveTo(14, -78, 42, -58, 36, -26);
-        c.bezierCurveTo(32, -8, 20, 0, 0, 0);
-        c.fill();
+        c.scale(1.5, 1.5);
+        flamePrint(c, '#8a3a1e');
       });
-      const m = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.4, emissiveMap: map, emissive: 0xffb055, emissiveIntensity: 0.15, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      plateLamp.push(m);
-      const icon = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.07), m);
-      const x = (n - 1) * 0.096;
-      plate.add(flat(icon, x, 0.0195, 0));
-      if (n < 2) plate.add(flat(box(0.0015, 0.06, 0.001, warm(0xb08d57, 0.08, 0.32, 0.85)), x + 0.048, 0.0195, 0));
-      const hit = addTarget(PLATE.clone().add(vec(x, 0.02, 0)), [0.082 + n * 0.004, 0.05, 0.09], ['Low', 'Middle', 'High'][n]!, () => {
+      const m = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.4, emissiveMap: map, emissive: 0xff8a3a, emissiveIntensity: 0, depthWrite: false });
+      flameLamp.push(m);
+      const icon = new THREE.Mesh(new THREE.PlaneGeometry(h * 1.23, h * 1.23), m);
+      icon.position.copy(HEAT).add(vec(x, y + h * 0.5, 0.0012));
+      scene.add(icon);
+      const hit = addTarget(HEAT.clone().add(vec((n - 1) * 0.044, 0.008, 0.02)), [0.042 + n * 0.0005, 0.1, 0.05], ['Low', 'Middle', 'High'][n]!, () => {
         size = n as Flame;
         heat = 1;
-        plateLamp[n]!.emissiveIntensity = 3;
+        flameLamp[n]!.emissiveIntensity = 3;
         audio.play('stove_ignite', { position: BURNER, gain: 0.25 + n * 0.2, rate: 1.35 - n * 0.2 });
         onIntent({ type: 'stove/flame', flame: n as Flame });
       });
       flameHits.push(hit);
-    });
-    const under = shadow(0.29, 0.08, 0.012, 0.6);
-    scene.add(plate, flat(under, PLATE.x, 0.9035, PLATE.z));
-    addSpot(PLATE.clone().add(vec(0, 0.02, -0.13)), 0.42, 0.42, vec(0, 1, 0.75));
+    };
+    print(0, -0.0375, 0.003, 0.014);
+    print(1, 0, 0.0285, 0.018);
+    print(2, 0.04, 0.003, 0.027);
+    const metal = warm(0x6a4a28, 0.008, 0.4, 0.85);
+    const barrel = new THREE.Mesh(new THREE.LatheGeometry(([[0, 0], [0.026, 0], [0.027, 0.003], [0.024, 0.005], [0.018, 0.006], [0.0195, 0.01], [0.0185, 0.028], [0.016, 0.032], [0, 0.033]] as const).map(([x, y]) => new THREE.Vector2(x, y)), 40), metal);
+    barrel.rotation.x = Math.PI / 2;
+    heatKnob.add(barrel, box(0.0034, 0.015, 0.002, warm(0xf0e6d2, 0.012, 0.5), 0, 0.008, 0.033));
+    heatKnob.position.copy(HEAT);
+    heatKnob.rotation.z = Math.PI;
+    scene.add(heatKnob);
+    lamplight(heatKnob);
+    addSpot(HEAT, 0.17, 0.15, 'south');
+    scene.add(wallTiles(puzzle));
   }
 
   // --- smoke ---
@@ -594,7 +592,9 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
         const burst = Math.min(1, heat * 3);
         const h = 0.014 + burst * [0.012, 0.04, 0.085][size]!;
         for (const flame of ring.children) ((flame as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.size!.value.set(0.02 + h * 0.28, h);
-        plateLamp.forEach((m) => (m.emissiveIntensity = THREE.MathUtils.damp(m.emissiveIntensity, on ? 0.75 : 0.12, 4, dt)));
+        flameLamp.forEach((m) => (m.emissiveIntensity = THREE.MathUtils.damp(m.emissiveIntensity, on ? 0.12 : 0, 4, dt)));
+        // Off points down; it turns to the flame it was set to and springs back.
+        heatKnob.rotation.z = THREE.MathUtils.damp(heatKnob.rotation.z, heat > 0.15 ? [1.45, 0, -1.45][size]! : Math.PI, 9, dt);
       }
       for (const w of smoke) {
         const t = (now - w.born) / 2.6;

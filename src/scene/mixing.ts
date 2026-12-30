@@ -3,6 +3,7 @@ import type { GameState, Ingredient, Intent, MixingPuzzle, Role } from '../core/
 import { INGREDIENTS } from '../puzzles/mixing';
 import type { CabinAudio } from './audio';
 import { HAND, paper } from './ink';
+import type { LampLight } from './materials';
 import { bowlFrom, grandma, paint, picture } from './pictures';
 import { box, lit, oakFrom, planed, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
@@ -17,6 +18,7 @@ interface Deps {
   scene: THREE.Scene;
   room: THREE.Object3D;
   audio: CabinAudio;
+  lamplight: LampLight;
   puff: THREE.Texture;
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
@@ -30,17 +32,13 @@ export const createMixing = (deps: Deps) => (deps.role === 'kitchen' ? bowl(deps
 
 const NAMES: Record<Ingredient, string> = { flour: 'the flour', sugar: 'the sugar', milk: 'the milk', eggs: 'an egg', cocoa: 'the cocoa', butter: 'the butter', raspberries: 'the raspberries' };
 
-/** Until the new kitchen brings them: where each thing would be. */
-const STAND_IN: Record<string, [THREE.Vector3, THREE.Vector3]> = Object.fromEntries(
-  [['mixingbowl', 1.4, -1.5, 0.23, 0.11], ['ingredient-flour', 0.83, -1.49, 0.13, 0.08], ['ingredient-sugar', 1.005, -1.49, 0.13, 0.08], ['ingredient-milk', 1.18, -1.49, 0.13, 0.08], ['ingredient-eggs', 0.8, -1.72, 0.12, 0.08], ['ingredient-cocoa', 0.95, -1.72, 0.1, 0.12], ['ingredient-butter', 1.1, -1.72, 0.12, 0.06], ['ingredient-raspberries', 1.25, -1.72, 0.12, 0.08]].map(([name, x, z, w, h]) => [name, [vec(x as number, 0.902 + (h as number) / 2, z as number), vec(w as number, h as number, w as number)]]),
-);
-
-function bowl({ scene, audio, puff, addTarget, addSpot, onIntent, say }: Deps) {
+function bowl({ scene, lamplight, audio, puff, addTarget, addSpot, onIntent, say }: Deps) {
   scene.updateMatrixWorld(true);
   const place = (name: string) => {
-    const it = scene.getObjectByName(name);
-    if (!it) return new THREE.Box3().setFromCenterAndSize(...STAND_IN[name]!);
-    return new THREE.Box3().setFromObject(it);
+    // Solid parts only: a soft shadow is wider than the thing that casts it.
+    const box = new THREE.Box3();
+    for (const part of scene.getObjectByName(name)!.children) if (!(part instanceof THREE.Mesh && part.material instanceof THREE.MeshBasicMaterial)) box.expandByObject(part);
+    return box;
   };
   const around = place('mixingbowl');
   const at = around.getCenter(vec(0, 0, 0));
@@ -50,10 +48,11 @@ function bowl({ scene, audio, puff, addTarget, addSpot, onIntent, say }: Deps) {
   const inside = picture(512, 512, bowlFrom([], false));
   const surface = new THREE.Mesh(
     new THREE.CircleGeometry(rim * 0.86, 48),
-    new THREE.MeshStandardMaterial({ map: inside.map, transparent: true, roughness: 0.6, emissive: 0xffffff, emissiveMap: inside.map, emissiveIntensity: 0.1 }),
+    new THREE.MeshStandardMaterial({ map: inside.map, transparent: true, roughness: 0.6, emissive: 0xffffff, emissiveMap: inside.map, emissiveIntensity: 0.015 }),
   );
   surface.rotation.x = -Math.PI / 2;
   surface.position.set(at.x, 0, at.z);
+  lamplight(surface);
   scene.add(surface);
 
   const full = () => state?.mixing.bowl.length === INGREDIENTS.length;
@@ -64,7 +63,7 @@ function bowl({ scene, audio, puff, addTarget, addSpot, onIntent, say }: Deps) {
   });
   addSpot(vec(at.x, around.max.y, at.z), rim * 2.3, rim * 2.3, vec(0, 1, 0.35).normalize());
   const hits = INGREDIENTS.map((what) => {
-    const area = place(`ingredient-${what}`);
+    const area = place(what === 'flour' || what === 'sugar' || what === 'milk' ? `measured-${what}` : `ingredient-${what}`);
     const size = area.getSize(vec(0, 0, 0));
     return addTarget(
       area.getCenter(vec(0, 0, 0)),
@@ -132,7 +131,7 @@ const ALBUM = vec(-0.3, 1.98, 2.49);
 const HEADING = ["Her birthday cake. She won't tell me what goes in when,", "so I'm collecting evidence."];
 const NOTES = ['Caught her again.', '"Put that camera down and pass me the spoon."', "She says I'm in the way. I am."];
 
-function snapshots({ puzzle, scene, room, audio, addTarget, addSpot, reads }: Deps) {
+function snapshots({ puzzle, scene, lamplight, room, audio, addTarget, addSpot, reads }: Deps) {
   const oak = oakFrom(room);
   const W = 0.84;
   const H = 0.47;
@@ -166,7 +165,7 @@ function snapshots({ puzzle, scene, room, audio, addTarget, addSpot, reads }: De
       const lines = [''];
       for (const word of words) {
         const longer = `${lines[lines.length - 1]} ${word}`.trim();
-        if (c.measureText(longer).width > 480) lines.push(word);
+        if (c.measureText(longer).width > 505) lines.push(word);
         else lines[lines.length - 1] = longer;
       }
       lines.forEach((line, k) => c.fillText(line, 0, 244 + k * 52 + (lines.length === 1 ? 24 : 0)));
@@ -177,11 +176,12 @@ function snapshots({ puzzle, scene, room, audio, addTarget, addSpot, reads }: De
   const g = new THREE.Group();
   g.position.copy(ALBUM);
   g.rotation.y = Math.PI;
-  const cream = warm(0xe9dcc0, 0.1, 0.9);
+  const cream = warm(0xe9dcc0, 0.015, 0.9);
   const cast = shadow(W + 0.04, H + 0.04, 0.03, 0.5);
   cast.position.set(0.006, -0.014, 0.0008);
-  g.add(cast, box(W, H, 0.006, [cream, cream, cream, cream, lit(map, 0.14), cream], 0, 0, 0.007));
+  g.add(cast, box(W, H, 0.006, [cream, cream, cream, cream, lit(map, 0.015), cream], 0, 0, 0.007));
   for (const k of [-1, 1]) g.add(planed(rounded(W + 0.04, 0.022, 0.022, 0.003, oak, 0, k * (H / 2 + 0.009), 0.011)), planed(rounded(0.022, H + 0.004, 0.0215, 0.003, oak, k * (W / 2 + 0.009), 0, 0.011)));
+  lamplight(g);
   scene.add(g);
   const face = ALBUM.clone().setZ(ALBUM.z - 0.02);
   addTarget(face, [W, H, 0.04], 'Look at the photos', reads('Grandma mixing', map));

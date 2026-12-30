@@ -4,6 +4,7 @@ import { MARKS, TIMER_MAX } from '../puzzles/oven';
 import type { CabinAudio } from './audio';
 import { HAND, dish, paper } from './ink';
 import { flat } from './level';
+import type { LampLight } from './materials';
 import { box, lit, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
@@ -17,6 +18,7 @@ interface Deps {
   scene: THREE.Scene;
   audio: CabinAudio;
   puff: THREE.Texture;
+  lamplight: LampLight;
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
   onIntent(intent: Intent): void;
@@ -171,19 +173,19 @@ export function createOven(deps: Deps) {
   return deps.role === 'kitchen' ? kitchen(deps) : living(deps);
 }
 
-/** On the tiles by the hob, over the pot. */
-const DIAL = vec(0.345, 1.29, -1.972);
+/** In the middle of the cooker's front, between the knobs. */
+const DIAL = vec(0, 0.827, -1.3705);
 const DOOR = vec(-0.2, 0.62, -1.33);
 
-function kitchen({ scene, audio, puff, addTarget, addSpot, onIntent, grab }: Deps) {
+function kitchen({ scene, audio, puff, lamplight, addTarget, addSpot, onIntent, grab }: Deps) {
   const role = 'kitchen';
   let state: GameState | null = null;
-  const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
-  const R = 0.088;
+  const brass = warm(0xa07a45, 0.008, 0.36, 0.85);
+  const R = 0.043;
   const dial = new THREE.Group();
   dial.position.copy(DIAL);
-  const back = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.008, R + 0.012, 0.022, 64), brass);
-  back.rotation.x = Math.PI / 2;
+  const ring = new THREE.Mesh(new THREE.LatheGeometry(([[0.6 * R, 0], [R + 0.008, 0], [R + 0.01, 0.006], [R + 0.004, 0.014], [R - 0.003, 0.013], [R - 0.004, 0.006]] as const).map(([x, y]) => new THREE.Vector2(x, y)), 64), brass);
+  ring.rotation.x = Math.PI / 2;
   const face = new THREE.Mesh(
     new THREE.CircleGeometry(R, 64),
     lit(
@@ -192,25 +194,23 @@ function kitchen({ scene, audio, puff, addTarget, addSpot, onIntent, grab }: Dep
         c.fillRect(0, 0, 512, 512);
         dialFace(c, 256, 256, 250, null);
       }),
-      0.1,
-      0.35,
+      0.015,
+      0.4,
     ),
   );
-  face.position.z = 0.0116;
+  face.position.z = 0.0065;
   const hand = new THREE.Group();
-  hand.position.z = 0.014;
-  const red = warm(0xa8321f, 0.14, 0.4);
-  hand.add(rounded(R * 0.62, 0.011, 0.007, 0.003, red, R * 0.27, 0, 0.004));
-  const cap = rod(0.017, 0.02, 0.016, brass, 0, 0, 0.007);
+  hand.position.z = 0.009;
+  hand.add(rounded(R * 0.7, 0.006, 0.004, 0.0018, warm(0x9a3520, 0.02, 0.4), R * 0.27, 0, 0.002));
+  const cap = rod(R * 0.13, R * 0.16, 0.008, brass, 0, 0, 0.003);
   cap.rotation.x = Math.PI / 2;
   hand.add(cap);
-  const pipe = rod(0.006, 0.006, 0.3, brass, 0, -R - 0.15, 0);
-  const cast = shadow(R * 1.9, R * 1.9, 0.02, 0.5);
-  cast.position.set(0.006, -0.01, -0.0105);
-  const pair = lamps(vec(0, R + 0.024, 0.004), 0.03);
-  dial.add(cast, pipe, back, face, hand, pair.group);
+  // The enamel plate behind it, with a small lamp on either side.
+  const pair = lamps(vec(0, 0.003, 0.004), 0.142);
+  dial.add(rounded(0.184, 0.046, 0.005, 0.002, brass, 0, 0.003, -0.002), rounded(0.176, 0.038, 0.005, 0.002, warm(0xefe6d3, 0.012, 0.25), 0, 0.003, -0.0012), ring, face, hand, pair.group);
   scene.add(dial);
-  addSpot(DIAL, 0.27, 0.27, 'south');
+  lamplight(dial);
+  addSpot(DIAL, 0.21, 0.15, 'south');
 
   // Click the right half to turn it on by one, the left half to turn it back.
   const turn = (by: number) => () => {

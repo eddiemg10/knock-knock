@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { OvenPuzzle, PhotosPuzzle, Role } from '../core/types';
-import { CHART, paper } from './ink';
+import { CHART } from './ink';
 import { chartPage, flat } from './level';
 import { dishesPage } from './oven';
-import { box, lit, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
+import { box, lit, shadow, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * Things that make the rooms lived in, each a quiet hint at a step to come.
@@ -27,7 +27,6 @@ const TURN = { south: 0, north: Math.PI, west: -Math.PI / 2, east: Math.PI / 2 }
 export function decorate({ role, oven, scene, addTarget, addSpot, reads, marks }: Deps) {
   let leaves = 0;
   const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1d1c1a, roughness: 0.6 });
   const china = warm(0xe9e2d2, role === 'kitchen' ? 0.035 : 0.12, 0.3);
 
   /** A sheet or board flat on a wall, with its shadow. Clicking it holds it up. */
@@ -63,7 +62,7 @@ export function decorate({ role, oven, scene, addTarget, addSpot, reads, marks }
     const cover = new THREE.Group();
     cover.name = 'cakedome';
     stand.add(cover);
-    stand.position.set(1.535, 0.902, -1.79);
+    stand.position.set(2.06, 1.555, -1.74); // out of the way on the fridge, until there is a cake
     stand.scale.setScalar(0.86);
     const lathe = (points: [number, number][], m: THREE.Material) => new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 56), m);
     stand.add(lathe([[0, 0], [0.062, 0], [0.066, 0.005], [0.03, 0.016], [0.015, 0.04], [0.018, 0.078], [0.05, 0.088], [0.142, 0.09], [0.15, 0.1], [0.147, 0.104], [0.138, 0.097], [0, 0.096]], china));
@@ -84,27 +83,6 @@ export function decorate({ role, oven, scene, addTarget, addSpot, reads, marks }
     stand.add(flat(shadow(0.12, 0.12, 0.018, 0.55), -0.233, 0.001, 0.002));
     scene.add(stand);
 
-    // An earlier try at the same trick: paper, browned by heat.
-    const scorched = texture(300, 220, (c) => {
-      paper(c, 300, 220, '#e6d3a8', 0.4);
-      const g = c.createRadialGradient(160, 110, 6, 160, 110, 105);
-      g.addColorStop(0, 'rgba(74,38,12,.9)');
-      g.addColorStop(0.45, 'rgba(120,68,24,.6)');
-      g.addColorStop(1, 'rgba(150,95,40,0)');
-      c.fillStyle = g;
-      c.fillRect(0, 0, 300, 220);
-    });
-    const trivet = new THREE.Group();
-    trivet.position.set(0.63, 0.902, -1.5);
-    trivet.rotation.y = -0.2;
-    for (const r of [0.082, 0.05]) trivet.add(flat(new THREE.Mesh(new THREE.TorusGeometry(r, 0.0042, 8, 48), dark), 0, 0.011, 0));
-    for (let i = 0; i < 3; i++) {
-      const bar2 = box(0.16, 0.005, 0.006, dark, 0, 0.011, 0);
-      bar2.rotation.y = (i * Math.PI) / 3;
-      trivet.add(bar2);
-    }
-    trivet.add(flat(new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.077), lit(scorched, 0.18)), 0.004, 0.017, 0.004, 0.25), flat(shadow(0.13, 0.13, 0.014, 0.5), 0.003, 0.001, 0.004));
-    scene.add(trivet);
     return;
   }
 }

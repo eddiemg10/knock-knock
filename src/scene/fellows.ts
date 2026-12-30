@@ -4,6 +4,7 @@ import { MISSING } from '../puzzles/fellows';
 import type { CabinAudio } from './audio';
 import { paper } from './ink';
 import { flat } from './level';
+import type { LampLight } from './materials';
 import { box, lit, oakFrom, planed, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
 
 /**
@@ -18,6 +19,7 @@ interface Deps {
   scene: THREE.Scene;
   room: THREE.Object3D;
   audio: CabinAudio;
+  lamplight: LampLight;
   puff: THREE.Texture;
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
@@ -169,12 +171,12 @@ const RACK = vec(-2.335, 1.5, 1.14);
 const JAR_R = 0.044;
 const PER_SHELF = 4;
 /** The mixing bowl on the worktop, where the pinch goes. */
-const BOWL = vec(1.36, 1.02, -1.55);
+const BOWL = vec(1.345, 1.0, -1.6);
 
-function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, say }: Deps) {
+function jars({ puzzle, scene, room, lamplight, audio, puff, addTarget, addSpot, onIntent, say }: Deps) {
   const oak = oakFrom(room);
-  const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
-  const china = warm(0xd9d2c0, 0.03, 0.35);
+  const brass = warm(0xa07a45, 0.008, 0.36, 0.85);
+  const china = warm(0xd9d2c0, 0.012, 0.35);
   const rack = new THREE.Group();
   rack.position.copy(RACK);
   rack.rotation.y = Math.PI / 2;
@@ -194,7 +196,7 @@ function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, 
   const profile = ([[0, 0], [0.04, 0], [JAR_R, 0.005], [JAR_R, 0.105], [0.038, 0.116], [0.034, 0.12], [0.034, 0.126]] as const).map(([x, y]) => new THREE.Vector2(x, y));
   const shape = new THREE.LatheGeometry(profile, 40);
   const label = new THREE.CylinderGeometry(JAR_R + 0.0006, JAR_R + 0.0006, 0.092, 24, 1, true, -1.08, 2.16);
-  const cork = warm(0x9a7348, 0.05, 0.9);
+  const cork = warm(0x9a7348, 0.01, 0.9);
   const all: Jar[] = puzzle.jars.map((fellow, index) => {
     const home = vec(((index % PER_SHELF) - (PER_SHELF - 1) / 2) * 0.168, SHELVES[Math.floor(index / PER_SHELF)]! + 0.009, 0.002);
     const group = new THREE.Group();
@@ -204,7 +206,7 @@ function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, 
     const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.033, 0.02, 32), cork);
     plug.position.y = 0.008;
     lid.add(plug);
-    group.add(new THREE.Mesh(shape, china), new THREE.Mesh(label, lit(portrait(fellow, 384, 384, 0.3), 0.06)).translateY(0.056), lid, flat(shadow(0.07, 0.07, 0.014, 0.6), 0, 0.001, 0));
+    group.add(new THREE.Mesh(shape, china), new THREE.Mesh(label, lit(portrait(fellow, 384, 384, 0.3), 0.015)).translateY(0.056), lid, flat(shadow(0.07, 0.07, 0.014, 0.6), 0, 0.001, 0));
     rack.add(group);
     const at = rack.localToWorld(home.clone().add(vec(0, 0.07, 0.01)));
     const hit = addTarget(at, [0.11, 0.15, 0.14], () => (state?.fellows.picked.includes(index) ? 'Put it back' : 'Take this one'), () => onIntent({ type: 'jar/pick', index }));
@@ -212,6 +214,7 @@ function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, 
     addSpot(at, 0.17, 0.17, 'east');
     return { group, lid, hit, home, out: 0, cheer: 0, refuse: 0 };
   });
+  lamplight(rack);
   // Close enough to see a whole shelf at once.
   for (const y of SHELVES) addSpot(rack.localToWorld(vec(0, y + 0.075, 0.05)), W * 0.95, 0.2, 'east');
 
@@ -284,7 +287,7 @@ function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, 
 /** The south wall, in the corner by the window. */
 const PICTURE = vec(-2.16, 1.52, 2.49);
 
-function party({ puzzle, scene, room, audio, addTarget, addSpot, reads }: Deps) {
+function party({ lamplight, puzzle, scene, room, audio, addTarget, addSpot, reads }: Deps) {
   const oak = oakFrom(room);
   const W = 0.78;
   const H = 0.5;
@@ -327,13 +330,14 @@ function party({ puzzle, scene, room, audio, addTarget, addSpot, reads }: Deps) 
   const frame = new THREE.Group();
   frame.position.copy(PICTURE);
   frame.rotation.y = Math.PI;
-  frame.add(new THREE.Mesh(new THREE.PlaneGeometry(W, H), lit(map, 0.14)).translateZ(0.012));
+  frame.add(new THREE.Mesh(new THREE.PlaneGeometry(W, H), lit(map, 0.015)).translateZ(0.012));
   const edge = 0.028;
   for (const y of [-1, 1]) frame.add(planed(rounded(W + edge * 2, edge, 0.024, 0.004, oak, 0, (y * (H + edge)) / 2, 0.012)));
   for (const x of [-1, 1]) frame.add(planed(rounded(edge, H, 0.024, 0.004, oak, (x * (W + edge)) / 2, 0, 0.012)));
   const cast = shadow(W + edge * 2, H + edge * 2, 0.025, 0.5);
   cast.position.set(0.01, -0.015, 0.001);
   frame.add(cast);
+  lamplight(frame);
   scene.add(frame);
   addTarget(PICTURE.clone().setZ(PICTURE.z - 0.02), [W, H, 0.04], 'Look at the party', reads('The party', map));
   addSpot(PICTURE.clone().setZ(PICTURE.z - 0.02), W * 1.04, H * 1.06, 'north');

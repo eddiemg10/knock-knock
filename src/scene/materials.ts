@@ -68,3 +68,57 @@ export function makeFlame(width: number, height: number, time: { value: number }
   mesh.frustumCulled = false;
   return mesh;
 }
+
+/**
+ * One lamp as a point: where it is, its colour, how soft it is close by, and whether it only shines down.
+ * Its group is the room's light group (see art/DIRECTION.md), so it goes on and off with the baked light.
+ */
+interface Lamp { group: string; at: readonly [number, number, number]; colour: readonly [number, number, number]; soft: number; down?: boolean }
+const LAMPS: Record<'kitchen' | 'living', readonly Lamp[]> = {
+  kitchen: [
+    { group: 'fan', at: [-0.325, 1.66, -1.74], colour: [0.42, 0.34, 0.23], soft: 0.08, down: true },
+    { group: 'fan', at: [0.325, 1.66, -1.74], colour: [0.42, 0.34, 0.23], soft: 0.08, down: true },
+    { group: 'lights', at: [-1, 1.7, 0.2], colour: [0.72, 0.57, 0.4], soft: 0.45 },
+    { group: 'lights', at: [0.6, 1.9, 1.2], colour: [0.72, 0.59, 0.44], soft: 0.4 },
+    { group: 'stove', at: [0, 0.98, -1.7], colour: [0.05, 0.022, 0.01], soft: 0.1 },
+    { group: 'base', at: [-1.03, 0.95, 0.17], colour: [0.16, 0.09, 0.045], soft: 0.15 },
+    { group: 'base', at: [-2.3, 1.9, -0.9], colour: [0.08, 0.11, 0.18], soft: 0.5 },
+  ],
+  living: [
+    { group: 'fire', at: [-0.5, 0.45, -2.15], colour: [1.5, 0.72, 0.3], soft: 0.5 },
+    { group: 'base', at: [-1.08, 0.62, -1.08], colour: [0.1, 0.055, 0.025], soft: 0.05 },
+    { group: 'base', at: [0.4, 2.1, 0.6], colour: [0.85, 0.72, 0.6], soft: 0.5 },
+    { group: 'base', at: [-2.7, 1.5, 0.1], colour: [0.35, 0.42, 0.6], soft: 0.5 },
+  ],
+};
+/** Lights everything under `root` that is not in the bake the way the room around it is lit. */
+export type LampLight = (root: THREE.Object3D) => void;
+export function lampLight(room: 'kitchen' | 'living', weights: Record<string, THREE.Vector3>): LampLight {
+  const lamps = LAMPS[room];
+  const uniform = { value: lamps.map((l) => weights[l.group] ?? new THREE.Vector3(1, 1, 1)) };
+  const n = (v: number) => v.toFixed(4);
+  const v3 = (v: readonly number[]) => `vec3(${v.map(n).join(',')})`;
+  const glsl = lamps
+    .map(({ at, colour, soft, down }, i) => `{ vec3 d=${v3(at)}-vLampW; float r=length(d); d/=r; sum+=lampWeight[${i}]*${v3(colour)}*${down ? 'smoothstep(.15,.9,d.y)*' : ''}max(0.,dot(nW,d)*.8+.2)/(r*r+${n(soft)}); }`)
+    .join('\n');
+  const done = new WeakSet<THREE.Material>();
+  return (root) =>
+    root.traverse((o) => {
+      const all = (o as THREE.Mesh).material;
+      for (const m of all ? (Array.isArray(all) ? all : [all]) : []) {
+        if (!(m instanceof THREE.MeshStandardMaterial) || done.has(m) || m.transparent && m.opacity < 1) continue;
+        done.add(m);
+        m.onBeforeCompile = (shader) => {
+          shader.uniforms.lampWeight = uniform;
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vLampW;')
+            .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 lampP=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nlampP=instanceMatrix*lampP;\n#endif\nvLampW=(modelMatrix*lampP).xyz;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\nvarying vec3 vLampW;\nuniform vec3 lampWeight[${lamps.length}];`)
+            .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n{ vec3 nW=inverseTransformDirection(geometryNormal,viewMatrix); vec3 sum=vec3(0.);\n${glsl}\nirradiance=irradiance*.35+sum*1.3; }`);
+        };
+        m.customProgramCacheKey = () => `lamps.${room}`;
+        m.needsUpdate = true;
+      }
+    });
+}

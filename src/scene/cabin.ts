@@ -16,7 +16,7 @@ import { CabinAudio } from './audio';
 import { makeOutside, trimWindowSides } from './outside';
 import { makeFingers, onTouchChange, usingTouch } from './touch';
 import { onSettings, settings, settingsPanel } from './settings';
-import { makeFlame, useLightmaps, type LightRig } from './materials';
+import { lampLight, makeFlame, useLightmaps, type LightRig } from './materials';
 import { createCupboard } from './cupboard';
 import { decorate } from './decor';
 import { createDesk } from './desk';
@@ -602,6 +602,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     };
     const burner = glow(gltf, 'stove.glow');
     const pilot = glow(gltf, 'stove.pilot');
+    const lamp = gltf.getObjectByName('stovepilot');
+    if (lamp) lamp.position.x += 0.112; // the oven's dial sits where it was baked
     const blades = gltf.getObjectByName('fanblades');
     const hands = ['clockhour', 'clockminute', 'clocksecond'].map((n) => gltf.getObjectByName(n));
     const old = gltf.getObjectByName('note');
@@ -658,7 +660,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
         const position = at[device];
         if (now) {
           if (device === 'radio') audio.startLoop('radio', 'radio_loop', { position, fade: 0.8 });
-          if (device === 'kettle') audio.startLoop('kettle', 'kettle_loop', { position });
+          if (device === 'kettle') audio.startLoop('kettle', 'kettle_loop', { position, gain: 0.35 });
           if (device === 'fridge') audio.startLoop('fridge', 'fridge_loop', { position, fade: 1.2 });
           if (device === 'fan') audio.startLoop('fan', 'fan_loop', { position, fade: 0.6 });
           if (device === 'toaster') audio.startLoop('toaster', 'toaster_loop', { position });
@@ -766,7 +768,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
         if (hour) hour.rotation.z = (-((date.getHours() % 12) + date.getMinutes() / 60) / 12) * Math.PI * 2;
         if (date.getSeconds() !== lastSecond) {
           lastSecond = date.getSeconds();
-          audio.play('clock_tick', { position: vec(1.13, 1.9, -1.98), gain: 0.3 * settings.ambience });
+          audio.play('clock_tick', { position: vec(1.02, 1.985, -1.98), gain: 0.3 * settings.ambience });
         }
       },
     };
@@ -1004,16 +1006,17 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     if (disposed) return;
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
     const holding = () => level?.holding() ?? null;
+    const lamplight = lampLight(role, light);
     decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, reads, marks: state.photos.puzzle.marks });
-    const cupboard = role === 'kitchen' ? createCupboard({ scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent }, state) : null;
+    const cupboard = role === 'kitchen' ? createCupboard({ lamplight, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent }, state) : null;
     const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
     const ending = createEnding({ role, scene, audio, puff: puff(), time, addTarget, addSpot, onIntent, grab, holding, setDown: () => level?.setDown(), reads, ...(desk ? { frame: desk.lastFrame } : {}) }, state);
-    level = createLevel({ role, cakeReady: ending.ready, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, reads, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook, candles: ending.candleHome! } : {} }, state);
+    level = createLevel({ lamplight, role, cakeReady: ending.ready, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, reads, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook, candles: ending.candleHome! } : {} }, state);
     for (const part of [cupboard, desk, ending]) if (part) parts.push(part);
     parts.push(
-      createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
-      createOven({ role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, grab }),
-      createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
+      createMixing({ lamplight, role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
+      createOven({ lamplight, role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, grab }),
+      createFellows({ lamplight, role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
     );
     opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => holding() === 'key' });
     if (muted) opening.setMuted(true);
