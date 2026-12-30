@@ -66,7 +66,7 @@ export const HINTS: Record<HintTopic, TopicHints> = {
   'cups/scales': topic([4, 8, 12], [
     '“Weigh one cup against my roses first, dear.”',
     'One scale has a single cup against roses only. Start there.',
-    'The recipe counts in rose cups. Fill each bowl with cups that add up to its number.',
+    'Each bowl needs cups that add up to its number. The same cup twice is fine.',
   ]),
   mixing: topic([4, 7, 10], [
     '“He took a picture whenever I’d forgotten he was there.”',

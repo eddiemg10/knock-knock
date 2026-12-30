@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from 'vitest';
 import { PROTOCOL, guestSession, hostSession, newHostSave as freshSave, spectatorSession, type HostSave, type Newcomer, type SessionEvents, type SpectatorEvents, type Status, type Visitor } from '../src/core/session';
-import type { GameState, Pose, Role, Seen } from '../src/core/types';
+import type { ArmPose, GameState, Pose, Role, Seen } from '../src/core/types';
 import { loopbackPair, loopbackRoom, type Transport } from '../src/net/transport';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
@@ -14,7 +14,7 @@ const stranger = (token: string): Newcomer => ({ token, name: token, known: fals
 const newHostSave: typeof freshSave = (...args) => ({ ...freshSave(...args), guest: { token: 'g', name: 'g' } });
 
 function recorder() {
-  const seen = { states: [] as GameState[], initial: [] as boolean[], status: [] as Status[], save: null as HostSave | null, visitors: [] as Visitor[], watched: [] as (string | null)[], voices: [] as (MediaStream | null)[], said: [] as string[] };
+  const seen = { states: [] as GameState[], initial: [] as boolean[], status: [] as Status[], save: null as HostSave | null, visitors: [] as Visitor[], watched: [] as (string | null)[], voices: [] as (MediaStream | null)[], said: [] as string[], arms: [] as ArmPose[] };
   const events: SessionEvents = {
     onState: (state, initial) => void (seen.states.push(state), seen.initial.push(initial)),
     onStatus: (status) => void seen.status.push(status),
@@ -22,6 +22,7 @@ function recorder() {
     onWatched: (name) => void seen.watched.push(name),
     onVoice: (stream) => void seen.voices.push(stream),
     onSay: (text) => void seen.said.push(text),
+    onArm: (arm) => void seen.arms.push(arm),
     onSave: (save) => void (seen.save = save),
   };
   return { seen, events };
@@ -90,12 +91,13 @@ test('the host trips an overloaded main after a second, and the guest sees it', 
 });
 
 function spectator() {
-  const seen = { states: [] as GameState[], status: [] as Status[], cast: [] as [Record<Role, boolean>, Partial<Record<Role, string>>][], poses: [] as [Role, Pose][], sees: {} as Partial<Record<Role, Seen>>, voices: {} as Partial<Record<Role, MediaStream | null>>, said: [] as string[] };
+  const seen = { states: [] as GameState[], status: [] as Status[], cast: [] as [Record<Role, boolean>, Partial<Record<Role, string>>][], poses: [] as [Role, Pose][], arms: [] as ArmPose[], sees: {} as Partial<Record<Role, Seen>>, voices: {} as Partial<Record<Role, MediaStream | null>>, said: [] as string[] };
   const events: SpectatorEvents = {
     onState: (state) => void seen.states.push(state),
     onStatus: (status) => void seen.status.push(status),
     onCast: (here, names) => void seen.cast.push([here, names]),
     onPose: (role, _, pose) => void seen.poses.push([role, pose]),
+    onArm: (arm) => void seen.arms.push(arm),
     onSeen: (role, what) => void (seen.sees[role] = what),
     onVoice: (role, stream) => void (seen.voices[role] = stream),
     onSaid: (role, text) => void seen.said.push(`${role}: ${text}`),
@@ -214,6 +216,12 @@ test('a spectator waits for a yes, then sees and hears both players', async () =
   expect(s.seen.poses).toEqual([['living', pose(3)], ['kitchen', pose(4)]]);
   expect(s.seen.sees.kitchen).toEqual({ paper: 'note' });
   expect(s.seen.said).toEqual(['living: hello', 'kitchen: hi']);
+
+  // Only the living room has the arm's handle.
+  host.sendArm({ x: 0.5, y: -0.25, icing: true });
+  guest.sendArm({ x: 0, y: 0, icing: false });
+  await settle();
+  expect([h.seen.arms, g.seen.arms, s.seen.arms]).toEqual([[], [{ x: 0.5, y: -0.25, icing: true }], [{ x: 0.5, y: -0.25, icing: true }]]);
 });
 
 test('a spectator cannot act, speak, or be heard, and there is only one', async () => {

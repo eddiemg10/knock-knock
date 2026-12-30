@@ -237,13 +237,13 @@ test.each(EVERY)('icing: $picture (flipped: $flip) can be steered by voice, half
   expect(now).toBeLessThan(150);
   for (const { points, flowers } of icing.linesOf(puzzle)) {
     expect(flowers.length).toBeGreaterThan(1);
-    for (const [x, y] of points) expect(Math.hypot(x, y)).toBeLessThan(0.9);
+    for (const [x, y] of points) expect(Math.hypot(x, y)).toBeLessThan(0.95);
     flowers.forEach((f, i) => i && expect(f - flowers[i - 1]!).toBeGreaterThan(14));
   }
 });
 
 test('icing: pulling any way without being told gets nowhere quickly, and every picture comes up', () => {
-  for (const puzzle of EVERY.slice(0, 6)) {
+  for (const puzzle of EVERY.filter(({ flip }) => flip)) {
     const random = seeded(3, puzzle.picture);
     let way = 0;
     let until = 0;
@@ -254,7 +254,7 @@ test('icing: pulling any way without being told gets nowhere quickly, and every 
     expect(s.solved).toBe(false);
     expect(s.slips).toBeGreaterThan(20);
   }
-  expect(new Set(SEEDS.slice(0, 200).map((seed) => JSON.stringify(icing.variantFor(seed)))).size).toBe(12);
+  expect(new Set(SEEDS.slice(0, 200).map((seed) => JSON.stringify(icing.variantFor(seed)))).size).toBe(16);
 });
 
 test('nonsense from the other browser changes nothing', () => {

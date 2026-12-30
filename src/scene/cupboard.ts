@@ -43,6 +43,7 @@ const THOUGHTS = {
   wrong: "Hmm, that doesn't seem right.",
   right: 'Oh, that smells good.',
   hand: "I'd need a cup for that.",
+  again: 'I can use the same cup as often as I like.',
   full: "It won't take any more.",
   rose: "Cracked right through. It won't hold a thing.",
 } as const;
@@ -274,6 +275,7 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
       if (chosen && state.cups.bowls[dry].length < MAX_SCOOPS) {
         onIntent({ type: 'cups/scoop', into: dry, cup: chosen });
         pour = { from: chosen, into: dry, t: 0 };
+        if (DRY.every((each) => !state.cups.bowls[each].length)) say(THOUGHTS.again);
         chosen = null;
       } else if (chosen) say(THOUGHTS.full);
       else if (state.cups.bowls[dry].length) onIntent({ type: 'cups/back', from: dry });
