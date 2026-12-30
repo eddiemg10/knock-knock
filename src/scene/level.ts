@@ -100,7 +100,7 @@ export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amoun
   title.forEach((row, k) => c.fillText(row, W / 2, (title.length > 1 ? 110 : 146) + k * 76));
   // The amounts need more room than the other steps.
   const TOP = 214;
-  const tall = (i: number) => (i === 1 ? 1.65 : 1);
+  const tall = (i: number) => (i === 1 ? 1.9 : 1);
   const unit = (H - 40 - TOP) / CARD_WRITING.lines.reduce((sum, _, i) => sum + tall(i), 0);
   let y = TOP;
   CARD_WRITING.lines.forEach((text, i) => {
@@ -136,7 +136,7 @@ export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amoun
         c.fillText(rows[0]!, 168, y + 56);
         // One rose cup for every cupful, with a gap after each five.
         DRY.forEach((dry, k) => {
-          const base = y + 112 + k * 50;
+          const base = y + 108 + k * 46;
           dryGoods(c, dry, 186, base, 42);
           for (let n = 0; n < amounts[dry]; n++) roseCup(c, 216 + n * 29.5 + Math.floor(n / 5) * 9, base - 31, 28);
         });

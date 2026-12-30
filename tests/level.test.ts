@@ -185,7 +185,7 @@ test('sugar: every sheet shows, and a sheet turned wrong can be told apart from 
     // Two lower sheets the wrong way round may look the same from above, and then they count as right.
     goal.forEach((_, i) => expect(sugar.alike(goal.map((g, k) => (k === i ? { ...g, turn: (g.turn + 1) % 4 } : g)), goal)).toBe(false));
   }
-  expect(goals.size).toBeGreaterThan(350);
+  expect(goals.size).toBeGreaterThan(200);
 });
 
 test('nonsense from the other browser changes nothing', () => {

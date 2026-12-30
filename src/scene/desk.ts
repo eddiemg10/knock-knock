@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { GameState, Intent } from '../core/types';
-import { ANIMALS } from '../puzzles/card';
 import type { CabinAudio } from './audio';
-import { birthdayPhoto, paper, scalesPage } from './ink';
+import { paper, scalesPage } from './ink';
 import { flat } from './level';
+import { birthdayPhoto } from './pictures';
 import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /** The living room's writing desk, with granny's scales in its drawer, and the birthday photos over it. */
@@ -124,7 +124,8 @@ export function createDesk({ scene, room, audio, addTarget, addSpot, onIntent, r
   const mount = warm(0xe9dcc0, 0.1, 0.9);
   const frames = Array.from({ length: 7 }, (_, i) => {
     const photo = first.photos.puzzle.photos[i];
-    const map = photo ? texture(640, 1000, (c) => birthdayPhoto(c, ANIMALS, photo.child, photo.reaches, photo.cake)) : texture(64, 100, (c) => paper(c, 64, 100, '#cdbb96', 0.3));
+    const map = photo ? texture(640, 1000, (c) => paper(c, 640, 1000, '#f4ecd9', 0.1)) : texture(64, 100, (c) => paper(c, 64, 100, '#cdbb96', 0.3));
+    if (photo) birthdayPhoto(map, photo.child, photo.reaches, photo.cake);
     const group = new THREE.Group();
     // Looking south, left is east.
     const at = vec(ROW.x + (3 - i) * ROW.step, ROW.y + Math.sin(i * 2.4) * 0.004, ROW.z);
