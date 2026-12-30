@@ -936,6 +936,24 @@ async function main() {
     await liftFirstTime(solo.page, solo.page);
     const { ids } = await flip(solo.page, solo.page, 3);
     await solve(solo.page, solo.page);
+    // The list of steps goes forwards to the very end and back again.
+    const jump = async (name) => {
+      await solo.page.keyboard.press('j');
+      await solo.page.getByRole('button', { name, exact: true }).click();
+      await solo.page.locator('.steps [aria-current]', { hasText: name }).waitFor({ state: 'attached' });
+      assert.equal(await solo.page.locator('.debug-scene').count(), 2);
+    };
+    const inRoom = (role, what) => scene(solo.page, role).locator(what).click();
+    await jump('Candles');
+    await inRoom('kitchen', '[data-slide="candles"]');
+    await inRoom('living', '[data-level="light"]');
+    await inRoom('living', '[data-slide="candles"]');
+    await inRoom('living', '[data-level="blow"]');
+    await inRoom('kitchen', '[data-level="blow"]');
+    await solo.page.locator('.debug-scene[data-role="living"][data-won="true"]').waitFor();
+    await jump('Breakers');
+    await liftFirstTime(solo.page, solo.page);
+    await solve(solo.page, solo.page);
     await solo.context.close();
     return `changed: ${ids.join(', ')}`;
   });
