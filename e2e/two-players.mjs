@@ -394,7 +394,7 @@ async function level(browser, base) {
     await press(living, 'desk');
     await lvl(living, 'scales').waitFor();
   });
-  await step('22 the cups: a wrong go empties the bowls, the right one opens the pages', async () => {
+  await step('22 the cups: a wrong go keeps the scoops, they come out one by one, the right one opens the pages', async () => {
     const scales = (await lvl(living, 'scales').textContent()).replace('Scales: ', '').split('; ').map((row) => row.split(' = ').map((side) => side.split(' ')));
     const card = await kitchen.locator('[data-card]').textContent();
     const amounts = Object.fromEntries(['flour', 'sugar', 'milk'].map((dry) => [dry, Number(new RegExp(`${dry} (\\d+)`).exec(card)[1])]));
@@ -412,7 +412,9 @@ async function level(browser, base) {
     for (const into of Object.keys(amounts)) await scoop(into, ['blue', 'blue']);
     await press(kitchen, 'cups-try');
     await lvl(kitchen, 'cups-try').filter({ hasText: 'puff of flour' }).waitFor();
-    await lvl(kitchen, 'bowl-flour').filter({ hasText: 'empty' }).waitFor();
+    await lvl(kitchen, 'bowl-flour').filter({ hasText: 'blue blue' }).waitFor();
+    for (const into of Object.keys(amounts)) for (let i = 0; i < 2; i++) await press(kitchen, `back-${into}`);
+    for (const into of Object.keys(amounts)) await lvl(kitchen, `bowl-${into}`).filter({ hasText: 'empty' }).waitFor();
     for (const [into, amount] of Object.entries(amounts)) await scoop(into, only(pairs.filter(([x, y]) => cups[x] + cups[y] === amount), into));
     await press(kitchen, 'cups-try');
     await lvl(kitchen, 'mix').waitFor();
@@ -946,7 +948,7 @@ async function main() {
     assert.ok(await bar(a.page).isHidden(), 'not over yet');
     await heat(flames.slice(2));
     await Promise.all([a, b].map(({ page }) => page.locator('.debug-scene[data-revealed="true"]').waitFor()));
-    await ink('Measure with my cups');
+    await ink('Measure with my rose cup');
     return `flames ${flames.map((n) => n + 1).join('')}`;
   });
 

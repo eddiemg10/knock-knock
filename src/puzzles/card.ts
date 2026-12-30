@@ -18,7 +18,7 @@ export const CARD_WRITING = {
   /** Browned into the card by the right heat, top to bottom. */
   lines: [
     'The cupboard opens for the children.',
-    'Measure with my cups.',
+    'Measure with my rose cup.',
     'Mix it the way I always did.',
     'And a pinch of whoever isn\'t at the table.',
     'In after the news, out before the play.',

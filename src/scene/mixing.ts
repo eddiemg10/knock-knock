@@ -103,7 +103,7 @@ function bowl({ scene, lamplight, audio, puff, addTarget, addSpot, onIntent, say
         else {
           burst = 1;
           audio.play('paper_put', { position: at, gain: 1.3, rate: 0.6 });
-          say('Hmm. Hers never looked like that.');
+          say("Hmm, that doesn't seem right.");
         }
       } else if (mixing.bowl.length !== last.mixing.bowl.length) audio.play(mixing.bowl.length > last.mixing.bowl.length ? 'paper_pick' : 'paper_put', { position: at, rate: 1.3 });
     },

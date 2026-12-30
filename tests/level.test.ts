@@ -202,3 +202,17 @@ test('nonsense from the other browser changes nothing', () => {
   ] as unknown as [Role, Intent][];
   for (const [role, intent] of bad) expect(act(s, role, intent)).toBe(s);
 });
+
+test('cups: a wrong mix keeps the scoops, and they come out one at a time, last in first out', () => {
+  let s = cups.initial({ ...cups.variantFor(1), holds: { blue: 2, striped: 4, gold: 6, dotted: 7 }, amounts: { flour: 8, sugar: 4, milk: 13 } });
+  for (const [into, cup] of [['flour', 'blue'], ['flour', 'dotted'], ['sugar', 'striped'], ['milk', 'gold'], ['milk', 'dotted']] as const) s = cups.scoop(s, into, cup);
+  s = cups.tryAmounts(s);
+  expect([s.solved, s.tries]).toEqual([false, 1]);
+  expect(s.bowls).toEqual({ flour: ['blue', 'dotted'], sugar: ['striped'], milk: ['gold', 'dotted'] });
+  s = cups.takeBack(s, 'flour');
+  expect(s.bowls).toEqual({ flour: ['blue'], sugar: ['striped'], milk: ['gold', 'dotted'] });
+  s = cups.tryAmounts(cups.scoop(s, 'flour', 'gold'));
+  expect(s.solved).toBe(true);
+  expect(cups.takeBack(s, 'milk')).toBe(s);
+  expect(cups.takeBack(cups.initial(s.puzzle), 'milk').bowls.milk).toEqual([]);
+});

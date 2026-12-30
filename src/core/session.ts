@@ -202,8 +202,8 @@ function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fe
       return 'unlock desk';
     case 'cups/scoop':
       return `${intent.into} + ${intent.cup}`;
-    case 'cups/empty':
-      return 'tip the bowls out';
+    case 'cups/back':
+      return `${intent.from} - one scoop`;
     case 'cups/try':
       return `amounts ${cups.solved ? 'RIGHT' : 'wrong'}`;
     case 'bowl/put':

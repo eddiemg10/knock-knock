@@ -204,3 +204,16 @@ h1 { font: 400 clamp(3.1rem, 10.5cqmin, 7rem)/1 var(--display); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; transition-delay: 0s !important; }
 }
+
+/* --- hints beside a page ------------------------------------------------------ */
+/* The page moves over, and the hints sit next to it: neither covers the other. */
+.cabin-paper { transition: padding .5s var(--ease), display .3s allow-discrete, opacity .3s; }
+.game:has(.cabin.reading) .hint-card { right: calc(clamp(.6rem, 2.2cqw, 1.6rem) + 62px + env(safe-area-inset-right)); left: 66%; bottom: auto; top: 50%; transform: translateY(-50%); max-width: 26rem; justify-items: start; text-align: left; }
+.game:has(.cabin.reading) .hint-card :is(.hint-ask, .acts) { justify-items: start; justify-content: flex-start; }
+.game:has(.cabin.reading) .hint-card::before { display: none; }
+.game:has(.cabin.reading):has(.hint-card:not([hidden])) .cabin-paper { padding-right: 36%; }
+@container (max-width: 760px) {
+  .game:has(.cabin.reading) .hint-card { left: 1.4rem; right: 1.4rem; top: calc(1rem + env(safe-area-inset-top)); transform: none; max-width: none; max-height: 40cqh; overflow: auto; gap: .5rem; font-size: 1.05rem; }
+  .game:has(.cabin.reading):has(.hint-card:not([hidden])) .cabin-paper { padding: calc(42cqh + 1rem) 1rem 4.2rem; }
+  .game:has(.cabin.reading):has(.hint-card:not([hidden])) .cabin-page { max-height: calc(58cqh - 6rem); }
+}

@@ -76,13 +76,14 @@ export function scoop(state: CupsState, into: Dry, cup: Cup): CupsState {
   if (state.solved || !DRY.includes(into) || !CUPS.includes(cup) || state.bowls[into].length >= MAX_SCOOPS) return state;
   return { ...state, bowls: { ...state.bowls, [into]: [...state.bowls[into], cup] } };
 }
-export const tipOut = (state: CupsState): CupsState =>
-  state.solved || DRY.every((dry) => !state.bowls[dry].length) ? state : { ...state, bowls: empty() };
+/** Takes the last scoop out of one bowl again. */
+export const takeBack = (state: CupsState, from: Dry): CupsState =>
+  state.solved || !DRY.includes(from) || !state.bowls[from].length ? state : { ...state, bowls: { ...state.bowls, [from]: state.bowls[from].slice(0, -1) } };
 
-/** Nothing happens until every bowl has something in it. A wrong try empties them all. */
+/** Nothing happens until every bowl has something in it. A wrong try leaves the bowls as they are, to be put right. */
 export function tryAmounts(state: CupsState): CupsState {
   const { bowls, puzzle } = state;
   if (state.solved || DRY.some((dry) => !bowls[dry].length)) return state;
   const right = DRY.every((dry) => bowls[dry].reduce((sum, cup) => sum + puzzle.holds[cup], 0) === puzzle.amounts[dry]);
-  return right ? { ...state, tries: state.tries + 1, solved: true } : { ...state, tries: state.tries + 1, bowls: empty() };
+  return { ...state, tries: state.tries + 1, solved: right };
 }

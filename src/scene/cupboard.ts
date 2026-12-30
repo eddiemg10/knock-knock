@@ -15,6 +15,8 @@ import { box, frame, lit, oakFrom, planed, rod, rounded, shadow, texture, warm, 
  * what is in it: granny's cups, to measure into the bowls on the worktop underneath.
  */
 interface Deps {
+  /** A line of the player's own thoughts. */
+  say(text: string): void;
   scene: THREE.Scene;
   room: THREE.Object3D;
   audio: CabinAudio;
@@ -34,6 +36,16 @@ const AT = vec(1.02, 1.375, -1.998);
 const RAIL = 0.108;
 const DOOR = { h: H - RAIL - 0.006, y: RAIL + 0.004, rail: 0.032 };
 const CARD = 0.068;
+/** What the player thinks when something cannot be done. It never says which bowl is wrong. */
+const THOUGHTS = {
+  nothing: 'Nothing to mix yet.',
+  missing: "Something's still missing.",
+  wrong: "Hmm, that doesn't seem right.",
+  right: 'Oh, that smells good.',
+  hand: "I'd need a cup for that.",
+  full: "It won't take any more.",
+  rose: "Cracked right through. It won't hold a thing.",
+} as const;
 const TOP = 0.902;
 const BOWL: Record<Dry, THREE.Vector3> = { flour: vec(0.82, TOP, -1.545), sugar: vec(0.98, TOP, -1.545), milk: vec(1.14, TOP, -1.545) };
 const MIXING = vec(1.345, TOP, -1.6);
@@ -44,7 +56,7 @@ const lathe = (points: [number, number][], m: THREE.Material, from = 0, sweep = 
 /** A bowl looks full after two scoops, and only creeps up after that. */
 const heaped = (scoops: number) => (scoops <= 2 ? scoops : 2 + (scoops - 2) * 0.1);
 
-export function createCupboard({ scene, room, audio, puff, lamplight, addTarget, addSpot, onIntent }: Deps, first: GameState) {
+export function createCupboard({ scene, room, audio, puff, lamplight, addTarget, addSpot, onIntent, say }: Deps, first: GameState) {
   const brass = warm(0xa07a45, 0.008, 0.36, 0.85);
   const green = warm(0x3a5145, 0.012, 0.5);
   const inside = warm(0xc9b795, 0.012, 0.85);
@@ -195,7 +207,23 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
   const table = new THREE.Group();
   scene.add(table);
   let chosen: Cup | null = null;
-  const bowls = {} as Record<Dry, { heap: THREE.Mesh; level: number; hit: THREE.Object3D }>;
+  /** `tally` shows the cups that went in, small, above the bowl: while it is pointed at and for a moment after a change. */
+  const bowls = {} as Record<Dry, { heap: THREE.Mesh; level: number; hit: THREE.Object3D; tally: THREE.Group; shows: number }>;
+  const TALLY = 0.3;
+  const count = (dry: Dry, list: readonly Cup[]) => {
+    const { tally } = bowls[dry];
+    tally.clear();
+    if (!list.length) return;
+    tally.add(
+      ...list.map((cup, i) => {
+        const small = cups[cup].model.clone();
+        small.rotation.set(0, -0.5, 0);
+        small.scale.setScalar(TALLY);
+        small.position.set((i - (list.length - 1) / 2) * 0.034, 0, 0);
+        return small;
+      }),
+    );
+  };
   const HEAP: Record<Dry, THREE.Material> = { flour: warm(0xf3ead9, 0.015, 1), sugar: warm(0xffffff, 0.02, 0.35), milk: warm(0xfdfaf0, 0.015, 0.12) };
   /** What it is poured from, just behind its bowl. */
   const glass = new THREE.MeshStandardMaterial({ color: 0xe6eef0, roughness: 0.06, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
@@ -242,16 +270,23 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
     heap.visible = false;
     table.add(g, jarOf(dry));
     g.add(heap);
-    const hit = addTarget(BOWL[dry].clone().add(vec(0, 0.045, 0.02)), [0.152, 0.1, 0.17], () => (chosen ? 'Pour it in' : 'Tip them all out'), () => {
+    const hit = addTarget(BOWL[dry].clone().add(vec(0, 0.045, 0.02)), [0.152, 0.1, 0.17], () => (chosen ? 'Pour it in' : 'Take a scoop back'), () => {
       if (chosen && state.cups.bowls[dry].length < MAX_SCOOPS) {
         onIntent({ type: 'cups/scoop', into: dry, cup: chosen });
         pour = { from: chosen, into: dry, t: 0 };
         chosen = null;
-      } else if (!chosen && DRY.some((d) => state.cups.bowls[d].length)) onIntent({ type: 'cups/empty' });
+      } else if (chosen) say(THOUGHTS.full);
+      else if (state.cups.bowls[dry].length) onIntent({ type: 'cups/back', from: dry });
+      else say(THOUGHTS.hand);
     });
-    bowls[dry] = { heap, level: 0, hit };
+    const tally = new THREE.Group();
+    tally.position.copy(BOWL[dry]).add(vec(0, 0.115, 0));
+    table.add(tally);
+    bowls[dry] = { heap, level: 0, hit, tally, shows: 0 };
   }
   let pour: { from: Cup; into: Dry; t: number } | null = null;
+  /** A scoop on its way back: its cup dips into the bowl and goes home. */
+  let back: { cup: Cup; from: Dry; t: number } | null = null;
 
   // --- the mixing bowl: everything goes in at once, or not at all ---
   const big = new THREE.Group();
@@ -270,11 +305,18 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
   table.add(big, ingredients());
   lamplight(table);
   const bigHit = addTarget(MIXING.clone().add(vec(0, 0.07, 0)), [0.24, 0.16, 0.22], 'Mix them together', () => {
-    if (DRY.every((dry) => state.cups.bowls[dry].length > 0)) onIntent({ type: 'cups/try' });
-    else audio.play('switch_off', { position: MIXING, gain: 0.4, rate: 1.6 });
+    const filled = DRY.filter((dry) => state.cups.bowls[dry].length > 0).length;
+    if (filled === DRY.length) onIntent({ type: 'cups/try' });
+    else {
+      audio.play('switch_off', { position: MIXING, gain: 0.4, rate: 1.6 });
+      say(filled ? THOUGHTS.missing : THOUGHTS.nothing);
+    }
     stir = 1;
   });
   let stir = 0;
+  /** After a wrong try, until the bowls change again. */
+  let visited = false;
+  const roseHit = addTarget(AT.clone().add(vec(-0.27, 0.235, 0.09)), [0.14, 0.1, 0.13], 'Look at it', () => say(THOUGHTS.rose));
 
   // --- a wrong try: a puff of flour, and somebody small walks through it ---
   const cloud = Array.from({ length: 9 }, (_, i) => {
@@ -315,8 +357,9 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
     live(catchHit, card.revealed && !photos.open);
     const measuring = photos.open && !c.solved;
     for (const cup of CUPS) live(cups[cup].hit, measuring && openAt > 0.6);
-    for (const dry of DRY) live(bowls[dry].hit, measuring && (chosen !== null || DRY.some((d) => c.bowls[d].length > 0)));
+    for (const dry of DRY) live(bowls[dry].hit, measuring);
     live(bigHit, measuring);
+    live(roseHit, measuring && openAt > 0.6);
     work.off = !measuring;
     wheelsSpot.off = measuring;
   };
@@ -344,17 +387,26 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
           rattle = 1;
           audio.play('switch_off', { position: AT, gain: 0.7, rate: 0.8 });
         }
+        for (const dry of DRY) if (next.cups.bowls[dry].length !== last.cups.bowls[dry].length) {
+          bowls[dry].shows = 2.2;
+          visited = false;
+          if (next.cups.bowls[dry].length < last.cups.bowls[dry].length) back = { cup: last.cups.bowls[dry].at(-1)!, from: dry, t: 0 };
+        }
         const scoops = (s: CupsState) => DRY.reduce((n, dry) => n + s.bowls[dry].length, 0);
         if (next.cups.solved && !last.cups.solved) {
           audio.play('solved');
+          say(THOUGHTS.right);
           stir = 1;
         } else if (next.cups.tries > last.cups.tries) {
           burst = 1;
           stir = 1;
+          visited = true;
+          say(THOUGHTS.wrong);
           audio.play('paper_put', { position: MIXING, gain: 1.4, rate: 0.6 });
         } else if (scoops(next.cups) > scoops(last.cups)) audio.play('paper_pick', { position: BOWL.sugar, gain: 0.7, rate: 1.5 });
         else if (scoops(next.cups) < scoops(last.cups)) audio.play('paper_put', { position: BOWL.sugar, rate: 0.8 });
       }
+      for (const dry of DRY) if (bowls[dry].tally.children.length !== next.cups.bowls[dry].length || !last) count(dry, next.cups.bowls[dry]);
       if (next.cups.solved) chosen = null;
       table.visible = !next.oven.baking;
       reach();
@@ -374,6 +426,10 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
         pour.t += dt * 1.15;
         if (pour.t >= 1) pour = null;
       }
+      if (back) {
+        back.t += dt * 1.6;
+        if (back.t >= 1) back = null;
+      }
       for (const which of CUPS) {
         const { model, home } = cups[which];
         const goal = home.clone();
@@ -381,6 +437,9 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
         if (pour?.from === which) {
           goal.copy(BOWL[pour.into]).sub(AT).add(vec(-0.05, 0.13, 0.02));
           tip = -1.9 * Math.min(1, Math.max(0, pour.t * 2.4 - 0.7)) * (pour.t > 0.85 ? (1 - pour.t) / 0.15 : 1);
+        } else if (back?.cup === which) {
+          goal.copy(BOWL[back.from]).sub(AT).add(vec(-0.03, 0.09, 0.02));
+          tip = -1.1 * Math.max(0, 1 - back.t * 1.6);
         } else if (chosen === which) goal.add(vec(0, 0.012 + Math.sin(now * 2.4) * 0.004, 0.27));
         model.position.set(to(model.position.x, goal.x, 9, dt), to(model.position.y, goal.y, 9, dt), to(model.position.z, goal.z, 9, dt));
         model.rotation.z = to(model.rotation.z, tip, 12, dt);
@@ -389,6 +448,10 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
         const b = bowls[dry];
         b.level = to(b.level, state.mixing.solved || state.mixing.bowl.includes(dry) ? 0 : heaped(state.cups.bowls[dry].length), 4, dt);
         b.heap.visible = b.level > 0.03;
+        b.shows = b.hit.userData.pointed ? Math.max(b.shows, 0.4) : Math.max(0, b.shows - dt);
+        const size = to(b.tally.scale.x, b.shows > 0 && !state.cups.solved ? 1 : 0.001, 12, dt);
+        b.tally.scale.setScalar(size);
+        b.tally.visible = size > 0.02;
         const r = 0.62 + b.level * 0.18;
         b.heap.scale.set(r, dry === 'milk' ? 1 : 0.5 + b.level * 0.4, r);
         b.heap.position.y = 0.014 + b.level * 0.019;
@@ -404,7 +467,7 @@ export function createCupboard({ scene, room, audio, puff, lamplight, addTarget,
       }
       const print = paw.material as THREE.MeshBasicMaterial;
       // Turns up as the flour settles, and is wiped away by the next scoop.
-      const shown = state.cups.tries > 0 && !state.cups.solved && DRY.every((dry) => !state.cups.bowls[dry].length) && burst < 0.5;
+      const shown = visited && !state.cups.solved && burst < 0.5;
       print.opacity = to(print.opacity, shown ? 0.6 : 0, 3, dt);
       reach();
     },

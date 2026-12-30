@@ -60,7 +60,7 @@
 /* Nothing covers what is being read. */
 .whisper, .hud { transition: opacity .3s; }
 .cabin.reading .whisper { opacity: 0; }
-@container (max-width: 760px) { .game:has(.cabin.reading) .hud { opacity: 0; } .game:has(.cabin.reading) .hud button { pointer-events: none; } }
+@container (max-width: 760px) { .game:has(.cabin.reading) .hud > :not(.hint) { opacity: 0; pointer-events: none; } .game:has(.cabin.reading) .cabin-paper { padding-bottom: 4.2rem; } .cabin-page { max-height: calc(100cqh - 6rem); } }
 /* An open hint has its answers where "Look closer" sits. */
 .touch .game:has(.hint-card:not([hidden])) .cabin-closer.on { opacity: 0; pointer-events: none; }
 /* Holding together: the left half is you, the right half your partner. Both fill from the bottom and meet at the top. */
