@@ -1074,10 +1074,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
     decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, reads, marks: state.photos.puzzle.marks });
     const cupboard = role === 'kitchen' ? createCupboard({ lamplight, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }, state) : null;
     const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
+    icing = createIcing({ lamplight, role, scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, onArm: (arm) => void (!watching && onArm?.(arm)), say, pull, lean: leanTo }, state);
     const ending = createEnding({ role, scene, audio, puff: puff(), time, addTarget, addSpot, onIntent, grab, holding, setDown: () => level?.setDown(), reads, ...(desk ? { frame: desk.lastFrame } : {}) }, state);
     level = createLevel({ lamplight, role, cakeReady: ending.ready, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, reads, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook, candles: ending.candleHome! } : {} }, state);
     for (const part of [cupboard, desk, ending]) if (part) parts.push(part);
-    icing = createIcing({ lamplight, role, scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, onArm: (arm) => void (!watching && onArm?.(arm)), say, pull, lean: leanTo }, state);
     parts.push(
       createMixing({ lamplight, role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
       icing,
