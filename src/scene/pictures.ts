@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import type { Ingredient, SugarSheet } from '../core/types';
+import type { Animal, Cake, Child, Ingredient, SugarSheet } from '../core/types';
+import { ANIMALS } from '../puzzles/card';
 import { VISIBLE } from '../puzzles/mixing';
+import { CAKES } from '../puzzles/photos';
 import { SHEETS } from '../puzzles/sugar';
+import { animal, cakeShape } from './ink';
 
 /**
  * Pictures kept as SVG text: what lies in the mixing bowl, and Grandma at it.
@@ -102,3 +105,49 @@ export const sugarTop = (stack: readonly SugarSheet[]) => svg('-104 -104 208 208
 /** Grandma's page: the finished cake, and a slice from the side with every colour in its order. */
 export const cakePage = (stack: readonly SugarSheet[]) =>
   svg('0 0 620 430', 1488, 1032, `<g transform="translate(200 215) scale(1.32)">${top(stack)}</g><g transform="translate(404 96) scale(1.62)"><path d="M8 66H112V124H8z" fill="#8a5a38"/><path d="M8 92H112" stroke="#f7e4c4" stroke-width="7"/><path d="M8 56H112V67H8z" fill="#fffaf0"/>${stack.map(({ sheet }, n) => `<path d="M8 ${46 - n * 10}H112V${57 - n * 10}H8z" fill="${SHEETS[sheet]!.colour}" stroke="#000" stroke-opacity=".2"/>`).join('')}</g>`);
+
+// --- the birthday wall ------------------------------------------------------------------------
+/** Six faces nobody asked for, and six things going wrong at a party. */
+const FACES = ['<circle cx="0" cy="7" r="4.5" fill="#fffaf0"/><path d="M-6 15Q0 21 6 15" stroke="#3a2a22" stroke-width="2" fill="none"/>','<path d="M-9 12Q0 24 9 12z" fill="#7c2f2f"/><path d="M-6 13h4v4h-4zM3 13h4v4H3z" fill="#fff"/>','<path d="M-6 13H6" stroke="#3a2a22" stroke-width="2"/><path d="M-2 13V21Q2 25 5 20V13z" fill="#e0607a"/>','<circle cx="-12" cy="10" r="7" fill="#f19c86"/><circle cx="12" cy="10" r="7" fill="#f19c86"/><circle cx="0" cy="13" r="2.4" fill="#7c2f2f"/>','<path d="M-7 18Q0 9 7 18" stroke="#3a2a22" stroke-width="2" fill="none"/><path d="M-8 6q-2 8 0 11M8 6q2 8 0 11" stroke="#6bb0dc" stroke-width="3.4" stroke-linecap="round"/>','<path d="M-11 11Q0 15 11 11 14 19 8 19 0 24 -8 19-14 19-11 11z" fill="#f7efe0" stroke="#c9b891"/>'];
+const MISHAPS = ['<path d="M118 66l-5 14 9-4-4 12" stroke="#f0b13a" stroke-width="3" fill="none"/>','<path d="M126 58q-10 14 0 20 12-4 6-14-2 5-6-6z" fill="#ef7d2d"/>','<g fill="#4a4a52"><path d="M103 156V146Q104 138 116 140L117 134 120 136 124 134 124 143Q122 148 120 149V156H117V150H108V156z"/></g>','<g fill="#f0c53a"><circle cx="60" cy="30" r="2.5"/><circle cx="120" cy="50" r="2.5" fill="#c8325a"/><circle cx="104" cy="28" r="2.5" fill="#3f72c0"/><circle cx="132" cy="34" r="2.5"/></g>','<ellipse cx="122" cy="44" rx="10" ry="13" fill="#c8325a"/><path d="M122 57q-4 14 2 26" stroke="#5d3a22" fill="none"/>','<path d="M104 164q6-8 14-2t16 0" fill="#f7efe0"/>'];
+/** The chart's lines in a photo, 1 unit to 1/150 of its width. */
+const RUNG = (animal: number) => 184 - animal * 22;
+const FLOOR = 232;
+/** A child at the growth chart, with a dashed line from the top of the head to an animal. `n` picks the face. */
+const childPicture = (who: Child, tall: number, n: number) => {
+  const line = RUNG(tall);
+  const [x, k] = [76, 1 + tall * 0.045];
+  const girl = who === 'girl';
+  const head = line + 18 * k;
+  const neck = Math.min(head + 16 * k, FLOOR - 12);
+  const wide = 11 * k;
+  return svg('0 0 150 244', 572, 930, `<path d="M0 0H150V224H0z" fill="${['#d9b98a', '#c9c39a', '#dcae93', '#b9c5b5', '#d8c19a', '#c7b3a7'][n]}"/><path d="M0 222H150V244H0z" fill="#8a5d3a"/><path d="M4 38H38V226H4z" fill="#f4ead2" stroke="#8a6b4a"/>
+ <path d="M6 ${line}H${x + 14}" stroke="#b5281c" stroke-width="2" stroke-dasharray="5 3"/>
+ <path d="M${x - wide * 0.7} ${neck + 6}Q${x - wide * 2.4} ${neck + 4} ${x - wide * 2.1} ${neck - 12}M${x + wide * 0.7} ${neck + 6}Q${x + wide * 2.2} ${neck + 12} ${x + wide * 2.5} ${neck - 4}" stroke="#e7b48e" stroke-width="${4.5 * k}" fill="none" stroke-linecap="round"/>
+ <path d="M${x - wide} ${neck}H${x + wide}L${x + wide * 1.5} ${FLOOR - 7 - tall * 5}H${x - wide * 1.5}z" fill="${girl ? '#b8483a' : '#3f7a55'}"/><path d="M${x - 6 * k} ${FLOOR - 7 - tall * 5}V${FLOOR + 2}M${x + 6 * k} ${FLOOR - 7 - tall * 5}V${FLOOR + 2}" stroke="#e7b48e" stroke-width="5"/><path d="M${x - 6 * k} ${FLOOR + 2}h-6M${x + 6 * k} ${FLOOR + 2}h6" stroke="#4a2f1f" stroke-width="5" stroke-linecap="round"/>
+ <g transform="translate(${x} ${head}) scale(${k})">${girl ? '<path d="M-15 0Q-26 6 -22 20M15 0Q26 6 22 20" stroke="#6b4128" stroke-width="6" fill="none" stroke-linecap="round"/><circle cx="-22" cy="21" r="3" fill="#f0c53a"/><circle cx="22" cy="21" r="3" fill="#f0c53a"/>' : ''}<circle cy="2" r="17" fill="#f3c8a6"/>${girl ? '<path d="M-17 1Q-18 -18 0 -18T17 1Q8 -10 0 -10T-17 1z" fill="#6b4128"/>' : '<path d="M-17 -2Q-16 -18 0 -18T17 -2H28V2H-17z" fill="#2f5a94"/>'}<circle cx="-6" cy="2" r="2.3" fill="#33291f"/><circle cx="6" cy="2" r="2.3" fill="#33291f"/>${FACES[n]}</g>
+ <g transform="translate(${n === 5 ? 0 : 3} ${[66, 80, 74, 50, 50, 64][n]})">${MISHAPS[n]}</g><path d="M98 192H148V197H98zM103 197L100 232M143 197L146 232" fill="#5c3b26" stroke="#5c3b26" stroke-width="3"/>`);
+};
+/** Paints one into a 640 by 1000 canvas, white border and all, once the browser has read it. */
+export function birthdayPhoto(map: THREE.CanvasTexture, who: Child, reaches: Animal, cake: Cake) {
+  paint(childPicture(who, ANIMALS.indexOf(reaches), CAKES.indexOf(cake)), (image) => {
+    const c = (map.image as HTMLCanvasElement).getContext('2d')!;
+    const unit = 572 / 150;
+    c.fillStyle = '#f4ecd9';
+    c.fillRect(0, 0, 640, 1000);
+    c.drawImage(image, 34, 34);
+    ANIMALS.forEach((which, i) => animal(c, which, 34 + 21 * unit, 34 + (RUNG(i) + 10) * unit, 78));
+    cakeShape(c, cake, 34 + 123 * unit, 34 + 192.5 * unit, 172);
+    // Forty years on a wall.
+    c.globalCompositeOperation = 'multiply';
+    c.fillStyle = 'rgba(240,210,160,.35)';
+    c.fillRect(34, 34, 572, 932);
+    c.globalCompositeOperation = 'source-over';
+    const fade = c.createRadialGradient(320, 500, 300, 320, 500, 660);
+    fade.addColorStop(0, 'rgba(60,34,12,0)');
+    fade.addColorStop(1, 'rgba(60,34,12,.36)');
+    c.fillStyle = fade;
+    c.fillRect(34, 34, 572, 932);
+    map.needsUpdate = true;
+  });
+}
