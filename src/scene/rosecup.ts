@@ -34,6 +34,9 @@ function roseCup(from = 0, sweep = Math.PI * 2, low = 0, high = (_: number) => 1
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
+  // A splinter that ends in a point has a corner with no direction, which would spread as black over the whole picture.
+  const normal = g.getAttribute('normal');
+  for (let i = 0; i < normal.count; i++) if (Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)) < 0.5) normal.setXYZ(i, 0, 1, 0);
   const map = texture(1024, 256, (c) => {
     c.fillStyle = '#f6f0e4';
     c.fillRect(0, 0, 1024, 256);
