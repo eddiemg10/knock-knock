@@ -28,7 +28,7 @@ npm run build    # type check and build
 npm run e2e      # real browsers playing each other; needs Playwright installed globally
 ```
 
-To test alone, open `/?solo` for both rooms on one screen. It is locked behind a password, which is in `src/admin.ts`.
+To test alone, open `/?solo` and type the password from `src/admin.ts` in the code box. You get both rooms on one screen.
 
 ## How it works
 
