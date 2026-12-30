@@ -11,6 +11,7 @@ import type { Scene } from '../scene/api';
 import { createDoor, createWatchedSign } from './door';
 import { createHints } from './hints';
 import { act, el, hearth, notice, store, words } from './page';
+import { createFinale } from './finale';
 import { createRadio } from './radio';
 import { createSteps } from './steps';
 import { mountSpectator } from './watch';
@@ -83,8 +84,6 @@ function showLobby(app: HTMLElement) {
   );
 }
 
-/** The cake rises, or the paper falls, before any words come over it. */
-const MOMENT_MS = 8000;
 
 /** One player's screen: a scene, a status bar and the session joining them. */
 function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (status: Status) => void, onWatchInstead?: () => void) {
@@ -101,6 +100,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
   const showWatched = createWatchedSign(game);
 
   let scene: Scene | null = null;
+  let finale: ReturnType<typeof createFinale> | null = null;
   let session: Session | null = null;
 
   /** Only while someone watches: this player's camera, and whatever else only this screen knows. */
@@ -140,7 +140,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
   /** When this player first saw both of them here, for the one who has no log. */
   const beganKey = `began:${roomCode}`;
   let closed = false;
-  const showEnding = () => {
+  const showEnding = (state: GameState) => {
     const first = save?.log[0];
     const won = save?.log.at(-1); // called the moment it is won
     const began = store.get<number>(beganKey);
@@ -158,16 +158,17 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
           button.textContent = 'See the browser console';
         }),
       );
-    actions.append(act('Stay in the cabin', () => say()));
+    actions.append(act('Stay in the cabin', () => {
+      finale?.end();
+      say();
+    }));
     const time = `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
     const reveal = () => {
       if (closed) return;
-      if (stage.querySelector('.reading')) return void setTimeout(reveal, 1000); // let them look at the photo
-      if (document.pointerLockElement) document.exitPointerLock();
       say(words('h2', 'big', 'Happy birthday'), `Baked together${minutes ? ` in ${time}` : ''}`, actions);
       game.classList.replace('away', 'over'); // the room itself goes dark, not the start page's fire
     };
-    setTimeout(reveal, MOMENT_MS);
+    void (finale?.play(state) ?? Promise.resolve()).then(reveal);
   };
   const show = (status: Status) => {
     onStatus?.(status);
@@ -189,15 +190,18 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
     onState(state: GameState, initial: boolean) {
       const role = session?.role ?? pendingRole;
       if (!role) return;
-      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute(), controls: hud, alone: roomCode === null });
+      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute(), onArm: (arm) => session?.sendArm(arm), controls: hud, alone: roomCode === null });
+      finale ??= createFinale(game, role, () => scene, roomCode === null);
       scene.applyState(state, { initial });
       hints.apply(state.hints, role, initial);
       radio.apply(state.opening, role);
-      if (finished(state) && !wasSolved && !initial) showEnding();
+      if (finished(state) && !wasSolved && !initial) showEnding(state);
+      else if (state.ending.lit && !finished(state)) finale?.prepare(state);
       wasSolved = finished(state);
     },
     onVoice: (stream) => radio.setVoice(stream),
     onSay: (text) => radio.heard(text),
+    onArm: (arm) => scene?.setArm?.(arm),
     onVisitors: door.set,
     onWatched(name) {
       showWatched(name);
@@ -210,6 +214,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
   const close = () => {
     window.removeEventListener('pagehide', close);
     closed = true;
+    finale?.end();
     radio.close();
     hints.close();
     door.close();

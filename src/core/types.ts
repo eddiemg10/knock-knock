@@ -51,13 +51,10 @@ export type Intent =
   | { type: 'oven/turn'; mark: number }
   /** Either room. Send true when they start holding and false when they let go. */
   | { type: 'oven/hold'; on: boolean }
-  /** Living room. A sugar sheet still on its paper: a quarter turn, or onto the cake board. */
-  | { type: 'sugar/turn'; sheet: number }
-  | { type: 'sugar/lay'; sheet: number }
-  /** Living room. Takes the top sheet off the board again. */
-  | { type: 'sugar/lift' }
-  /** Living room. Slides a paper copy of the board under the door. */
-  | { type: 'sugar/send' }
+  /** Living room. The arm has come to the next flower; `trail` is the icing on this line. */
+  | { type: 'icing/reach'; line: number; flower: number; trail: string }
+  /** Living room. It went too far off, and the icing since the last flower fell off. */
+  | { type: 'icing/slip' }
   /** Living room. At the fire, while holding the candles. */
   | { type: 'candles/light' }
   /** Either room. Send true when they start blowing and false when they stop. */
@@ -269,27 +266,24 @@ export interface OvenState {
   /** The cake is in, for good. */
   baking: boolean;
 }
-/** One sheet of sugar: which, and how many quarter turns to the right. */
-export interface SugarSheet {
-  sheet: number;
-  turn: number;
+export type Drawing = 'house' | 'boat' | 'duck' | 'cat' | 'rabbit' | 'whale' | 'teapot' | 'snail';
+export interface IcingPuzzle {
+  /** Grandma's pattern on the cake. Never show it, or name it, in the living room before the ending. */
+  picture: Drawing;
+  flip: boolean;
 }
-export interface SugarPuzzle {
-  /** The kitchen's picture, from the bottom sheet up. Never draw it in the living room before it is solved. */
-  goal: readonly SugarSheet[];
-  /** How the sheets lie at first, by sheet number. */
-  start: readonly number[];
-}
-/** The sugar on the cake, laid while it bakes. Rules in puzzles/sugar.ts. */
-export interface SugarState {
-  puzzle: SugarPuzzle;
-  /** Quarter turns, by sheet number. */
-  turns: number[];
-  /** On the board, by sheet number, from the bottom up. */
-  stack: number[];
-  /** The last copy that came under the door. */
-  sent: SugarSheet[] | null;
-  tries: number;
+/** The icing on the cake: one player pulls the arm, the other steers. Rules in puzzles/icing.ts. */
+export interface IcingState {
+  puzzle: IcingPuzzle;
+  /** Which of the picture's three lines comes next. */
+  line: number;
+  /** The last flower reached on it. */
+  flower: number;
+  /** The icing on this line up to that flower, packed. */
+  trail: string;
+  /** The finished lines as they were really drawn, packed. */
+  done: string[];
+  slips: number;
   solved: boolean;
 }
 export interface EndingState {
@@ -299,7 +293,7 @@ export interface EndingState {
   won: boolean;
 }
 
-export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat' | 'photos' | 'cups' | 'mixing' | 'fellows' | 'oven' | 'sugar' | 'candles';
+export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat' | 'photos' | 'cups' | 'mixing' | 'fellows' | 'oven' | 'icing' | 'candles';
 /** What the pair is stuck on: a puzzle, or one half of it. */
 export type HintTopic =
   | 'opening'
@@ -311,7 +305,7 @@ export type HintTopic =
   | 'mixing'
   | 'fellows'
   | `oven/${'time' | 'dial'}`
-  | 'sugar'
+  | `icing/${'arm' | 'steer'}`
   | 'candles';
 
 /** Hints for the topic in play. Rules in core/hints.ts. */
@@ -342,8 +336,16 @@ export interface GameState {
   mixing: MixingState;
   fellows: FellowsState;
   oven: OvenState;
-  sugar: SugarState;
+  icing: IcingState;
   ending: EndingState;
+}
+
+/** Where the living room has pulled the icing arm, in cake radii. Drawn as it moves; the rules only hear of flowers and slips. */
+export interface ArmPose {
+  x: number;
+  y: number;
+  /** Icing is coming out. */
+  icing: boolean;
 }
 
 /** A player's own camera, so that a spectator sees what they see. Cosmetic: never affects the rules. */

@@ -65,7 +65,8 @@ Edited, layered and levelled by `art/sound/build.py`. The CC0 status and page of
 | paper_put.mp3 | Synthesised by art/sound/build.py | Knock Knock project | original work |
 | hover.mp3 | Synthesised by art/sound/build.py | Knock Knock project | original work |
 | radio_loop.mp3 | Synthesised by art/sound/build.py | Knock Knock project | original work |
+| living_radio_loop.mp3 | Synthesised by art/sound/build.py | Knock Knock project | original work |
 | radio_tune_on.mp3 | Synthesised by art/sound/build.py | Knock Knock project | original work |
 | solved.mp3 | Synthesised by art/sound/build.py | Knock Knock project | original work |
 
-The waltz in `radio_loop.mp3` and `solved.mp3` was composed for this game in the build script.
+The waltz in `radio_loop.mp3` and `solved.mp3` was composed for this game in the build script, and so was the foxtrot in `living_radio_loop.mp3`.

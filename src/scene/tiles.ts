@@ -6,7 +6,7 @@ import { texture } from './opening';
 
 /**
  * A few of the wall's own tiles behind the hob, painted by hand. Three of them show the letter's
- * animals, each by the size of fire it likes; the rest are flowers, sprigs and pears.
+ * animals across six tiles, each by the size of fire it likes; the rest are flowers, sprigs and pears.
  */
 type C = CanvasRenderingContext2D;
 const SIZE = 0.0967;
@@ -44,14 +44,23 @@ const leaf = (c: C, x: number, y: number, rx: number, ry: number, turn: number) 
   c.ellipse(x, y, rx, ry, turn, 0, 7);
   c.fill();
 };
+/** Across three tiles by two: the animal on the left, its fire on the right, small, middling or large. */
 const creature = (who: Animal, flame: number) => (c: C) => {
   const { map, x, y, w, h } = trimmed(who);
-  const fit = Math.min(158 / w, 150 / h);
-  c.drawImage(map, x, y, w, h, 96 - (w * fit) / 2, 206 - h * fit, w * fit, h * fit);
-  c.translate(218, 206);
-  const k = [0.4, 0.75, 1.15][flame]!;
-  c.scale(k, k);
-  flamePrint(c, '#a8593a');
+  const fit = Math.min(480 / w, 420 / h);
+  c.drawImage(map, x, y, w, h, 266 - (w * fit) / 2, 480 - h * fit, w * fit, h * fit);
+  // Ground under both, so that they read as one picture.
+  c.strokeStyle = GLAZE;
+  c.lineWidth = 8;
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(30, 487);
+  c.quadraticCurveTo(380, 497, 740, 486);
+  c.stroke();
+  c.translate(630, 480);
+  const k = [0.85, 1.95, 3.6][flame]!;
+  c.scale(k * 0.84, k);
+  flamePrint(c, '#b04a22');
 };
 const sprig = (c: C) => {
   c.strokeStyle = c.fillStyle = GLAZE;
@@ -83,25 +92,32 @@ const pear = (c: C) => {
   c.stroke();
 };
 /** Column from the middle of the hob, row up from the worktop. */
-const ANIMAL_AT = [[-4, 4], [2, 3], [-1, 5]] as const;
-const OTHERS = [[sprig, -5, 2], [rose, -2, 3], [pear, 0, 4], [sprig, 3, 5], [rose, 4, 2], [pear, -5, 5]] as const;
+const ANIMAL_AT = [[-5, 4], [-1, 3], [3, 4]] as const;
+const OTHERS = [[sprig, -5, 2], [pear, -2, 6], [rose, 2, 6], [rose, 4, 2], [pear, 1, 1]] as const;
 
 export function wallTiles(puzzle: CardPuzzle) {
   const flames = answer(puzzle);
   const wall = new THREE.Group();
-  const lay = (draw: (c: C) => void, col: number, row: number) => {
-    const map = texture(256, 256, (c) => {
+  /** `wide` by `tall` tiles, from the one at (col, row) up and to the right. */
+  const lay = (draw: (c: C) => void, col: number, row: number, wide = 1, tall = 1) => {
+    const [w, h] = [256 * wide, 256 * tall];
+    const map = texture(w, h, (c) => {
+      c.save();
       c.translate(-4, -8);
       c.scale(1.02, 1.02);
       draw(c);
+      c.restore();
+      // Each tile was painted by itself: nothing on the grout between them.
+      for (let k = 1; k < wide; k++) c.clearRect(k * 256 - 7, 0, 14, h);
+      for (let k = 1; k < tall; k++) c.clearRect(0, k * 256 - 7, w, 14);
     });
-    const tile = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 0.94, SIZE * 0.94), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.2, depthWrite: false }));
-    tile.position.set((col + 0.5) * SIZE + 0.022, 0.901 + (row + 0.5) * SIZE, -1.9855);
+    const tile = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * (wide - 0.06), SIZE * (tall - 0.06)), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.2, depthWrite: false }));
+    tile.position.set((col + wide / 2) * SIZE + 0.022, 0.901 + (row + tall / 2) * SIZE, -1.9855);
     wall.add(tile);
   };
   [...new Set(puzzle.letter)].sort().forEach((who, i) => {
     const [col, row] = ANIMAL_AT[i]!;
-    lay(creature(who, flames[puzzle.letter.indexOf(who)]!), col, row);
+    lay(creature(who, flames[puzzle.letter.indexOf(who)]!), col, row, 3, 2);
   });
   for (const [draw, col, row] of OTHERS) lay(draw, col, row);
   return wall;

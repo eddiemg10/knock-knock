@@ -49,7 +49,7 @@ function bowl({ scene, lamplight, audio, puff, addTarget, addSpot, onIntent, say
   const inside = picture(512, 512, bowlFrom([], false));
   const surface = new THREE.Mesh(
     new THREE.CircleGeometry(rim * 0.86, 48),
-    new THREE.MeshStandardMaterial({ map: inside.map, transparent: true, roughness: 0.6, emissive: 0xffffff, emissiveMap: inside.map, emissiveIntensity: 0.015 }),
+    new THREE.MeshStandardMaterial({ map: inside.map, transparent: true, roughness: 0.6, emissive: 0xffffff, emissiveMap: inside.map, emissiveIntensity: 0.05 }),
   );
   surface.rotation.x = -Math.PI / 2;
   surface.position.set(at.x, 0, at.z);
@@ -111,9 +111,9 @@ function bowl({ scene, lamplight, audio, puff, addTarget, addSpot, onIntent, say
     update(dt: number) {
       const count = state ? (state.mixing.solved ? INGREDIENTS.length : state.mixing.bowl.length) : 0;
       level = THREE.MathUtils.damp(level, count / INGREDIENTS.length, 5, dt);
-      const high = around.min.y + (around.max.y - around.min.y) * (0.45 + 0.4 * level);
+      const high = around.min.y + (around.max.y - around.min.y) * (0.6 + 0.24 * level);
       surface.position.y = high;
-      surface.scale.setScalar(0.8 + 0.2 * level);
+      surface.scale.setScalar(0.88 + 0.12 * level);
       stir = Math.max(0, stir - dt * 0.8);
       surface.rotation.z = stir > 0 ? Math.sin(stir * 12) * 0.5 * stir : 0;
       burst = Math.max(0, burst - dt * 0.55);

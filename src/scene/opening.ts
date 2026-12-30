@@ -21,6 +21,8 @@ export interface Spot {
   /** How far above its middle the eye goes. */
   rise: number;
   box: THREE.Box3;
+  /** The nearest the eye may come, in metres, when that is not the usual distance. */
+  close?: number;
   /** Set while there is nothing to see. */
   off?: boolean;
 }

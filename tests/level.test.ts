@@ -1,13 +1,14 @@
 import { expect, test } from 'vitest';
 import { currentPuzzle, finished } from '../src/core/hints';
 import { initialState, reduce, skippedState } from '../src/core/reduce';
+import { seeded } from '../src/core/random';
 import type { GameState, Ingredient, Intent, Role } from '../src/core/types';
 import * as cups from '../src/puzzles/cups';
 import * as fellows from '../src/puzzles/fellows';
 import * as mixing from '../src/puzzles/mixing';
 import * as opening from '../src/puzzles/opening';
 import * as oven from '../src/puzzles/oven';
-import * as sugar from '../src/puzzles/sugar';
+import * as icing from '../src/puzzles/icing';
 import * as photos from '../src/puzzles/photos';
 import { answer as flames } from '../src/puzzles/card';
 
@@ -146,19 +147,19 @@ test('the whole level can be played from the tins to the candles, for many seeds
     s = act(s, L, { type: 'oven/hold', on: true });
     expect(s.oven.baking).toBe(true);
     expect([finished(s, 'oven'), finished(s, 'ending')]).toEqual([true, false]);
-    expect(currentPuzzle(s)).toBe('sugar');
+    expect(currentPuzzle(s)).toBe('icing');
     expect(act(s, K, { type: 'item/slide', item: 'candles' })).toBe(s); // the cake isn't ready for them
-    const { goal } = s.sugar.puzzle;
-    for (const { sheet } of [...goal].reverse()) s = act(s, L, { type: 'sugar/lay', sheet });
-    s = act(s, L, { type: 'sugar/send' });
-    expect(s.sugar).toMatchObject({ tries: 1, solved: false });
-    s = act(s, L, ...goal.map((): Intent => ({ type: 'sugar/lift' })));
-    for (const { sheet, turn } of goal) {
-      while (s.sugar.turns[sheet] !== turn) s = act(s, L, { type: 'sugar/turn', sheet });
-      s = act(s, L, { type: 'sugar/lay', sheet });
+    s = act(s, L, { type: 'icing/slip' });
+    expect(s.icing).toMatchObject({ slips: 1, line: 0, flower: 0 });
+    while (!s.icing.solved) {
+      const { line, flower } = s.icing;
+      const { points, flowers } = icing.linesOf(s.icing.puzzle)[line]!;
+      const trail = icing.pack([points[0]!, points[flowers[flower + 1]!]!]);
+      expect(act(s, K, { type: 'icing/reach', line, flower: flower + 1, trail })).toBe(s);
+      s = act(s, L, { type: 'icing/reach', line, flower: flower + 1, trail });
+      expect([s.icing.line, s.icing.flower]).not.toEqual([line, flower]);
     }
-    s = act(s, L, { type: 'sugar/send' });
-    expect(s.sugar.solved).toBe(true);
+    expect(s.icing.done).toHaveLength(3);
     expect(currentPuzzle(s)).toBe('candles');
     s = act(s, K, { type: 'item/slide', item: 'candles' });
     s = act(s, L, { type: 'candles/light' }, { type: 'candles/blow', on: true }); // not back on the cake yet
@@ -175,17 +176,85 @@ test('the whole level can be played from the tins to the candles, for many seeds
   }
 });
 
-test('sugar: every sheet shows, and a sheet turned wrong can be told apart from the picture', () => {
-  const goals = new Set<string>();
-  for (const seed of SEEDS.slice(0, 400)) {
-    const { goal } = sugar.variantFor(seed);
-    const tops = sugar.seen(goal);
-    for (let sheet = 0; sheet < 4; sheet++) expect(tops.filter((top) => top === sheet).length).toBeGreaterThan(tops.length * 0.035);
-    goals.add(JSON.stringify(goal));
-    // Two lower sheets the wrong way round may look the same from above, and then they count as right.
-    goal.forEach((_, i) => expect(sugar.alike(goal.map((g, k) => (k === i ? { ...g, turn: (g.turn + 1) % 4 } : g)), goal)).toBe(false));
+const EVERY = icing.DRAWINGS.flatMap((picture) => [true, false].map((flip) => ({ picture, flip })));
+const WAYS = Array.from({ length: 8 }, (_, i): icing.Point => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+const DT = 1 / 60;
+
+/** Plays one picture. `steer` says which way to pull, from what the kitchen can see. */
+function ice(puzzle: ReturnType<typeof icing.variantFor>, steer: (arm: icing.Arm, line: icing.Line, now: number) => icing.Point | null, limit: number) {
+  let s = icing.initial(puzzle);
+  let arm = icing.armAt(s);
+  let now = 0;
+  for (; now < limit && !s.solved; now += DT) {
+    const line = icing.linesOf(puzzle)[s.line]!;
+    const did = icing.move(arm, line, steer(arm, line, now), DT);
+    if (did === 'slip') s = icing.slip(s);
+    if (did === 'flower' || did === 'end') {
+      const next = icing.reach(s, s.line, arm.flower, icing.pack(arm.trail));
+      expect(next).not.toBe(s);
+      s = next;
+      if (did === 'end') arm = icing.armAt(s, arm);
+    }
   }
-  expect(goals.size).toBeGreaterThan(200);
+  return { s, now };
+}
+
+/** Says one of eight directions, or stop at a flower. The other hears it `late` seconds after. */
+function voice(late: number) {
+  const said: { at: number; way: number | null }[] = [];
+  let way: number | null = null;
+  let last: number | null = null;
+  let rest = 0;
+  let halted = -1;
+  return (arm: icing.Arm, { points, flowers }: icing.Line, now: number) => {
+    const tell = (next: number | null) => {
+      if (next !== last) said.push({ at: now + late, way: (last = next) });
+    };
+    const next = flowers.find((f) => f > arm.along + 2) ?? points.length - 1;
+    if (arm.swing) {
+      tell(null);
+      rest = now + 0.5;
+      halted = -1;
+    } else if (now >= rest) {
+      if (next - arm.along < 10 + late * 14 && halted !== next && next !== points.length - 1) {
+        halted = next;
+        tell(null);
+        rest = now + late + 0.6;
+      } else {
+        const to = points[Math.min(points.length - 1, Math.max(halted, arm.along) + 14)]!;
+        tell((Math.round(Math.atan2(to[1] - arm.y, to[0] - arm.x) / (Math.PI / 4)) + 8) % 8);
+      }
+    }
+    while (said[0] && said[0].at <= now) way = said.shift()!.way;
+    return way === null ? null : WAYS[way]!;
+  };
+}
+
+test.each(EVERY)('icing: $picture (flipped: $flip) can be steered by voice, half a second late', (puzzle) => {
+  const { s, now } = ice(puzzle, voice(0.5), 400);
+  expect(s.solved).toBe(true);
+  expect(s.slips).toBeLessThan(6);
+  expect(now).toBeLessThan(150);
+  for (const { points, flowers } of icing.linesOf(puzzle)) {
+    expect(flowers.length).toBeGreaterThan(1);
+    for (const [x, y] of points) expect(Math.hypot(x, y)).toBeLessThan(0.95);
+    flowers.forEach((f, i) => i && expect(f - flowers[i - 1]!).toBeGreaterThan(14));
+  }
+});
+
+test('icing: pulling any way without being told gets nowhere quickly, and every picture comes up', () => {
+  for (const puzzle of EVERY.filter(({ flip }) => flip)) {
+    const random = seeded(3, puzzle.picture);
+    let way = 0;
+    let until = 0;
+    const { s } = ice(puzzle, (_, __, now) => {
+      if (now >= until) [way, until] = [Math.floor(random() * 8), now + 0.6];
+      return WAYS[way]!;
+    }, 180);
+    expect(s.solved).toBe(false);
+    expect(s.slips).toBeGreaterThan(20);
+  }
+  expect(new Set(SEEDS.slice(0, 200).map((seed) => JSON.stringify(icing.variantFor(seed)))).size).toBe(16);
 });
 
 test('nonsense from the other browser changes nothing', () => {
@@ -198,7 +267,7 @@ test('nonsense from the other browser changes nothing', () => {
     [L, { type: 'jar/pick', index: 0 }],
     [K, { type: 'jar/pinch' }], // nothing taken down yet
     [L, { type: 'timer/set', minutes: 5 }],
-    [L, { type: 'sugar/lay', sheet: 0 }], // nothing is baking yet
+    [L, { type: 'icing/reach', line: 0, flower: 1, trail: '0000' }], // nothing is baking yet
   ] as unknown as [Role, Intent][];
   for (const [role, intent] of bad) expect(act(s, role, intent)).toBe(s);
 });

@@ -192,6 +192,15 @@
   "loopStart": 0.15,
   "loopEnd": 34.435714
  },
+ "living_radio_loop": {
+  "files": [
+   "living_radio_loop.mp3"
+  ],
+  "gain": 0.363,
+  "loop": true,
+  "loopStart": 0.15,
+  "loopEnd": 65.604535
+ },
  "radio_tune_on": {
   "files": [
    "radio_tune_on.mp3"
@@ -207,12 +216,16 @@
   "loop": false
  },
  "knock": {
-  "files": ["knock.mp3"],
+  "files": [
+   "knock.mp3"
+  ],
   "gain": 0.9,
   "loop": false
  },
  "knock_far": {
-  "files": ["knock_far.mp3"],
+  "files": [
+   "knock_far.mp3"
+  ],
   "gain": 1.2,
   "loop": false
  }

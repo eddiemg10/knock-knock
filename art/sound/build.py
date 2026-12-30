@@ -429,20 +429,65 @@ def waltz():
             for i, m in enumerate((81, 84, 89) if b != 15 else (77, 81, 87)): wrap(spark, bell(m, 1.3, .7), (t0 + (1 + i * .5) * BEAT + hum()) % L, .15)
     return lead, back, spark
 
-@sound("radio_loop", -26, loop=True, kbps=72)
-def _():
-    lead, back, spark = waltz(); m = lead + back * .75 + spark; L = len(m) / SR; two = lambda x: np.concatenate([x, x])
+def wireless(m, bright=4600, hiss=.021):
+    """A dry loop as an old bakelite radio plays it: studio, wow and flutter, a small paper cone, static."""
+    L = len(m) / SR; two = lambda x: np.concatenate([x, x])
     m = fftconvolve(two(m), impulse(.55, 3000) * .55)[: 2 * len(m)] * .5 + two(m)          # the studio it was recorded in
     m = m[len(m) // 2:]
     t = T(L); w = .002 * np.sin(2 * np.pi * round(.55 * L) / L * t) + .0001 * np.sin(2 * np.pi * round(6.3 * L) / L * t)   # wow, flutter
     pos = np.arange(len(m)) + (w - w.mean()) * SR * .55; m = np.interp(pos % len(m), np.arange(len(m) + 1), np.append(m, m[0]))
     m = two(m / np.abs(m).max())
-    m = bp(m, 210, 4600, 2); m = np.tanh(1.9 * m) / 1.5
+    m = bp(m, 210, bright, 2); m = np.tanh(1.9 * m) / 1.5
     m = m + .5 * bp(m, 850, 1500, 1) + .3 * bp(m, 290, 420, 1)                             # small paper cone in a bakelite box
     m = rmsn(m[len(m) // 2:])
-    st = rmsn(seamless(bp(noise(L + 1), 900, 5200, 1), L, 1)) * .021 * slow(L, .6, 1.3, 9)
+    st = rmsn(seamless(bp(noise(L + 1), 900, 5200, 1), L, 1)) * hiss * slow(L, .6, 1.3, 9)
     for x in rng.uniform(0, L, 46): wrap(st, bp(burst(.02, rng.uniform(.002, .006)), 900, 5500), x, rng.uniform(.05, .32))
     return [m + st + tones(L, (100, .008), (200, .006))]
+
+@sound("radio_loop", -26, loop=True, kbps=72)
+def _():
+    lead, back, spark = waltz(); return wireless(lead + back * .75 + spark)
+
+# The living room's: a slow foxtrot, 24 bars of four, softer and rounder than the kitchen's waltz.
+SLOW = 60 / 88
+FOX = dict(Eb=(39, 58, 62, 67), C7=(36, 58, 64, 67), Fm=(41, 56, 60, 63), B7=(46, 56, 62, 65), Gm=(43, 58, 62, 65), Ab=(44, 56, 60, 67), Am=(44, 56, 59, 65), F7=(41, 57, 63, 67), Ba=(46, 56, 62, 66), E6=(39, 58, 60, 67))
+FOXBARS = "Eb C7 Fm B7 Gm C7 Fm B7  Ab Am Eb C7 F7 F7 B7 Ba  Eb C7 Fm B7 Ab Am E6 B7".split()
+FOXTUNE = [
+    [(67, 1.5), (70, .5), (75, 2)], [(72, 1), (70, 1), (64, 2)], [(65, 1.5), (68, .5), (72, 2)], [(74, 1), (72, 1), (68, 2)],
+    [(67, 1.5), (70, .5), (74, 2)], [(76, 1), (74, 1), (70, 2)], [(68, 1), (72, 1), (75, 1), (72, 1)], [(70, 3), (0, 1)],
+    [(72, 2), (75, 1), (72, 1)], [(71, 2), (75, 1), (71, 1)], [(70, 3), (67, 1)], [(70, 1), (76, 1), (74, 1), (72, 1)],
+    [(69, 2), (72, 1), (75, 1)], [(74, 1), (72, 1), (69, 2)], [(70, 1), (74, 1), (77, 1), (80, 1)], [(78, 3), (0, 1)],
+    [(67, 1.5), (70, .5), (79, 2)], [(76, 1), (74, 1), (72, 2)], [(72, 1.5), (68, .5), (77, 2)], [(74, 1), (72, 1), (68, 2)],
+    [(72, 1.5), (75, .5), (80, 2)], [(75, 1), (71, 1), (68, 2)], [(70, 1), (67, 1), (63, 2)], [(0, 2), (65, 1), (66, 1)]]
+
+def strings(m, d):
+    """A few violins at the back of the studio: detuned, slow to speak."""
+    t = T(d + .35); e = np.minimum(1, t / .4) * np.clip((d + .35 - t) / .45, 0, 1)
+    y = sum(sum(np.sin(k * (2 * np.pi * hz(m + c) * t + .02 * np.sin(2 * np.pi * v * t + p) * hz(m) / 40 + p)) / k ** 1.5 for k in range(1, 7)) for c, v, p in ((-.06, 4.9, .3), (.01, 5.3, 2.1), (.07, 5.6, 4.0)))
+    return y * e / 4
+
+def foxtrot():
+    bar = 4 * SLOW; L = len(FOXBARS) * bar; m = np.zeros(n_(L)); hum = lambda s=.008: rng.normal(0, s)
+    swing = lambda b: int(b) + (2 / 3 if b % 1 else 0)
+    for b, (ch, tune) in enumerate(zip(FOXBARS, FOXTUNE)):
+        t0 = b * bar; c = FOX[ch]
+        for k, note in ((0, c[0]), (2, c[0] + (7 if c[0] < 42 else -5))): wrap(m, pluck(note, 1.3, .16, .994), (t0 + k * SLOW + hum()) % L, .7)
+        for k in (1, 3):
+            for j, x in enumerate(c[1:]): wrap(m, pluck(x, .5, .3, .986), (t0 + k * SLOW + j * .014 + hum(.004)) % L, .2 * rng.uniform(.85, 1.1))
+        for x in c[1:]: wrap(m, strings(x + (12 if x < 60 else 0), bar * .98), t0 % L, .075)
+        at = 0
+        for x, d in tune:
+            if x:
+                when = (t0 + swing(at) * SLOW + .012 + hum()) % L; long = (swing(at + d) - swing(at)) * SLOW
+                if 8 <= b < 16: wrap(m, bell(x + 12, 2.2, .35), when, .3); wrap(m, reed(x - 12, long * .95, .005, .4), when, .3)
+                else: wrap(m, reed(x, long * .96, .007, .55), when, .5 * rng.uniform(.93, 1.05))
+            at += d
+        if b in (7, 22):
+            for i, x in enumerate((74, 77, 82) if b == 7 else (75, 79, 82)): wrap(m, bell(x, 1.8, .4), (t0 + (2 + swing(i * .5)) * SLOW + hum()) % L, .16)
+    return m
+
+@sound("living_radio_loop", -28, loop=True, kbps=56)
+def _(): return wireless(foxtrot(), 3600, .015)
 
 @sound("radio_tune_on", -30)
 def _():
@@ -495,7 +540,7 @@ def main():
             intro = None
             if isinstance(x, tuple): intro, x = x
             if loop:                                       # loud peaks are rounded off, never clipped
-                g = db(-21 if id != "radio_loop" else -19) / np.sqrt(np.mean(x ** 2)); x = softclip(x * g); m = loudness(x)[1]
+                g = db(-21 if "radio_loop" not in id else -19) / np.sqrt(np.mean(x ** 2)); x = softclip(x * g); m = loudness(x)[1]
                 pre = x[-n_(PRE):] if intro is None else softclip(intro * g); post = x[: n_(POST)]
                 entry |= dict(loopStart=round(len(pre) / SR, 6), loopEnd=round((len(pre) + len(x)) / SR, 6)); x = np.concatenate([pre, x, post])
             else:
@@ -504,15 +549,15 @@ def main():
             gains.append(lufs - m); f = f"{id}.mp3" if len(parts) == 1 else f"{id}_{v + 1}.mp3"
             encode(f, x, kbps); entry["files"].append(f)
         entry["gain"] = round(db(float(np.mean(gains))), 3); man[id] = entry; print(id, entry, flush=True)
-    order = list(SOUNDS); man = {k: man[k] for k in order if k in man}
+    order = list(SOUNDS); man = {k: man[k] for k in (*order, *(k for k in man if k not in SOUNDS)) if k in man}      # the knocks are not made here
     json.dump(man, open(mp, "w"), indent=1)
     with open(f"{OUT}/CREDITS.md", "w") as c:
         c.write("# Sound credits\n\nEverything here is original to this project or derived from CC0 1.0 material, so no attribution is required; it is given anyway.\n"
                 "Edited, layered and levelled by `art/sound/build.py`. The CC0 status and page of each recording are as stated by the npm package "
                 "[game-sound-effects](https://www.npmjs.com/package/game-sound-effects) (README and `more-sounds.json` in its repository).\n\n"
                 "| file | source | author | licence |\n|---|---|---|---|\n")
-        for id, e in man.items():
+        for id, e in ((k, e) for k, e in man.items() if k in SOUNDS):
             for f in e["files"]:
                 for s, a, l in CREDIT[id]: c.write(f"| {f} | {s} | {a} | {l} |\n")
-        c.write("\nThe waltz in `radio_loop.mp3` and `solved.mp3` was composed for this game in the build script.\n")
+        c.write("\nThe waltz in `radio_loop.mp3` and `solved.mp3` was composed for this game in the build script, and so was the foxtrot in `living_radio_loop.mp3`.\n")
 if __name__ == "__main__": main()

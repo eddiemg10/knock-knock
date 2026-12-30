@@ -1,4 +1,4 @@
-import type { Pose } from './types';
+import type { ArmPose, Pose } from './types';
 
 /** How often a watched player's camera is sent. */
 export const POSE_MS = 1000 / 15;
@@ -16,6 +16,15 @@ export function unpackPose(numbers: Float32Array): { role: number; at: number; p
   if (numbers.length !== 9 || !numbers.every(Number.isFinite)) return null;
   const [role, at, x, y, z, yaw, pitch, fov, aspect] = numbers as unknown as [number, number, number, number, number, number, number, number, number];
   return { role, at, pose: { position: [x, y, z], yaw, pitch, fov: Math.min(120, Math.max(10, fov)), aspect: Math.min(5, Math.max(0.2, aspect)) } };
+}
+
+/** Told apart from a camera by its length. */
+export const packArm = ({ x, y, icing }: ArmPose) => new Float32Array([x, y, Number(icing)]);
+
+export function unpackArm(numbers: Float32Array): ArmPose | null {
+  if (numbers.length !== 3 || !numbers.every(Number.isFinite)) return null;
+  const [x, y, icing] = numbers as unknown as [number, number, number];
+  return Math.hypot(x, y) > 1.01 ? null : { x, y, icing: icing === 1 };
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
