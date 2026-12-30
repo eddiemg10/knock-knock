@@ -487,34 +487,28 @@ async function level(browser, base) {
     await lvl(kitchen, 'cake').waitFor();
     return `${minutes} minutes, mark ${mark}`;
   });
-  await step('26 the sugar on top: a wrong copy says nothing is done, the right one gets the candles out', async () => {
-    const goal = await rows(kitchen, 'goal');
-    const names = ['raspberry', 'pistachio', 'blueberry', 'caramel'];
-    const lay = async (list) => {
-      for (const [name, turn] of list) {
-        const i = names.indexOf(name);
-        for (let k = 0; k < 4 && turn !== undefined && !(await lvl(living, `turn-${i}`).textContent()).endsWith(turn); k++) {
-          const before = await lvl(living, `turn-${i}`).textContent();
-          await press(living, `turn-${i}`);
-          await living.waitForFunction(([key, old]) => document.querySelector(`[data-level="${key}"]`).textContent !== old, [`turn-${i}`, before]);
-        }
-        await press(living, `lay-${i}`);
-        await lvl(living, `lay-${i}`).waitFor({ state: 'detached' });
-      }
+  await step('26 the icing arm: a slip costs only the last bit, a reload costs nothing, and the last line gets the candles out', async () => {
+    const goal = lvl(kitchen, 'goal');
+    const changed = async (press) => {
+      const before = await goal.textContent();
+      await press();
+      await kitchen.waitForFunction((old) => document.querySelector('[data-level="goal"]').textContent !== old, before);
+      return goal.textContent();
     };
-    assert.equal(await lvl(living, 'goal').count(), 0, 'only the kitchen has the picture');
-    await lay([...goal].reverse().map(([name]) => [name]));
-    await press(living, 'send');
-    await lvl(kitchen, 'copy').waitFor();
+    assert.equal(await lvl(living, 'goal').count(), 0, 'only the kitchen has the pattern');
+    assert.match(await changed(() => press(living, 'ice')), /Line 1 of 3, flower 1, 0 slips/);
+    assert.match(await changed(() => press(living, 'slip')), /Line 1 of 3, flower 1, 1 slips/);
+    await living.reload();
+    await Promise.all([playing(living), playing(kitchen)]);
+    assert.match(await goal.textContent(), /Line 1 of 3, flower 1, 1 slips/);
     assert.equal(await kitchen.locator('[data-slide="candles"]:visible').count(), 0, 'no candles yet');
-    for (const [name] of goal) {
-      await press(living, 'lift');
-      await lvl(living, `lay-${names.indexOf(name)}`).waitFor();
+    let pulls = 1;
+    while (!/All iced/.test(await goal.textContent())) {
+      await changed(() => press(living, 'ice'));
+      assert.ok(++pulls < 100, 'the picture never ends');
     }
-    await lay(goal);
-    await press(living, 'send');
     await kitchen.locator('[data-slide="candles"]:visible').waitFor();
-    return goal.map((row) => row.join(' ')).join(', ');
+    return `${/a (\w+)\./.exec(await goal.textContent())[1]}, ${pulls} flowers`;
   });
   await step('27 the candles go to the fire and back, and both blow them out', async () => {
     await slide(kitchen, living, 'candles');

@@ -49,6 +49,8 @@ export function createIcing(deps: Deps, first: GameState) {
   let baking = first.oven.baking;
   const part = role === 'living' ? handle(deps, device, first.icing) : nozzle(deps, device, first.icing);
   return {
+    /** The top of the cake, for whoever makes the cake. Kitchen only. */
+    top: device.top,
     apply({ oven, icing }: GameState, initial: boolean) {
       baking = oven.baking;
       if (initial) baked = baking ? Infinity : 0;
@@ -57,6 +59,7 @@ export function createIcing(deps: Deps, first: GameState) {
     update(dt: number, now: number) {
       if (baking) baked += dt;
       part.update(dt, now, baked >= OUT);
+      device.update(dt);
     },
     setArm: (arm: ArmPose) => part.setArm(arm),
   };
