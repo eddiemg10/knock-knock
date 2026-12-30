@@ -2,19 +2,19 @@
  "groups": {
   "base": {
    "map": "kitchen.base.webp",
-   "gain": 2.9664344787597656
+   "gain": 3.0042495727539062
   },
   "lights": {
    "map": "kitchen.lights.webp",
-   "gain": 1.7934575080871582
+   "gain": 1.804356575012207
   },
   "fan": {
    "map": "kitchen.fan.webp",
-   "gain": 2.651698112487793
+   "gain": 2.6616055965423584
   },
   "stove": {
    "map": "kitchen.stove.webp",
-   "gain": 0.57680743932724
+   "gain": 0.5820116400718689
   }
  },
  "spawn": {
