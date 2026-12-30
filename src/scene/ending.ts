@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import type { GameState, Intent, ItemId, Role } from '../core/types';
 import type { CabinAudio } from './audio';
-import { cakePhoto } from './ink';
+import { PHOTO, paintLastPhoto } from './last-photo';
 import { flat } from './level';
-import { paint, picture, sugarTop } from './pictures';
 import { makeFlame } from './materials';
 import { PLACE, lit, rod, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
- * The end: the cake rises and comes out, the candles go under the door to the
- * fire and back, and both players blow them out. The door stays shut.
+ * The end: the cake rises and comes out to be iced, the candles go under the door
+ * to the fire and back, and both players blow them out. The door stays shut. What
+ * follows, the camera drawing back from the last photo, is in cutscene.ts.
  */
 interface Deps {
   role: Role;
@@ -26,6 +26,8 @@ interface Deps {
   /** Put down what is in hand for good: it is on the cake now. */
   setDown(): void;
   reads: Reads;
+  /** Kitchen: the texture the icing arm draws on, while the cake is being iced. */
+  cakeTop: THREE.CanvasTexture | null;
   /** The living room's empty frame. */
   frame?: { group: THREE.Group; map: THREE.CanvasTexture };
 }
@@ -66,15 +68,17 @@ export function makeCandles(time: { value: number }, spread: number) {
   };
 }
 
-export function createEnding({ role, scene, audio, puff, time, addTarget, addSpot, onIntent, grab, holding, setDown, reads, frame }: Deps, first: GameState) {
+export function createEnding({ role, scene, audio, puff, time, addTarget, addSpot, onIntent, grab, holding, setDown, reads, cakeTop, frame }: Deps, first: GameState) {
   let state = first;
   const live = (hit: THREE.Object3D, on: boolean) => hit.layers.set(on ? 0 : 1);
   const damp = THREE.MathUtils.damp;
   /** Seconds since the cake went in. Never counts for somebody who arrives later. */
   let baked = first.oven.baking ? Infinity : 0;
-  /** Out of the oven once it has risen and the sugar for the top is done. */
-  const ready = () => state.sugar.solved && baked >= RISE;
-  let rang = first.sugar.solved;
+  /** Out of the oven, to be iced. */
+  const out = () => state.oven.baking && baked >= RISE;
+  /** Iced, so the candles can go on. */
+  const ready = () => out() && state.icing.solved;
+  let rang = first.oven.baking;
   const glow = (w: number, h: number, colour: number) =>
     new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: puff, color: colour, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   const wisps = Array.from({ length: 10 }, (_, i) => {
@@ -131,11 +135,18 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
     });
     const door = addTarget(vec(place.wall - 0.11, 0.92, place.door), [0.07, 1.3, 0.86], HOLD_BLOW, hold);
     // The seventh birthday.
-    const photo = texture(640, 1000, (c) => cakePhoto(c));
-    paint(sugarTop(first.sugar.puzzle.goal), (image) => {
-      cakePhoto((photo.image as HTMLCanvasElement).getContext('2d')!, image);
-      photo.needsUpdate = true;
+    const photo = texture(PHOTO.w, PHOTO.h, (c) => {
+      c.fillStyle = '#f7f0df';
+      c.fillRect(0, 0, PHOTO.w, PHOTO.h);
     });
+    photo.anisotropy = 8;
+    // With the icing as they drew it, which is only known at the end.
+    let painted = false;
+    const develop = () => {
+      if (painted || !state.icing.solved) return;
+      painted = true;
+      paintLastPhoto(photo, state.icing);
+    };
     const page = lit(photo, 0.15);
     page.transparent = true;
     page.opacity = 0;
@@ -149,21 +160,23 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
     const look = frame && addTarget(frame.group.position, [0.172, 0.262, 0.05], 'Look at the photo', reads('cake', photo));
     if (frame) addSpot(frame.group.position, 0.26, 0.32, 'north');
     const reach = () => {
-      live(fire, state.sugar.solved && !state.ending.lit && holding() === 'candles');
+      live(fire, state.icing.solved && !state.ending.lit && holding() === 'candles');
       live(door, state.ending.lit && !state.ending.won && state.items.candles === 'kitchen');
       if (look) live(look, state.ending.won);
     };
     return {
       ready,
+      out,
       candleHome: null,
       apply(next: GameState, initial: boolean) {
         if (!initial && next.ending.won && !state.ending.won) celebrate();
         if (initial) hung = next.ending.won ? 1 : 0;
         state = next;
+        develop();
         reach();
       },
       update(dt: number, now: number) {
-        hung = damp(hung, state.ending.won ? 1 : 0, 0.8, dt);
+        hung = damp(hung, state.ending.won ? 1 : 0, 3, dt); // up before the camera gets there
         page.opacity = hung;
         picture.visible = hung > 0.01;
         (halo.material as THREE.MeshBasicMaterial).opacity = (state.ending.won ? 0.22 + 0.06 * Math.sin(now * 1.6) : 0) * hung;
@@ -207,9 +220,9 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
     drip.position.set(Math.cos(a) * 0.107, 0.084 - ((i * 5) % 4) * 0.003, Math.sin(a) * 0.107);
     cake.add(drip);
   }
-  // The sugar sheets both of them worked out, right across the top.
-  const sugar = new THREE.Mesh(new THREE.CircleGeometry(0.1, 64), new THREE.MeshStandardMaterial({ map: picture(720, 720, sugarTop(first.sugar.puzzle.goal)).map, roughness: 0.2 }));
-  cake.add(flat(sugar, 0, 0.1008, 0));
+  // What the arm draws, right across the top: first the pattern to follow, in the end only the icing.
+  const icing = new THREE.Mesh(new THREE.CircleGeometry(0.1, 64), new THREE.MeshStandardMaterial({ map: cakeTop, roughness: 0.45 }));
+  cake.add(flat(icing, 0, 0.1008, 0));
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
     const dollop = lathe([[0.014, 0], [0.014, 0.005], [0.009, 0.011], [0.004, 0.015], [0, 0.018]], cream);
@@ -218,7 +231,8 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
     fruit.position.set(Math.cos(a) * 0.108, 0.113, Math.sin(a) * 0.108);
     cake.add(dollop, fruit);
   }
-  const candles = makeCandles(time, 0.042);
+  // Round the edge, so that the drawing stays clear.
+  const candles = makeCandles(time, 0.084);
   candles.group.position.y = 0.098;
   candles.group.visible = false;
   cake.add(candles.group);
@@ -246,13 +260,15 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
   });
   const cakeSpot = addSpot(CAKE.clone().add(vec(0, 0.17, 0)), 0.46, 0.42, 'south', 0.16);
   let flame = first.ending.won ? 0 : 1;
-  let served = first.sugar.solved ? 1 : 0;
+  let served = first.oven.baking ? 1 : 0;
   const reach = () => {
-    cakeSpot.off = !ready();
+    cakeSpot.off = !out();
     live(cakeHit, ready() && state.ending.lit && !state.ending.won && state.items.candles === 'kitchen' && (placed || holding() === 'candles'));
   };
   return {
     ready,
+    /** The cake stands on the worktop, waiting to be iced. */
+    out,
     candleHome,
     view: () => ({ placed }),
     setView(v: Record<string, unknown>) {
@@ -265,8 +281,8 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
       if (initial) {
         baked = next.oven.baking ? Infinity : 0;
         placed = next.ending.won;
-        served = next.sugar.solved ? 1 : 0;
-        rang = next.sugar.solved;
+        served = next.oven.baking ? 1 : 0;
+        rang = next.oven.baking;
       } else if (next.ending.won && !last.ending.won) {
         placed = true;
         wispAt = time.value + 0.25;
@@ -280,12 +296,12 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
       if (state.oven.baking && baked < RISE) {
         baked += dt;
       }
-      if (ready() && !rang) {
+      if (out() && !rang) {
         rang = true;
         audio.play('fuse_reset', { position: OVEN, gain: 0.6, rate: 1.7 });
         wispAt = now;
       }
-      const inside = state.oven.baking && !ready();
+      const inside = state.oven.baking && !out();
       const up = THREE.MathUtils.smoothstep(baked, 0.5, RISE - 0.5);
       rising.visible = inside;
       dome.scale.y = 0.16 + up * 0.95;
@@ -293,7 +309,7 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
       (blaze.material as THREE.MeshBasicMaterial).opacity = heat;
       const floor = spill.material as THREE.MeshBasicMaterial;
       floor.opacity = damp(floor.opacity, heat * 0.55, 2, dt);
-      served = damp(served, ready() ? 1 : 0, 3, dt);
+      served = damp(served, out() ? 1 : 0, 3, dt);
       stand.position.lerpVectors(home, CAKE, served > 0.5 ? 1 : 0);
       stand.scale.setScalar(served > 0.5 ? 1 : 0.86);
       cover.visible = served <= 0.5;

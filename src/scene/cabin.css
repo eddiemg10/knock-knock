@@ -75,4 +75,4 @@
 .cabin-ring[data-shared][data-partner='true'] { filter: drop-shadow(0 0 7px #ff9a4a); }
 .touch .cabin-ring[data-shared] { width: 132px; height: 132px; margin: -66px; mask: radial-gradient(circle, #0000 61px, #000 62px 65px, #0000 66px); }
 /* A spectator's view: the room alone. */
-.cabin.watched :is(.cabin-dot, .cabin-ring, .cabin-stick, .cabin-closer, .cabin-help, .cabin-name) { display: none; }
+.cabin:is(.watched, .filmed) :is(.cabin-dot, .cabin-ring, .cabin-stick, .cabin-closer, .cabin-help, .cabin-name) { display: none; }

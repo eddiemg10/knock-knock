@@ -90,6 +90,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   if (active === null && !watching) active = id;
   /** Watching only: a hidden room is not drawn. */
   let visible = true;
+  /** The ending has the camera. */
+  let film: (() => Pose) | 'away' | null = null;
+  /** Where the player was looking before. */
+  let home: [number, number] = [0, 0];
 
   // --- page -----------------------------------------------------------------
   const root = div('cabin idle');
@@ -537,7 +541,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   };
   const typing = (event: Event) => event.target instanceof HTMLInputElement;
   const onKey = (event: KeyboardEvent) => {
-    if (active !== id || typing(event)) return;
+    if (active !== id || film || typing(event)) return;
     if (!sheet.hidden && ['Escape', 'KeyE', 'Space', 'Enter'].includes(event.code)) return closeSheet();
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // In full screen Chrome leaves Escape to the game: first it frees the mouse, then it leaves.
@@ -1124,6 +1128,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const forward = new THREE.Vector3();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    if (film === 'away') return;
     // The half of a shared page nobody is using draws less often.
     if (watching ? !visible && warmth > WARM_FRAMES : active !== id && ++frame % 3 !== 0) return;
     const real = (now - last) / 1000;
@@ -1134,7 +1139,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     time.value += dt;
     const walking = fingers.stick.x || fingers.stick.y || [...keys].some((k) => /^(Key[WASD]|Arrow)/.test(k));
     if (walking && active === id) stand();
-    if (active === id) walk(dt);
+    if (active === id && !film) walk(dt);
     if (fingers.stick.x || fingers.stick.y) {
       taught.add('walk');
       root.classList.remove('new');
@@ -1151,13 +1156,17 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     turn.yaw -= turn.yaw * part;
     turn.pitch -= turn.pitch * part;
     camera.rotation.set(pitch, yaw, 0);
-    if (watching) follow(watching.pose());
+    if (film) {
+      const pose = film();
+      [yaw, pitch] = [pose.yaw, pose.pitch]; // for whoever watches
+      follow(pose);
+    } else if (watching) follow(watching.pose());
     camera.updateMatrixWorld();
     camera.getWorldDirection(forward);
     audio.setListener(camera.position, forward);
 
     const previous = hovered;
-    hovered = !watching && sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
+    hovered = !watching && !film && sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
     if (hovered !== previous) {
       if (hovered && active === id) audio.play('hover');
       if (!hovered && !fingers.holding()) releaseHold();
@@ -1276,6 +1285,24 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     setSeen(seen) {
       if (room) showSeen(seen);
       else seenEarly = seen;
+    },
+    film(camera) {
+      if (camera === film) return;
+      if (!film) home = [yaw, pitch];
+      film = camera;
+      root.classList.toggle('filmed', camera !== null);
+      if (camera) {
+        keys.clear();
+        fingers.drop();
+        releaseHold();
+        closeSheet();
+        stand();
+        if (camera !== 'away') activate(id);
+      } else {
+        last = performance.now();
+        [yaw, pitch] = home;
+      }
+      audio.setActive(camera !== 'away' && (watching ? visible : active === id));
     },
     show(now) {
       visible = now;
