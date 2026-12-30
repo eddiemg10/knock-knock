@@ -1058,7 +1058,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
 
   // --- reflections: the room photographs itself whenever its lights have changed ---
   const reflections = createReflections(renderer, scene, role === 'kitchen' ? vec(0.4, 1.5, 0) : vec(0.6, 1.5, -0.6));
-  let reflectAt = Infinity;
+  /** Once when most of the change has happened, and once when the slowest lamp is done. */
+  let reflectAt: number[] = [];
+  const relight = () => (reflectAt = [time.value + 1.1, time.value + 4.5]);
   let litBy = '';
   /** Things that fade in and out. Fully faded they would still cost as much to draw as the rest. */
   const faders: { it: THREE.Object3D; material: THREE.Material }[] = [];
@@ -1119,7 +1121,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     // The half of a shared page nobody is using draws less often.
     if (watching ? !visible && warmth > WARM_FRAMES : active !== id && ++frame % (sharpness.lowered ? 6 : 3) !== 0) return;
     const real = (now - last) / 1000;
-    const dt = Math.min(real, 0.1);
+    // The unused half may be drawn as seldom as five times a second, and still has to keep time.
+    const dt = Math.min(real, watching || active === id ? 0.1 : 0.25);
     last = now;
     if (!room) return;
     if (watching) warmth++;
@@ -1167,7 +1170,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     if (usingTouch()) {
       const can = active === id && sheet.hidden && !editor && (near() || spotAt() !== null || level?.canRead() === true);
       closer.classList.toggle('on', can);
-      if (can) closer.textContent = near() ? 'Step back' : 'Look closer';
+      const words = near() ? 'Step back' : 'Look closer';
+      if (can && closer.textContent !== words) closer.textContent = words;
     }
     highlight.show([hovered?.hit ?? null, touched?.hit ?? null]);
     highlight.update(dt, camera);
@@ -1178,10 +1182,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     if (!prepared) {
       prepared = true;
       prepare();
+      relight(); // the fire has only just been lit
     }
-    if (time.value >= reflectAt) {
+    if (time.value >= reflectAt[0]!) {
       reflections.begin();
-      reflectAt = Infinity;
+      reflectAt.shift();
     }
     for (const { it, material } of faders) it.layers.mask = material.opacity > 0.001 ? 1 : 0;
     reflections.update();
@@ -1252,7 +1257,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       shown = breakers;
       root.dataset.solved = String(breakers.solved);
       const now = lighting(state);
-      if (now !== litBy) reflectAt = time.value + 1.1;
+      if (now !== litBy) relight();
       litBy = now;
     },
     setMuted(now) {

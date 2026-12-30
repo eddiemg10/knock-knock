@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GameState } from '../core/types';
 
 /**
  * The room photographs itself, and everything shiny reflects that photograph. Six sides and then a blurring
@@ -66,5 +67,9 @@ export function createReflections(renderer: THREE.WebGLRenderer, scene: THREE.Sc
 }
 
 /** The yes and no of a game: what is on, open, solved or burning. Only that changes how a room is lit, not a scoop more or a hint. */
-export const lighting = ({ hints: _, ...state }: { hints: unknown }) =>
-  JSON.stringify(state, (key, value: unknown) => (key === 'puzzle' || (value !== null && typeof value !== 'object' && typeof value !== 'boolean') ? undefined : value));
+const tells = (value: unknown) => typeof value === 'boolean' || typeof value === 'object';
+export const lighting = ({ hints: _, ...state }: GameState) =>
+  JSON.stringify(state, (key, value: unknown) => {
+    if (key === 'puzzle' || !tells(value)) return undefined;
+    return Array.isArray(value) ? value.filter(tells) : value; // or how many there are would show
+  });

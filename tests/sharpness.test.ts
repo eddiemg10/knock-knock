@@ -47,6 +47,14 @@ describe('sharpness', () => {
     expect(s.value).toBe(1);
     expect(blurred).toBeLessThan(8000);
   });
+  it('does not stay blurred because of a slow start on a screen that only does 30 frames a second', () => {
+    for (const best of [1, 1.75]) {
+      const s = createSharpness(best);
+      play(s, 1.5, () => 60);
+      play(s, 60, () => 33.3);
+      expect(s.value).toBe(best);
+    }
+  });
   it('notices when every third frame is late, as when one page draws both rooms', () => {
     const s = createSharpness(1);
     play(s, 3, (v, i) => (v > 0.9 && i % 3 === 0 ? 34 : 16.7));

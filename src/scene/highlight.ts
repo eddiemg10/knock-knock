@@ -100,6 +100,7 @@ export function createHighlight(scene: THREE.Scene) {
   };
   // Never used, only there so that the shader is built with all the others while the room loads, and stays.
   const first = blank();
+  first.geometry = new THREE.PlaneGeometry(); // with normals, as everything it will light
   first.visible = false;
   scene.add(first);
 

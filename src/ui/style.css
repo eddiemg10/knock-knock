@@ -56,6 +56,8 @@ kbd {
 .hearth::before, .hearth::after { content: ''; position: absolute; inset: 0; }
 .hearth::before { background: radial-gradient(ellipse 34cqmax 26cqmax at 44% 80%, #0d070500 0, #0d0705b0 62%, #0d0705f2 100%), url('./hearth.webp') 44% 60% / cover; }
 .hearth::after { background: radial-gradient(circle at 44% 80%, #ff8a3a3d, #0000 40cqmax); animation: flicker 2.7s infinite; }
+/* Still there during play, only hidden. */
+.game:not(.away) > .hearth::after { animation-play-state: paused; }
 @keyframes flicker { 0%, 100% { opacity: .75; } 18% { opacity: 1; } 31% { opacity: .62; } 47% { opacity: .94; } 63% { opacity: .7; } 80% { opacity: 1; } }
 
 /* --- start page -------------------------------------------------------- */

@@ -33,6 +33,9 @@ export function createSharpness(best: number) {
   let before = 0;
   let giveUp = GIVE_UP_MS;
   let resting = 0;
+  /** How long the fewest pixels have still been too slow, and how long that may go on before looking again. */
+  let stuck = 0;
+  let recheck = GIVE_UP_MS;
 
   const restart = () => {
     frames = [];
@@ -41,7 +44,7 @@ export function createSharpness(best: number) {
   };
   const go = (to: number) => {
     level = to;
-    calm = 0;
+    calm = stuck = 0;
     restart();
   };
   return {
@@ -96,6 +99,10 @@ export function createSharpness(best: number) {
           go(0);
           resting = giveUp;
           giveUp = Math.min(LONGEST_MS, giveUp * 2);
+        } else if ((stuck += took) > recheck) {
+          // `before` may have been a bad moment, such as just after loading. Compare with full sharpness as it is now.
+          recheck = Math.min(LONGEST_MS, recheck * 2);
+          go(0);
         }
       }
       return level !== was;

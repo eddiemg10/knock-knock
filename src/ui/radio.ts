@@ -134,13 +134,15 @@ export function createRadio(root: HTMLElement, hud: HTMLElement, session: () => 
       meter.createMediaStreamSource(stream).connect(analyser);
       const wave = new Float32Array(analyser.fftSize);
       let level = 0;
+      let shown = '';
       const step = () => {
         frame = requestAnimationFrame(step);
         if (mute.hidden) return;
         analyser.getFloatTimeDomainData(wave);
         const now = muted ? 0 : Math.min(1, Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length) * 9);
         level = Math.max(now, level * 0.88);
-        mute.style.setProperty('--level', level.toFixed(2));
+        const text = level.toFixed(2);
+        if (text !== shown) mute.style.setProperty('--level', (shown = text));
       };
       step();
     } catch {
