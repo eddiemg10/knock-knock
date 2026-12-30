@@ -4,16 +4,16 @@ import * as opening from '../puzzles/opening';
 import * as photos from '../puzzles/photos';
 import { currentPuzzle } from './hints';
 import { initialState } from './reduce';
-import type { BreakersState, Dry, GameState, PuzzleId } from './types';
+import type { BreakersState, Dry, GameState, PuzzleId, SugarState } from './types';
 
 /**
  * Starting a game at any step, for testing alone. Each step is left the way two players would
  * leave it, so whatever comes next finds every wheel, bowl and key where it expects them.
  */
-export type Step = PuzzleId | 'candles';
+export type Step = PuzzleId;
 
 /** Leaves one puzzle solved, and nothing after it. A new puzzle needs a line here before the game builds. */
-const FINISH: Record<PuzzleId, (state: GameState) => GameState> = {
+const FINISH: Record<Exclude<PuzzleId, 'candles'>, (state: GameState) => GameState> = {
   opening: (s) => ({ ...s, opening: { ...opening.solved(s.opening.puzzle), panelOpen: false } }),
   swap: (s) => ({ ...s, opening: { ...s.opening, panelOpen: true }, items: { ...s.items, card: 'kitchen', key: 'living' } }),
   breakers: (s) => ({ ...s, breakers: lit(s.breakers) }),
@@ -21,9 +21,10 @@ const FINISH: Record<PuzzleId, (state: GameState) => GameState> = {
   // The desk stays locked and its key in the cupboard: finding both is part of the cups.
   photos: (s) => ({ ...s, photos: { ...s.photos, wheels: photos.answer(s.photos.puzzle), open: true } }),
   cups: (s) => ({ ...s, photos: { ...s.photos, desk: true }, items: { ...s.items, deskKey: 'living' }, cups: { ...s.cups, bowls: measured(s), solved: true } }),
-  mixing: (s) => ({ ...s, mixing: { ...s.mixing, string: [...s.mixing.puzzle.order], solved: true } }),
-  fellows: (s) => ({ ...s, fellows: { ...s.fellows, round: s.fellows.puzzle.rounds.length, tray: [], solved: true } }),
+  mixing: (s) => ({ ...s, mixing: { ...s.mixing, bowl: [...s.mixing.puzzle.order], solved: true } }),
+  fellows: (s) => ({ ...s, fellows: { ...s.fellows, picked: [...s.fellows.puzzle.missing], solved: true } }),
   oven: (s) => ({ ...s, oven: { ...s.oven, timer: s.oven.puzzle.minutes, mark: s.oven.puzzle.mark, baking: true } }),
+  sugar: (s) => ({ ...s, sugar: iced(s.sugar) }),
 };
 
 /** In the order they are played. */
@@ -37,6 +38,7 @@ export const STEPS: readonly { id: Step; name: string }[] = [
   { id: 'mixing', name: 'Mixing order' },
   { id: 'fellows', name: 'Secret ingredient' },
   { id: 'oven', name: 'Oven' },
+  { id: 'sugar', name: 'Sugar sheets' },
   { id: 'candles', name: 'Candles' },
 ];
 
@@ -67,4 +69,9 @@ function lit(state: BreakersState): BreakersState {
 function measured({ cups: { puzzle } }: GameState): Record<Dry, (typeof cups.CUPS)[number][]> {
   const pair = (dry: Dry) => cups.PAIRS.find(([a, b]) => puzzle.holds[a] + puzzle.holds[b] === puzzle.amounts[dry]) ?? [];
   return { flour: [...pair('flour')], sugar: [...pair('sugar')], milk: [...pair('milk')] };
+}
+
+function iced(state: SugarState): SugarState {
+  const goal = state.puzzle.goal;
+  return { ...state, turns: state.turns.map((_, i) => goal.find(({ sheet }) => sheet === i)!.turn), stack: goal.map(({ sheet }) => sheet), sent: goal.map((sheet) => ({ ...sheet })), solved: true };
 }

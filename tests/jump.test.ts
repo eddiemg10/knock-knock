@@ -5,15 +5,10 @@ import { initialState, reduce } from '../src/core/reduce';
 import type { GameState, Intent, Role } from '../src/core/types';
 import { answer as flames } from '../src/puzzles/card';
 import * as cups from '../src/puzzles/cups';
-import * as fellows from '../src/puzzles/fellows';
 import * as opening from '../src/puzzles/opening';
 import * as photos from '../src/puzzles/photos';
 
 const act = (state: GameState, role: Role, ...intents: Intent[]) => intents.reduce((s, intent) => reduce(s, role, intent, 0), state);
-const lay = (s: GameState) => {
-  const { jars, tiles } = s.fellows.puzzle.rounds[s.fellows.round]!;
-  return act(s, 'living', ...jars.map((jar, slot): Intent => ({ type: 'tray/lay', slot, tile: tiles.findIndex((t) => fellows.apart(t, jar) === 0) })), { type: 'tray/try' });
-};
 
 /** Plays the step `s` is at, the way two players would. */
 function play(s: GameState): GameState {
@@ -43,13 +38,18 @@ function play(s: GameState): GameState {
       return act(s, 'kitchen', { type: 'cups/try' });
     }
     case 'mixing':
-      return act(s, 'kitchen', ...s.mixing.puzzle.order.map((page, to): Intent => ({ type: 'pages/move', page, to })), { type: 'pages/try' });
+      return act(s, 'kitchen', ...s.mixing.puzzle.order.map((what): Intent => ({ type: 'bowl/put', what })), { type: 'bowl/mix' });
     case 'fellows':
-      s = lay(lay(s));
-      return act(s, 'kitchen', { type: 'jar/pick', index: fellows.target(s.fellows) });
+      return act(s, 'kitchen', ...s.fellows.puzzle.missing.map((index): Intent => ({ type: 'jar/pick', index })), { type: 'jar/pinch' });
     case 'oven':
       s = act(s, 'living', { type: 'timer/set', minutes: s.oven.puzzle.minutes }, { type: 'oven/hold', on: true });
       return act(s, 'kitchen', { type: 'oven/turn', mark: s.oven.puzzle.mark }, { type: 'oven/hold', on: true });
+    case 'sugar':
+      for (const { sheet, turn } of s.sugar.puzzle.goal) {
+        while (s.sugar.turns[sheet] !== turn) s = act(s, 'living', { type: 'sugar/turn', sheet });
+        s = act(s, 'living', { type: 'sugar/lay', sheet });
+      }
+      return act(s, 'living', { type: 'sugar/send' });
     case 'candles':
       s = act(s, 'kitchen', { type: 'item/slide', item: 'candles' });
       s = act(s, 'living', { type: 'candles/light' }, { type: 'item/slide', item: 'candles' }, { type: 'candles/blow', on: true });

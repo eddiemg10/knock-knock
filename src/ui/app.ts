@@ -1,7 +1,7 @@
 import { POSE_IDLE_MS, POSE_MS } from '../core/pose';
 import { NAME_MAX, PROTOCOL, cleanName, guestSession, hostSession, newHostSave, type HostSave, type Newcomer, type Part, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Pose, Role, Seen } from '../core/types';
-import { finished } from '../core/hints';
+import { finished, follow } from '../core/hints';
 import { isStep, stateAt, stepOf, type Step } from '../core/jump';
 import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
@@ -392,7 +392,7 @@ function playSolo(app: HTMLElement) {
     const host = mountPlayer(board, null);
     const guest = mountPlayer(board, null);
     players = [host, guest];
-    host.host(a, { ...newHostSave('living', seed), state: stateAt(seed, step), guest: me }, ({ state }) => steps.set(stepOf(state)));
+    host.host(a, { ...newHostSave('living', seed), state: follow(stateAt(seed, step), Date.now()), guest: me }, ({ state }) => steps.set(stepOf(state)));
     guest.join(b, { ...me, known: true });
     // A reload, or a copied link, comes back to the same answers at the same step.
     const url = new URL(location.href);
