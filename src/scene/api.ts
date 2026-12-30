@@ -9,6 +9,8 @@ export interface SceneOptions {
   role: Role;
   onIntent(intent: Intent): void;
   onToggleMute?(): void;
+  /** One person playing both rooms: what they hold down stays held while they go to the other room. */
+  alone?: boolean;
   /** The column of small buttons, for the scene to add its own to. */
   controls?: HTMLElement;
   /**

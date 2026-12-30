@@ -16,18 +16,20 @@ import { CabinAudio } from './audio';
 import { makeOutside, trimWindowSides } from './outside';
 import { makeFingers, onTouchChange, usingTouch } from './touch';
 import { onSettings, settings, settingsPanel } from './settings';
-import { makeFlame, useLightmaps, type LightRig } from './materials';
+import { lampLight, makeFlame, useLightmaps, type LightRig } from './materials';
 import { createCupboard } from './cupboard';
 import { decorate } from './decor';
 import { createDesk } from './desk';
 import { createFellows } from './fellows';
 import { createEnding } from './ending';
 import { createLevel } from './level';
+import { createSugar } from './sugar';
 import { createMixing } from './mixing';
 import { createOven } from './oven';
 import { createOpening, type Facing, type Reads, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { glow as light, whisper } from '../ui/glow';
+import { createHighlight } from './highlight';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
 
 const ASSETS = `${import.meta.env.BASE_URL}assets/`;
@@ -59,7 +61,7 @@ const taught = new Set<string>();
 interface Target {
   /** Roomy invisible box that is easier to hit than the thing itself. */
   hit: THREE.Mesh;
-  /** What it does, shown the first time only. Empty for things that explain themselves. */
+  /** What it does. Only shown for things that have to be held, which nothing else would tell. */
   prompt(): string;
   press(): void;
 }
@@ -83,7 +85,7 @@ const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** Exponential approach that behaves the same at any frame rate. */
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
-export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute, watching }) => {
+export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute, watching, alone }) => {
   const id = Symbol(role);
   if (active === null && !watching) active = id;
   /** Watching only: a hidden room is not drawn. */
@@ -124,7 +126,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   scene.background = new THREE.Color(0x0b0d14);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.06, 40);
   camera.rotation.order = 'YXZ';
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
+  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat) });
+  const highlight = createHighlight(scene);
   const composer = new EffectComposer(renderer, target);
   const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.1, 0.4, 2);
   composer.addPass(new RenderPass(scene, camera));
@@ -174,6 +177,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const ray = new THREE.Raycaster();
   ray.far = REACH;
   let hovered: Target | null = null;
+  /** What a finger is resting on. */
+  let touched: Target | null = null;
   let promptTimer = 0;
 
   const LOOK = 'Click to look around';
@@ -241,7 +246,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     note = { kind, lines };
   };
   const hold = (card: HTMLElement) => {
-    openPage = note = null;
+    openPage = note = over = null;
     sheet.replaceChildren(card);
     sheet.hidden = false;
     root.classList.add('reading');
@@ -256,17 +261,31 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   /** Every drawn page by name, so a watching copy can open the same one. */
   const book = new Map<string, () => void>();
   let openPage: string | null = null;
-  const reads: Reads = (name, map) => {
+  /** What a click does to the open page instead of closing it: turn it over. */
+  let over: (() => void) | null = null;
+  const reads: Reads = (name, map, back) => {
     const open = () => {
       show(map.image as HTMLCanvasElement);
       openPage = name;
+      const other = back?.();
+      if (other) over = () => {
+        show(other.image as HTMLCanvasElement);
+        openPage = `${name} back`;
+      };
     };
     book.set(name, open);
+    if (back) book.set(`${name} back`, () => {
+      const other = back();
+      if (!other) return;
+      show(other.image as HTMLCanvasElement);
+      openPage = `${name} back`;
+    });
     return open;
   };
+  const turnOrClose = () => (over ? over() : closeSheet());
   const closeSheet = () => {
     if (sheet.hidden) return;
-    openPage = note = null;
+    openPage = note = over = null;
     sheet.hidden = true;
     root.classList.remove('reading');
     audio.play('paper_put');
@@ -325,6 +344,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   /** What to do when the button or finger comes up. */
   let letGo: (() => void) | null = null;
   const grab = (then: () => void) => {
+    if (alone) return say('You keep holding it. Now the other room.');
     letGo = then;
     ring.dataset.shared = 'true'; // your half fills, and your partner's when they hold too
     ring.style.opacity = '1';
@@ -442,6 +462,12 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       return true;
     },
     release: () => releaseHold(),
+    touch(x, y) {
+      touched = sheet.hidden && !editor ? under(x, y) : null;
+    },
+    lift() {
+      touched = null;
+    },
     tap(x, y) {
       const it = under(x, y);
       if (it) return it.press();
@@ -545,9 +571,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   renderer.domElement.addEventListener('pointerdown', (event) => {
     if (sheet.hidden) return;
     event.stopImmediatePropagation();
-    closeSheet();
+    turnOrClose();
   }, { capture: true });
-  sheet.addEventListener('pointerdown', () => closeSheet());
+  sheet.addEventListener('pointerdown', () => turnOrClose());
   root.addEventListener('contextmenu', (event) => event.preventDefault());
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
@@ -602,6 +628,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     };
     const burner = glow(gltf, 'stove.glow');
     const pilot = glow(gltf, 'stove.pilot');
+    const lamp = gltf.getObjectByName('stovepilot');
+    if (lamp) lamp.position.x += 0.112; // the oven's dial sits where it was baked
     const blades = gltf.getObjectByName('fanblades');
     const hands = ['clockhour', 'clockminute', 'clocksecond'].map((n) => gltf.getObjectByName(n));
     const old = gltf.getObjectByName('note');
@@ -658,7 +686,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
         const position = at[device];
         if (now) {
           if (device === 'radio') audio.startLoop('radio', 'radio_loop', { position, fade: 0.8 });
-          if (device === 'kettle') audio.startLoop('kettle', 'kettle_loop', { position });
+          if (device === 'kettle') audio.startLoop('kettle', 'kettle_loop', { position, gain: 0.35 });
           if (device === 'fridge') audio.startLoop('fridge', 'fridge_loop', { position, fade: 1.2 });
           if (device === 'fan') audio.startLoop('fan', 'fan_loop', { position, fade: 0.6 });
           if (device === 'toaster') audio.startLoop('toaster', 'toaster_loop', { position });
@@ -766,7 +794,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
         if (hour) hour.rotation.z = (-((date.getHours() % 12) + date.getMinutes() / 60) / 12) * Math.PI * 2;
         if (date.getSeconds() !== lastSecond) {
           lastSecond = date.getSeconds();
-          audio.play('clock_tick', { position: vec(1.13, 1.9, -1.98), gain: 0.3 * settings.ambience });
+          audio.play('clock_tick', { position: vec(1.02, 1.985, -1.98), gain: 0.3 * settings.ambience });
         }
       },
     };
@@ -782,9 +810,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     const panelAt = vec(1.6, 1.45, -2.4);
 
     levers.forEach((lever, index) => {
-      addTarget(lever.position.clone().add(vec(0, 0.01, 0.03)), [0.058, 0.13, 0.09], '', () =>
+      addTarget(lever.position.clone().add(vec(0, 0.014, 0.012)), [0.058, 0.118, 0.05], '', () =>
         onIntent({ type: 'breaker/toggle', index }));
-      addTarget(props.labels[index]!.mesh.position, [0.056, 0.036, 0.02], 'Write a label', () => editLabel(index));
+      addTarget(props.labels[index]!.mesh.position, [0.062, 0.056, 0.016], 'Write a label', () => editLabel(index));
     });
     addSpot(vec(1.66, 1.45, -2.38), 0.98, 0.6, 'south');
     addSpot(vec(props.plate.position.x, props.plate.position.y + 0.2, -2.42), 0.52, 0.74, 'south');
@@ -1004,16 +1032,18 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     if (disposed) return;
     room = role === 'kitchen' ? makeKitchen(gltf.scene, light, state.breakers.puzzle) : makeLiving(gltf.scene, light, state.breakers.puzzle);
     const holding = () => level?.holding() ?? null;
+    const lamplight = lampLight(role, light);
     decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, reads, marks: state.photos.puzzle.marks });
-    const cupboard = role === 'kitchen' ? createCupboard({ scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent }, state) : null;
+    const cupboard = role === 'kitchen' ? createCupboard({ lamplight, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }, state) : null;
     const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
     const ending = createEnding({ role, scene, audio, puff: puff(), time, addTarget, addSpot, onIntent, grab, holding, setDown: () => level?.setDown(), reads, ...(desk ? { frame: desk.lastFrame } : {}) }, state);
-    level = createLevel({ role, cakeReady: ending.ready, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, reads, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook, candles: ending.candleHome! } : {} }, state);
+    level = createLevel({ lamplight, role, cakeReady: ending.ready, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, reads, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook, candles: ending.candleHome! } : {} }, state);
     for (const part of [cupboard, desk, ending]) if (part) parts.push(part);
     parts.push(
-      createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads }),
-      createOven({ role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, grab }),
-      createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }),
+      createMixing({ lamplight, role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
+      createSugar({ lamplight, role, scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, say }, state),
+      createOven({ lamplight, role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, grab }),
+      createFellows({ lamplight, role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
     );
     opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => holding() === 'key' });
     if (muted) opening.setMuted(true);
@@ -1131,17 +1161,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       if (hovered && active === id) audio.play('hover');
       if (!hovered && !fingers.holding()) releaseHold();
       dot.classList.toggle('on', hovered !== null);
+      if (previous) previous.hit.userData.pointed = false;
+      if (hovered) hovered.hit.userData.pointed = true;
       const prompt = hovered?.prompt() ?? '';
-      // Holding is easy to miss, so that one stays until it has worked once.
-      const show = prompt !== '' && !taught.has(prompt) && active === id;
-      clearTimeout(promptTimer);
-      nameTag.set(show ? prompt : '');
-      if (show) {
-        if (!isHeld(prompt)) {
-          taught.add(prompt);
-          promptTimer = window.setTimeout(() => nameTag.set(''), 2600);
-        }
-      }
+      // Holding looks like any other press, so its words come back every time. An answer still being read may finish.
+      if (isHeld(prompt) && active === id) {
+        clearTimeout(promptTimer);
+        nameTag.set(prompt);
+      } else if (isHeld(nameTag.text)) nameTag.set('');
       renderer.domElement.style.cursor = hovered ? 'pointer' : '';
     }
     if (usingTouch()) {
@@ -1149,6 +1176,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       closer.classList.toggle('on', can);
       if (can) closer.textContent = near() ? 'Step back' : 'Look closer';
     }
+    highlight.show([hovered?.hit ?? null, touched?.hit ?? null]);
+    highlight.update(dt, camera);
     room.update(dt, time.value);
     opening?.update(dt, time.value);
     level?.update(dt, time.value, near());
@@ -1193,6 +1222,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
         prompts: () => targets.map((t) => t.prompt()),
         press: (prompt: string) => targets.find((t) => t.prompt() === prompt)!.press(),
         seen: () => lastSeen.seen,
+        /** How many layers of light a target gets: 0 would mean it cannot be told from the rest. */
+        warm(index: number) {
+          highlight.show([targets[index]!.hit]);
+          return highlight.count().at(-1);
+        },
         info: () => renderer.info.render,
         scene,
         opening: () => opening,
@@ -1252,6 +1286,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       renderer.setAnimationLoop(null);
       observer.disconnect();
       listeners.delete(syncActive);
+      highlight.dispose();
       offSettings();
       offTouch();
       full.dispose();

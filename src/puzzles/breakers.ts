@@ -35,12 +35,6 @@ export const WRITING = {
   plate: ['WATER TURBINE', 'When the stove is lit, the needle must land in the green.', 'Too little or too much, and the main drops.'],
 } as const;
 
-/** Vague on purpose, and true whatever the switches feed. Timed by core/hints.ts from when the cover comes off. */
-export const HINTS = [
-  { afterMinutes: 7, text: 'Grandma never wrote a note without a reason.' },
-  { afterMinutes: 11, text: 'Everything that wakes up is hungry.' },
-  { afterMinutes: 15, text: 'Grandma measured things in breakfasts.' },
-] as const;
 
 /**
  * Work out everything that follows from the handle, the switches and the stove.

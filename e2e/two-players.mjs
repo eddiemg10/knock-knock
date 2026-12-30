@@ -269,17 +269,17 @@ async function hints(browser, base) {
     await none(a.page); // yes means nothing until the question is on screen
     await h(a.page);
     await card(a.page, 'Do you want a hint?').waitFor();
-    assert.equal(await card(a.page, 'decorations').count(), 0, 'not without a yes');
+    assert.equal(await card(a.page, 'to be counted').count(), 0, 'not without a yes');
     await n(a.page);
     await none(a.page);
     await h(a.page);
     await y(a.page);
-    await card(a.page, 'decorations').waitFor();
+    await card(a.page, 'to be counted').waitFor();
     await none(b.page);
     await h(a.page);
     await none(a.page);
     await h(a.page);
-    await card(a.page, 'decorations').waitFor();
+    await card(a.page, 'to be counted').waitFor();
     await h(a.page);
   });
   await step('15 breaker hints: the partner is always asked, can say no, and both get the line', async () => {
@@ -310,14 +310,14 @@ async function hints(browser, base) {
     await b.page.reload();
     await card(b.page, 'The other player wants a hint').waitFor(); // still asked after a reload
     await b.page.getByRole('button', { name: 'Yes' }).click();
-    await Promise.all([a, b].map(({ page }) => card(page, 'Grandma never wrote a note').waitFor()));
+    await Promise.all([a, b].map(({ page }) => card(page, 'never wrote a note without').waitFor()));
   });
   await step('16 the next request shows even while the partner still has the last hint open', async () => {
     await Promise.all([a, b].map(({ page }) => card(page, 'Do you want the next hint?').waitFor()));
     await y(a.page);
     await card(b.page, 'The other player wants a hint').waitFor();
     await y(b.page);
-    await Promise.all([a, b].map(({ page }) => card(page, 'hungry').waitFor()));
+    await Promise.all([a, b].map(({ page }) => card(page, 'Each switch wakes').waitFor()));
   });
   await step('17 the same by touch, on two phones', async () => {
     const touch = { ...phone, hasTouch: true };
@@ -331,11 +331,11 @@ async function hints(browser, base) {
     await icon(c.page).tap();
     await c.page.getByRole('button', { name: 'Yes' }).tap();
     await d.page.getByRole('button', { name: 'Yes' }).tap();
-    await Promise.all([c, d].map(({ page }) => card(page, 'Grandma never wrote a note').waitFor()));
+    await Promise.all([c, d].map(({ page }) => card(page, 'never wrote a note without').waitFor()));
     await icon(d.page).tap();
     await none(d.page);
     await icon(d.page).tap();
-    await card(d.page, 'Grandma never wrote a note').waitFor();
+    await card(d.page, 'never wrote a note without').waitFor();
     await Promise.all([c.context.close(), d.context.close()]);
   });
   await Promise.all([a.context.close(), b.context.close()]);
@@ -394,7 +394,7 @@ async function level(browser, base) {
     await press(living, 'desk');
     await lvl(living, 'scales').waitFor();
   });
-  await step('22 the cups: a wrong go empties the bowls, the right one opens the pages', async () => {
+  await step('22 the cups: a wrong go keeps the scoops, they come out one by one, the right one opens the pages', async () => {
     const scales = (await lvl(living, 'scales').textContent()).replace('Scales: ', '').split('; ').map((row) => row.split(' = ').map((side) => side.split(' ')));
     const card = await kitchen.locator('[data-card]').textContent();
     const amounts = Object.fromEntries(['flour', 'sugar', 'milk'].map((dry) => [dry, Number(new RegExp(`${dry} (\\d+)`).exec(card)[1])]));
@@ -412,46 +412,49 @@ async function level(browser, base) {
     for (const into of Object.keys(amounts)) await scoop(into, ['blue', 'blue']);
     await press(kitchen, 'cups-try');
     await lvl(kitchen, 'cups-try').filter({ hasText: 'puff of flour' }).waitFor();
-    await lvl(kitchen, 'bowl-flour').filter({ hasText: 'empty' }).waitFor();
+    await lvl(kitchen, 'bowl-flour').filter({ hasText: 'blue blue' }).waitFor();
+    for (const into of Object.keys(amounts)) for (let i = 0; i < 2; i++) await press(kitchen, `back-${into}`);
+    for (const into of Object.keys(amounts)) await lvl(kitchen, `bowl-${into}`).filter({ hasText: 'empty' }).waitFor();
     for (const [into, amount] of Object.entries(amounts)) await scoop(into, only(pairs.filter(([x, y]) => cups[x] + cups[y] === amount), into));
     await press(kitchen, 'cups-try');
-    await lvl(kitchen, 'pages-try').waitFor();
+    await lvl(kitchen, 'mix').waitFor();
   });
   await step('23 the mixing order needs both rooms', async () => {
-    const pages = [];
-    for (let i = 0; i < 7; i++) pages.push((await lvl(kitchen, `page-${i}`).textContent()).split(' over '));
-    const under = pages.map(([page, below]) => [page, below === 'nothing' ? [] : below.split(' ')]);
-    const aprons = (await rows(living, 'aprons')).filter((stains) => !stains.includes('orange'));
-    const fromPages = orders(under.map(([page]) => page)).filter((o) => under.every(([page, below]) => below.every((x) => o.indexOf(x) < o.indexOf(page))));
-    assert.ok(fromPages.length > 1, 'the kitchen cannot do it alone');
-    const order = only(fromPages.filter((o) => aprons.every((stains) => stains.every((x) => o.indexOf(x) < stains.length))), 'mixing');
-    const now = async () => Promise.all([0, 1, 2, 3, 4, 5, 6].map(async (i) => (await lvl(kitchen, `page-${i}`).textContent()).split(' ')[0]));
-    for (let to = 0; to < 7; to++)
-      for (let at = (await now()).indexOf(order[to]); at > to; at--) {
-        await press(kitchen, `left-${at}`);
-        await lvl(kitchen, `page-${at - 1}`).filter({ hasText: new RegExp(`^${order[to]} `) }).waitFor();
+    const shots = (await lvl(living, 'snapshots').textContent()).split(': ')[1].split('; ').map((s) => s.split(' '));
+    const order = [...only(shots.filter((s) => !shots.some((t) => t !== s && t[2] === s[0])), 'the first snapshot')];
+    for (let next; (next = shots.find((s) => s[0] === order.at(-1))); ) order.push(...next.slice(1));
+    assert.equal(new Set(order).size, 7);
+    const put = async (list) => {
+      for (const what of list) {
+        await press(kitchen, `put-${what}`);
+        await lvl(kitchen, `put-${what}`).filter({ hasText: 'Take out' }).waitFor();
       }
-    await press(kitchen, 'pages-try');
-    await lvl(living, 'tray').waitFor();
+    };
+    await put([...order].reverse());
+    await press(kitchen, 'mix');
+    await lvl(kitchen, 'mix').filter({ hasText: 'tries: 1' }).waitFor();
+    await press(kitchen, `put-${order[6]}`);
+    await lvl(kitchen, 'bowl').filter({ hasText: 'nothing' }).waitFor();
+    await put(order);
+    await press(kitchen, 'mix');
+    await lvl(kitchen, 'pinch').waitFor();
     return order.join(' ');
   });
-  await step('24 the fellows: two trays, then the swapped round with a sneeze', async () => {
-    for (const round of [3, 4]) {
-      await kitchen.waitForFunction((n) => document.querySelector('[data-level="jars"]')?.textContent.split('; ').length === n, round);
-      const jars = (await lvl(kitchen, 'jars').textContent()).replace('Jars: ', '').split('; ');
-      for (const [i, jar] of jars.entries()) {
-        await living.locator('[data-level^="tile-"]').getByText(jar, { exact: true }).click();
-        await living.locator('[data-level^="tile-"]').getByText(`[${i + 1}] ${jar}`, { exact: true }).waitFor();
-      }
-      await press(living, 'tray');
-    }
-    const drawing = async () => (await lvl(living, 'drawing').textContent()).replace('A drawing: ', '');
-    const first = await drawing();
-    const jar = (is) => kitchen.locator('[data-level^="jar-"]').filter({ hasText: is });
-    const all = await kitchen.locator('[data-level^="jar-"]').allTextContents();
-    await jar(all.find((x) => x !== first)).click();
-    await living.waitForFunction((old) => !document.querySelector('[data-level="drawing"]').textContent.endsWith(old), first);
-    await jar(await drawing()).click();
+  await step('24 the secret ingredient: the two who are missing from the party', async () => {
+    const jars = await kitchen.locator('[data-level^="jar-"]').allTextContents();
+    const party = (await lvl(living, 'party').textContent()).replace('The party: ', '').split('; ');
+    const missing = jars.flatMap((jar, i) => (party.includes(jar) ? [] : [i]));
+    assert.deepEqual([jars.length, missing.length, party.filter((x) => x === 'empty chair').length], [12, 2, 2]);
+    const take = async (i) => {
+      await press(kitchen, `jar-${i}`);
+      await lvl(kitchen, `jar-${i}`).filter({ hasText: '[down]' }).waitFor();
+    };
+    await take(missing[0]);
+    await take(jars.findIndex((jar) => party.includes(jar)));
+    await press(kitchen, 'pinch');
+    await lvl(kitchen, 'pinch').filter({ hasText: 'tries: 1' }).waitFor();
+    for (const i of missing) await take(i);
+    await press(kitchen, 'pinch');
     await lvl(living, 'timer').waitFor();
   });
   await step('25 the oven: a player who reloads while holding has let go, and both together start it', async () => {
@@ -484,7 +487,36 @@ async function level(browser, base) {
     await lvl(kitchen, 'cake').waitFor();
     return `${minutes} minutes, mark ${mark}`;
   });
-  await step('26 the candles go to the fire and back, and both blow them out', async () => {
+  await step('26 the sugar on top: a wrong copy says nothing is done, the right one gets the candles out', async () => {
+    const goal = await rows(kitchen, 'goal');
+    const names = ['raspberry', 'pistachio', 'blueberry', 'caramel'];
+    const lay = async (list) => {
+      for (const [name, turn] of list) {
+        const i = names.indexOf(name);
+        for (let k = 0; k < 4 && turn !== undefined && !(await lvl(living, `turn-${i}`).textContent()).endsWith(turn); k++) {
+          const before = await lvl(living, `turn-${i}`).textContent();
+          await press(living, `turn-${i}`);
+          await living.waitForFunction(([key, old]) => document.querySelector(`[data-level="${key}"]`).textContent !== old, [`turn-${i}`, before]);
+        }
+        await press(living, `lay-${i}`);
+        await lvl(living, `lay-${i}`).waitFor({ state: 'detached' });
+      }
+    };
+    assert.equal(await lvl(living, 'goal').count(), 0, 'only the kitchen has the picture');
+    await lay([...goal].reverse().map(([name]) => [name]));
+    await press(living, 'send');
+    await lvl(kitchen, 'copy').waitFor();
+    assert.equal(await kitchen.locator('[data-slide="candles"]:visible').count(), 0, 'no candles yet');
+    for (const [name] of goal) {
+      await press(living, 'lift');
+      await lvl(living, `lay-${names.indexOf(name)}`).waitFor();
+    }
+    await lay(goal);
+    await press(living, 'send');
+    await kitchen.locator('[data-slide="candles"]:visible').waitFor();
+    return goal.map((row) => row.join(' ')).join(', ');
+  });
+  await step('27 the candles go to the fire and back, and both blow them out', async () => {
     await slide(kitchen, living, 'candles');
     await press(living, 'light');
     await slide(living, kitchen, 'candles');
@@ -916,7 +948,7 @@ async function main() {
     assert.ok(await bar(a.page).isHidden(), 'not over yet');
     await heat(flames.slice(2));
     await Promise.all([a, b].map(({ page }) => page.locator('.debug-scene[data-revealed="true"]').waitFor()));
-    await ink('Measure with my cups');
+    await ink('Measure with my rose cup');
     return `flames ${flames.map((n) => n + 1).join('')}`;
   });
 

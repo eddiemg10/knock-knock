@@ -1,12 +1,13 @@
 import { expect, test } from 'vitest';
 import { currentPuzzle, finished } from '../src/core/hints';
 import { initialState, reduce, skippedState } from '../src/core/reduce';
-import type { GameState, Intent, Role, Stain } from '../src/core/types';
+import type { GameState, Ingredient, Intent, Role } from '../src/core/types';
 import * as cups from '../src/puzzles/cups';
 import * as fellows from '../src/puzzles/fellows';
 import * as mixing from '../src/puzzles/mixing';
 import * as opening from '../src/puzzles/opening';
 import * as oven from '../src/puzzles/oven';
+import * as sugar from '../src/puzzles/sugar';
 import * as photos from '../src/puzzles/photos';
 import { answer as flames } from '../src/puzzles/card';
 
@@ -54,33 +55,35 @@ test('cups: the scales give every cup, and each amount is one pair of scoops', (
   }
 });
 
-const permutations = <T>(list: readonly T[]): T[][] => (list.length < 2 ? [[...list]] : list.flatMap((x, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest])));
 
-test('mixing: neither room can do it alone, together there is one order, and every photo counts', () => {
-  const orders = permutations(mixing.STAINS);
-  for (const seed of SEEDS.slice(0, 150)) {
-    const { order, under, photos: all } = mixing.variantFor(seed);
-    const pages = orders.filter((o) => mixing.STAINS.every((page) => under[page].every((below) => o.indexOf(below) < o.indexOf(page))));
-    const shows = (o: Stain[], stains: readonly Stain[]) => stains.every((s) => o.indexOf(s) < stains.length);
-    const real = all.filter((photo) => !photo.carrot);
-    expect(pages.length).toBeGreaterThanOrEqual(30);
-    expect(orders.filter((o) => real.every((photo) => shows(o, photo.stains))).length).toBe(24);
-    expect(pages.filter((o) => real.every((photo) => shows(o, photo.stains)))).toEqual([order]);
-    for (const photo of real) expect(pages.filter((o) => shows(o, photo.stains)).length).toBeGreaterThan(1);
-    expect(orders.filter((o) => all.every((photo) => shows(o, photo.stains)))).toEqual([]); // the carrot cake never fits
+test('mixing: the snapshots chain into exactly one order, and not without all three', () => {
+  for (const seed of SEEDS) {
+    const { order, snapshots } = mixing.variantFor(seed);
+    const seen = snapshots.map(mixing.onTop);
+    let next: readonly Ingredient[] | undefined = seen.find((s) => !seen.some((t) => t !== s && t[2] === s[0]))!;
+    const chain = [...next];
+    while ((next = seen.find((s) => s[0] === chain[chain.length - 1]))) chain.push(...next.slice(1));
+    expect(chain).toEqual(order);
   }
+  let s = mixing.initial(mixing.variantFor(3));
+  const right = s.puzzle.order;
+  expect(mixing.mix(s)).toBe(s);
+  for (const what of [...right].reverse()) s = mixing.put(s, what);
+  s = mixing.mix(s);
+  expect([s.solved, s.tries, s.bowl.length]).toEqual([false, 1, 7]);
+  s = mixing.put(s, right[5]!); // second from the bottom: it and all five above it come out
+  expect(s.bowl).toEqual([right[6]]);
+  s = mixing.put(s, right[6]!);
+  for (const what of right) s = mixing.put(s, what);
+  expect(mixing.mix(s).solved).toBe(true);
 });
 
-test('fellows: all different, with lookalikes one trait away', () => {
+test('fellows: twelve different jars with near twins, ten guests, two missing', () => {
   for (const seed of SEEDS) {
-    const { rounds, last } = fellows.variantFor(seed);
-    for (const list of [rounds[0]!.tiles, rounds[1]!.tiles, last.jars])
-      list.forEach((a, i) => list.forEach((b, j) => i !== j && expect(fellows.apart(a, b)).toBeGreaterThan(0)));
-    expect(rounds.map((r) => [r.jars.length, r.tiles.length])).toEqual([[3, 9], [4, 12]]);
-    for (const jar of rounds[1]!.jars) expect(rounds[1]!.tiles.filter((t) => fellows.apart(t, jar) === 1)).toHaveLength(2);
-    for (const { jars, tiles } of rounds) for (const jar of jars) expect(tiles.filter((t) => fellows.apart(t, jar) === 0)).toHaveLength(1);
-    expect(last.jars).toHaveLength(6);
-    for (const jar of last.jars) expect(last.jars.some((x) => fellows.apart(x, jar) === 1)).toBe(true);
+    const { jars, seats, missing } = fellows.variantFor(seed);
+    expect([jars.length, seats.length, missing.length]).toEqual([12, 12, 2]);
+    expect([...seats.filter((i) => i !== null), ...missing].sort((a, b) => a - b)).toEqual(jars.map((_, i) => i));
+    jars.forEach((jar, i) => expect(Math.min(...jars.filter((_, j) => j !== i).map((other) => fellows.apart(jar, other)))).toBe(1));
   }
 });
 
@@ -103,12 +106,6 @@ test('oven: the guide and the drawings give one answer each', () => {
   }
 });
 
-const lay = (state: GameState): GameState => {
-  const { round, puzzle } = state.fellows;
-  const { jars, tiles } = puzzle.rounds[round]!;
-  return act(state, L, ...jars.map((jar, slot): Intent => ({ type: 'tray/lay', slot, tile: tiles.findIndex((t) => fellows.apart(t, jar) === 0) })), { type: 'tray/try' });
-};
-
 test('the whole level can be played from the tins to the candles, for many seeds', () => {
   for (const seed of SEEDS.slice(0, 200)) {
     let s = initialState(seed);
@@ -125,18 +122,21 @@ test('the whole level can be played from the tins to the candles, for many seeds
     s = act(s, L, { type: 'desk/unlock' });
     expect(s.photos).toMatchObject({ open: true, desk: true });
     expect(currentPuzzle(s)).toBe('cups');
-    expect(act(s, K, { type: 'pages/try' })).toBe(s);
+    expect(act(s, K, { type: 'bowl/mix' })).toBe(s);
     const { holds, amounts } = s.cups.puzzle;
     for (const into of cups.DRY) for (const cup of cups.PAIRS.find(([a, b]) => holds[a] + holds[b] === amounts[into])!) s = act(s, K, { type: 'cups/scoop', into, cup });
     s = act(s, K, { type: 'cups/try' });
     expect(currentPuzzle(s)).toBe('mixing');
-    s = act(s, K, ...s.mixing.puzzle.order.map((page, to): Intent => ({ type: 'pages/move', page, to })), { type: 'pages/try' });
+    s = act(s, K, ...s.mixing.puzzle.order.map((what): Intent => ({ type: 'bowl/put', what })), { type: 'bowl/mix' });
     expect(currentPuzzle(s)).toBe('fellows');
-    s = lay(lay(s));
-    const first = fellows.target(s.fellows);
-    s = act(s, K, { type: 'jar/pick', index: (first + 1) % 6 });
-    expect(fellows.target(s.fellows)).not.toBe(first);
-    s = act(s, K, { type: 'jar/pick', index: fellows.target(s.fellows) });
+    const [gone, absent] = s.fellows.puzzle.missing as [number, number];
+    const guest = s.fellows.puzzle.seats.find((i) => i !== null)!;
+    expect(act(s, K, { type: 'jar/pinch' })).toBe(s);
+    s = act(s, K, { type: 'jar/pick', index: gone }, { type: 'jar/pick', index: guest }, { type: 'jar/pinch' });
+    expect(s.fellows).toMatchObject({ picked: [], tries: 1, solved: false });
+    s = act(s, K, { type: 'jar/pick', index: guest }, { type: 'jar/pick', index: gone }, { type: 'jar/pick', index: absent });
+    expect(s.fellows.picked).toEqual([gone, absent]);
+    s = act(s, K, { type: 'jar/pinch' });
     expect(currentPuzzle(s)).toBe('oven');
     expect(finished(s, 'oven')).toBe(false);
     s = act(s, L, { type: 'timer/set', minutes: s.oven.puzzle.minutes }, { type: 'oven/hold', on: true });
@@ -146,7 +146,20 @@ test('the whole level can be played from the tins to the candles, for many seeds
     s = act(s, L, { type: 'oven/hold', on: true });
     expect(s.oven.baking).toBe(true);
     expect([finished(s, 'oven'), finished(s, 'ending')]).toEqual([true, false]);
-    expect(currentPuzzle(s)).toBe(null);
+    expect(currentPuzzle(s)).toBe('sugar');
+    expect(act(s, K, { type: 'item/slide', item: 'candles' })).toBe(s); // the cake isn't ready for them
+    const { goal } = s.sugar.puzzle;
+    for (const { sheet } of [...goal].reverse()) s = act(s, L, { type: 'sugar/lay', sheet });
+    s = act(s, L, { type: 'sugar/send' });
+    expect(s.sugar).toMatchObject({ tries: 1, solved: false });
+    s = act(s, L, ...goal.map((): Intent => ({ type: 'sugar/lift' })));
+    for (const { sheet, turn } of goal) {
+      while (s.sugar.turns[sheet] !== turn) s = act(s, L, { type: 'sugar/turn', sheet });
+      s = act(s, L, { type: 'sugar/lay', sheet });
+    }
+    s = act(s, L, { type: 'sugar/send' });
+    expect(s.sugar.solved).toBe(true);
+    expect(currentPuzzle(s)).toBe('candles');
     s = act(s, K, { type: 'item/slide', item: 'candles' });
     s = act(s, L, { type: 'candles/light' }, { type: 'candles/blow', on: true }); // not back on the cake yet
     expect(s.ending).toMatchObject({ lit: true, blowing: { living: false } });
@@ -162,17 +175,44 @@ test('the whole level can be played from the tins to the candles, for many seeds
   }
 });
 
+test('sugar: every sheet shows, and a sheet turned wrong can be told apart from the picture', () => {
+  const goals = new Set<string>();
+  for (const seed of SEEDS.slice(0, 400)) {
+    const { goal } = sugar.variantFor(seed);
+    const tops = sugar.seen(goal);
+    for (let sheet = 0; sheet < 4; sheet++) expect(tops.filter((top) => top === sheet).length).toBeGreaterThan(tops.length * 0.035);
+    goals.add(JSON.stringify(goal));
+    // Two lower sheets the wrong way round may look the same from above, and then they count as right.
+    goal.forEach((_, i) => expect(sugar.alike(goal.map((g, k) => (k === i ? { ...g, turn: (g.turn + 1) % 4 } : g)), goal)).toBe(false));
+  }
+  expect(goals.size).toBeGreaterThan(350);
+});
+
 test('nonsense from the other browser changes nothing', () => {
   const base = skippedState(1);
   const s: GameState = { ...base, card: { ...base.card, revealed: true }, photos: { ...base.photos, open: true }, cups: { ...base.cups, solved: true }, mixing: { ...base.mixing, solved: true }, fellows: { ...base.fellows, solved: false } };
   const bad = [
     [K, { type: 'cups/scoop', into: '__proto__', cup: 'blue' }],
     [K, { type: 'cupboard/turn', index: 9 }],
-    [L, { type: 'tray/lay', slot: 0, tile: 99 }],
-    [L, { type: 'tray/lay', slot: 7, tile: 0 }],
-    [K, { type: 'jar/pick', index: 0 }], // the trays come first
+    [K, { type: 'jar/pick', index: 12 }],
+    [L, { type: 'jar/pick', index: 0 }],
+    [K, { type: 'jar/pinch' }], // nothing taken down yet
     [L, { type: 'timer/set', minutes: 5 }],
-    [K, { type: 'tray/try' }],
+    [L, { type: 'sugar/lay', sheet: 0 }], // nothing is baking yet
   ] as unknown as [Role, Intent][];
   for (const [role, intent] of bad) expect(act(s, role, intent)).toBe(s);
+});
+
+test('cups: a wrong mix keeps the scoops, and they come out one at a time, last in first out', () => {
+  let s = cups.initial({ ...cups.variantFor(1), holds: { blue: 2, striped: 4, gold: 6, dotted: 7 }, amounts: { flour: 8, sugar: 4, milk: 13 } });
+  for (const [into, cup] of [['flour', 'blue'], ['flour', 'dotted'], ['sugar', 'striped'], ['milk', 'gold'], ['milk', 'dotted']] as const) s = cups.scoop(s, into, cup);
+  s = cups.tryAmounts(s);
+  expect([s.solved, s.tries]).toEqual([false, 1]);
+  expect(s.bowls).toEqual({ flour: ['blue', 'dotted'], sugar: ['striped'], milk: ['gold', 'dotted'] });
+  s = cups.takeBack(s, 'flour');
+  expect(s.bowls).toEqual({ flour: ['blue'], sugar: ['striped'], milk: ['gold', 'dotted'] });
+  s = cups.tryAmounts(cups.scoop(s, 'flour', 'gold'));
+  expect(s.solved).toBe(true);
+  expect(cups.takeBack(s, 'milk')).toBe(s);
+  expect(cups.takeBack(cups.initial(s.puzzle), 'milk').bowls.milk).toEqual([]);
 });

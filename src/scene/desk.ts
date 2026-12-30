@@ -54,10 +54,11 @@ export function createDesk({ scene, room, audio, addTarget, addSpot, onIntent, r
   const rose = new THREE.Group();
   rose.position.set(0, 0.668, 0.203);
   for (let i = 0; i < 5; i++) {
-    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 20, 14), brass);
+    // Red, like the one on the key.
+    const petal = new THREE.Mesh(new THREE.SphereGeometry(0.017, 20, 14), warm(0xa8323a, 0.12, 0.4));
     const a = (i / 5) * Math.PI * 2 + 0.3;
-    petal.scale.z = 0.3;
-    petal.position.set(Math.cos(a) * 0.0125, Math.sin(a) * 0.0125, 0);
+    petal.scale.z = 0.2;
+    petal.position.set(Math.cos(a) * 0.0185, Math.sin(a) * 0.0185, 0);
     rose.add(petal);
   }
   const middle = new THREE.Mesh(new THREE.CylinderGeometry(0.0078, 0.0085, 0.007, 28), brass);

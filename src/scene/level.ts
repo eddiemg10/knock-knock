@@ -4,9 +4,10 @@ import { ANIMALS, CARD_WRITING, FLAMES } from '../puzzles/card';
 import { DRY } from '../puzzles/cups';
 import type { CabinAudio } from './audio';
 import { CHART, HAND, animal, childSign, dryGoods, roseHead, paper, sign, wrap, type Sign } from './ink';
-import { makeFlame } from './materials';
+import { makeFlame, type LampLight } from './materials';
+import { flamePrint, wallTiles } from './tiles';
 import { makeCandles } from './ending';
-import { PLACE, box, frame, lit, makeKey, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
+import { PLACE, box, lit, makeKey, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
 
 /**
  * What the players hand each other, and the recipe card, in 3D.
@@ -20,6 +21,7 @@ export interface LevelDeps {
   camera: THREE.PerspectiveCamera;
   audio: CabinAudio;
   puff: THREE.Texture;
+  lamplight: LampLight;
   time: { value: number };
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
@@ -41,10 +43,11 @@ const PLACES: readonly Where[] = ['tin', 'hand', 'floor', 'stove', 'away'];
 
 const CARD_W = 0.11;
 const CARD_H = 0.15;
-const SIGNS: readonly Sign[] = ['height', 'rose', 'apron', 'doodle', 'radio'];
+const SIGNS: readonly Sign[] = ['height', 'rose', 'bowl', 'chair', 'radio', 'cake'];
 /** The middle burner, just above the coil. */
 const BURNER = vec(0, 0.921, -1.7);
-const PLATE = vec(0, 0.912, -1.47);
+/** The third knob on the cooker's front: the heat under the front burner. */
+const HEAT = vec(-0.175, 0.826, -1.3735);
 
 const page = (map: THREE.CanvasTexture) => map.image as HTMLCanvasElement;
 export const flat = (mesh: THREE.Object3D, x: number, y: number, z: number, turn = 0) => {
@@ -53,8 +56,34 @@ export const flat = (mesh: THREE.Object3D, x: number, y: number, z: number, turn
   return mesh;
 };
 
-/** The recipe card. `warmth` is how far the ink has started to show, `lines` how many lines can be read. */
-export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amounts'], warmth: number, lines: number) {
+/** Granny's rose cup, whole. The rose is the one on the real cup. */
+function roseCup(c: CanvasRenderingContext2D, x: number, y: number, w: number) {
+  const h = w * 0.86;
+  c.save();
+  c.translate(x, y);
+  c.lineWidth = Math.max(1.6, w * 0.07);
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  c.strokeStyle = '#74421a';
+  c.beginPath();
+  c.moveTo(w * 0.8, h * 0.2);
+  c.bezierCurveTo(w * 1.04, h * 0.1, w * 1.04, h * 0.68, w * 0.7, h * 0.7);
+  c.stroke();
+  c.fillStyle = '#fffaf0';
+  c.beginPath();
+  c.moveTo(w * 0.03, 0);
+  c.lineTo(w * 0.82, 0);
+  c.bezierCurveTo(w * 0.82, h * 0.62, w * 0.7, h, w * 0.43, h);
+  c.bezierCurveTo(w * 0.15, h, w * 0.03, h * 0.62, w * 0.03, 0);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  roseHead(c, w * 0.425, h * 0.45, w * 0.23, '#b8322c');
+  c.restore();
+}
+
+/** The recipe card. `warmth` is how far the ink has started to show, `lines` how many lines can be read, `ticks` how far each step's tick is drawn. */
+export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amounts'], warmth: number, lines: number, ticks: readonly number[] = []) {
   const W = 760;
   const H = 1040;
   c.globalAlpha = 1;
@@ -63,22 +92,26 @@ export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amoun
   c.strokeStyle = '#a9824f';
   c.lineWidth = 5;
   c.strokeRect(26, 26, W - 52, H - 52);
+  scorch(c, W, H, lines < CARD_WRITING.lines.length);
   c.textAlign = 'center';
   c.fillStyle = '#2b2f45';
-  c.font = `700 104px ${HAND}`;
-  c.fillText(CARD_WRITING.title, W / 2, 136);
-  c.beginPath();
-  c.moveTo(150, 168);
-  c.quadraticCurveTo(W / 2, 184, W - 150, 166);
-  c.stroke();
+  c.font = `700 84px ${HAND}`;
+  const title = wrap(c, CARD_WRITING.title, 650);
+  title.forEach((row, k) => c.fillText(row, W / 2, (title.length > 1 ? 110 : 146) + k * 76));
+  // The amounts need more room than the other steps.
+  const TOP = 214;
+  const tall = (i: number) => (i === 1 ? 1.65 : 1);
+  const unit = (H - 40 - TOP) / CARD_WRITING.lines.reduce((sum, _, i) => sum + tall(i), 0);
+  let y = TOP;
   CARD_WRITING.lines.forEach((text, i) => {
-    const y = 196 + i * 162;
+    const h = unit * tall(i);
+    const mid = y + h / 2;
     c.globalAlpha = 1;
-    c.strokeStyle = 'rgba(90,120,150,.3)';
+    c.strokeStyle = 'rgba(90,120,150,.45)';
     c.lineWidth = 2;
     c.beginPath();
-    c.moveTo(60, y + 152);
-    c.lineTo(W - 60, y + 152);
+    c.moveTo(48, y);
+    c.lineTo(W - 48, y);
     c.stroke();
     const shown = THREE.MathUtils.clamp(lines - i, 0, 1);
     // Something is there, but not yet anything that can be read.
@@ -86,45 +119,105 @@ export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amoun
     c.strokeStyle = '#a8712f';
     c.lineWidth = 7;
     c.beginPath();
-    for (let x = 0; x <= 60; x++) c.lineTo(190 + x * (6 + (i % 3)), y + 84 + Math.sin(x * 1.3 + i * 2) * 12 + Math.sin(x * 0.47) * 9);
+    for (let x = 0; x <= 60; x++) c.lineTo(170 + x * (6 + (i % 3)), mid + Math.sin(x * 1.3 + i * 2) * 12 + Math.sin(x * 0.47) * 9);
     c.stroke();
-    if (!shown) return;
-    c.globalAlpha = shown;
-    const brown = '#74421a';
-    sign(c, SIGNS[i]!, 112, y + 132, 104, brown);
-    c.fillStyle = brown;
-    c.textAlign = 'left';
-    c.font = `700 56px ${HAND}`;
-    const rows = wrap(c, text, 500);
-    rows.forEach((row, k) => c.fillText(row, 192, y + (rows.length > 1 || i === 1 ? 62 : 84) + k * 52));
-    // How much of each, in rose cups: a rose for every one.
-    if (i === 1)
-      DRY.forEach((dry, k) => {
-        const x = 176 + k * 184;
-        dryGoods(c, dry, x + 20, y + 146, 60);
-        for (let n = 0; n < amounts[dry]; n++) roseHead(c, x + 60 + (n % 5) * 24, y + 92 + Math.floor(n / 5) * 25, 10.5, '#94402a');
-      });
-    c.textAlign = 'center';
+    if (shown) {
+      const tick = ticks[i] ?? 0;
+      const brown = '#74421a';
+      c.globalAlpha = shown;
+      if (i === 1) roseCup(c, 58, mid - 38, 88);
+      else if (SIGNS[i]) sign(c, SIGNS[i], 102, mid + 48, 92, brown);
+      c.globalAlpha = shown * (1 - 0.35 * Math.min(1, tick));
+      c.fillStyle = brown;
+      c.textAlign = 'left';
+      c.font = `700 48px ${HAND}`;
+      const rows = wrap(c, text, 478);
+      if (i === 1) {
+        c.fillText(rows[0]!, 168, y + 56);
+        // One rose cup for every cupful, with a gap after each five.
+        DRY.forEach((dry, k) => {
+          const base = y + 112 + k * 50;
+          dryGoods(c, dry, 186, base, 42);
+          for (let n = 0; n < amounts[dry]; n++) roseCup(c, 216 + n * 29.5 + Math.floor(n / 5) * 9, base - 31, 28);
+        });
+      } else rows.forEach((row, k) => c.fillText(row, 168, mid + 16 + (k - (rows.length - 1) / 2) * 48));
+      if (tick > 0) {
+        c.globalAlpha = 1;
+        c.strokeStyle = '#2b3f7a';
+        c.lineWidth = 9;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.setLineDash([130 * tick, 400]);
+        c.beginPath();
+        c.moveTo(648, mid + 2);
+        c.quadraticCurveTo(658, mid + 10, 667, mid + 30);
+        c.quadraticCurveTo(682, mid - 12, 714, mid - 34);
+        c.stroke();
+        c.setLineDash([]);
+        c.lineCap = 'butt';
+        c.lineJoin = 'miter';
+      }
+    }
+    y += h;
   });
   c.globalAlpha = 1;
+  c.textAlign = 'center';
 }
 
+/** Where a hot pan ring once touched the corner. The ink under it has already browned a little. */
+function scorch(c: CanvasRenderingContext2D, W: number, H: number, early: boolean) {
+  const [x, y, r] = [W - 92, H - 96, 128];
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, W, H);
+  c.clip();
+  for (const [width, colour] of [[58, 'rgba(150,95,40,.16)'], [34, 'rgba(120,68,24,.24)'], [13, 'rgba(84,44,14,.38)']] as const) {
+    c.lineWidth = width;
+    c.strokeStyle = colour;
+    c.beginPath();
+    c.arc(x, y, r, 0, 7);
+    c.stroke();
+  }
+  if (early) {
+    // Pieces of handwriting, only as far as the heat reached. Not enough to read.
+    c.beginPath();
+    c.arc(x, y, r + 30, 0, 7);
+    c.arc(x, y, r - 34, 0, 7, true);
+    c.clip();
+    c.fillStyle = '#74421a';
+    c.textAlign = 'right';
+    c.font = `700 48px ${HAND}`;
+    c.fillText('make it', W - 52, H - 170);
+    c.fillText('pretty', W - 60, H - 60);
+  }
+  c.restore();
+}
+/** The back of the recipe, in ordinary ink. */
+const cardBack = () =>
+  texture(760, 1040, (c) => {
+    paper(c, 760, 1040, '#efe3c6', 0.3);
+    c.fillStyle = '#2b2f45';
+    c.font = `600 74px ${HAND}`;
+    c.textAlign = 'left';
+    wrap(c, CARD_WRITING.back, 610).forEach((row, i) => c.fillText(row, 78, 220 + i * 92));
+    // The scorch comes through.
+    const g = c.createRadialGradient(92, 944, 84, 92, 944, 160);
+    for (const [at, a] of [[0, 0], [0.45, 0.2], [0.6, 0.24], [1, 0]] as const) g.addColorStop(at, `rgba(110,62,22,${a})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, 760, 1040);
+  });
+
+/** Four animals in a row, and nothing else. */
 const letterPage = ({ letter }: CardPuzzle) =>
   texture(800, 1080, (c) => {
     paper(c, 800, 1080, '#efe3c6');
-    c.fillStyle = '#2b2f45';
-    c.font = `600 62px ${HAND}`;
-    c.textAlign = 'left';
-    wrap(c, CARD_WRITING.letter[0], 650).forEach((row, i) => c.fillText(row, 78, 130 + i * 66));
-    letter.forEach((which: Animal, i) => animal(c, which, 145 + i * 170, 660, 158));
+    letter.forEach((which: Animal, i) => animal(c, which, 145 + i * 170, 560, 158));
     c.strokeStyle = 'rgba(58,44,34,.35)';
     c.lineWidth = 4;
     c.beginPath();
-    c.moveTo(70, 664);
-    c.quadraticCurveTo(400, 676, 730, 662);
+    c.moveTo(70, 564);
+    c.quadraticCurveTo(400, 576, 730, 562);
     c.stroke();
-    c.fillStyle = '#2b2f45';
-    wrap(c, CARD_WRITING.letter[1], 650).forEach((row, i) => c.fillText(row, 78, 800 + i * 66));
   });
 
 /** What the fire left of another card. */
@@ -193,7 +286,7 @@ export const chartPage = (marks: PhotosPuzzle['marks']) =>
     });
   });
 
-export function createLevel({ role, scene, camera, audio, puff, time, addTarget, addSpot, onIntent, reads, say, touch, homes, cakeReady }: LevelDeps, { card: { puzzle }, cups: { puzzle: { amounts } } }: GameState) {
+export function createLevel({ role, scene, camera, audio, puff, lamplight, time, addTarget, addSpot, onIntent, reads, say, touch, homes, cakeReady }: LevelDeps, { card: { puzzle }, cups: { puzzle: { amounts } } }: GameState) {
   const place = PLACE[role];
   const doorAt = vec(place.wall, 0.02, place.door);
   let state: GameState | null = null;
@@ -328,7 +421,9 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
       told = true;
     }
   };
-  const readCard = reads('card', cardMap);
+  // Before the ink shows there is something to find on the back. Afterwards the front is all anyone wants.
+  const backMap = cardBack();
+  const readCard = reads('card', cardMap, () => (state?.card.revealed ? null : backMap));
   const readHand = () => {
     if (hand !== 'card') return false;
     readCard();
@@ -350,7 +445,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   // Held low in the corner. Only a fingertip can reach it there; the mouse has its right button.
   const heldHit = addTarget(vec(0, 0, 0), [0.13, 0.17, 0.012], 'Read the recipe', readHand);
   grip.add(heldHit);
-  const gapHit = addTarget(vec(place.wall - 0.1, 0.09, place.door), [0.24, 0.18, 0.9], 'Slide it under the door', () => {
+  const gapHit = addTarget(vec(place.wall - 0.1, 0.09, place.door), [0.24, 0.18, 0.9], '', () => {
     if (!hand || !state) return;
     if (!(state.opening.open.kitchen && state.opening.open.living)) {
       say('Something is still in the way');
@@ -370,7 +465,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     letter = box(0.115, 0.155, 0.001, [back, back, back, back, face, back]);
     letter.rotation.set(-0.14, 0, 0.07);
     tinSpace.add(letter);
-    letterHit = addTarget(tinSpace.localToWorld(vec(0.08, 0.215, -0.036)), [0.04, 0.2, 0.13], 'Read the letter', reads('letter', map));
+    letterHit = addTarget(tinSpace.localToWorld(vec(0.08, 0.215, -0.036)), [0.04, 0.2, 0.13], 'Look at the animals', reads('letter', map));
 
     const scrapMap = scrapPage();
     const scrap = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.108), lit(scrapMap, 0.22));
@@ -388,7 +483,8 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   const ring = new THREE.Group();
   let heat = 0;
   let size: Flame = 0;
-  const plateLamp: THREE.MeshStandardMaterial[] = [];
+  const flameLamp: THREE.MeshStandardMaterial[] = [];
+  const heatKnob = new THREE.Group();
   if (role === 'kitchen') {
     burnerHit = addTarget(BURNER.clone().setY(0.95), [0.25, 0.08, 0.25], () => (state?.card.onStove ? 'Take the card' : 'Lay the card down'), () => {
       if (state?.card.onStove || hand === 'card') onIntent({ type: 'card/place' });
@@ -402,46 +498,40 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
     ring.position.copy(BURNER).setY(0.913);
     scene.add(ring);
 
-    // A little enamel plate at the front of the hob, tipped up towards the cook.
-    const plate = new THREE.Group();
-    plate.position.copy(PLATE);
-    plate.rotation.x = 0.42;
-    plate.add(rounded(0.3, 0.014, 0.088, 0.006, warm(0x2f4238, 0.15, 0.4), 0, 0.012, 0));
-    const rim = new THREE.Mesh(frame(0.296, 0.084, 0.003, 0.003, 0.006), warm(0xb08d57, 0.08, 0.32, 0.85));
-    plate.add(flat(rim, 0, 0.018, 0));
-    [0, 1, 2].forEach((n) => {
+    // One of the cooker's own knobs, with three flames printed round it the way cookers have them.
+    const print = (n: number, x: number, y: number, h: number) => {
       const map = texture(192, 192, (c) => {
-        const k = [0.42, 0.68, 1][n]!;
         c.translate(96, 176);
-        c.scale(k * 1.5, k * 1.5);
-        c.fillStyle = '#f0dcae';
-        c.beginPath();
-        c.moveTo(0, 0);
-        c.bezierCurveTo(-42, -4, -44, -46, -16, -66);
-        c.bezierCurveTo(-16, -48, -6, -46, -4, -58);
-        c.bezierCurveTo(-2, -78, 4, -92, 8, -104);
-        c.bezierCurveTo(14, -78, 42, -58, 36, -26);
-        c.bezierCurveTo(32, -8, 20, 0, 0, 0);
-        c.fill();
+        c.scale(1.5, 1.5);
+        flamePrint(c, '#8a3a1e');
       });
-      const m = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.4, emissiveMap: map, emissive: 0xffb055, emissiveIntensity: 0.15, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      plateLamp.push(m);
-      const icon = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.07), m);
-      const x = (n - 1) * 0.096;
-      plate.add(flat(icon, x, 0.0195, 0));
-      if (n < 2) plate.add(flat(box(0.0015, 0.06, 0.001, warm(0xb08d57, 0.08, 0.32, 0.85)), x + 0.048, 0.0195, 0));
-      const hit = addTarget(PLATE.clone().add(vec(x, 0.02, 0)), [0.082 + n * 0.004, 0.05, 0.09], ['Low', 'Middle', 'High'][n]!, () => {
+      const m = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.4, emissiveMap: map, emissive: 0xff8a3a, emissiveIntensity: 0, depthWrite: false });
+      flameLamp.push(m);
+      const icon = new THREE.Mesh(new THREE.PlaneGeometry(h * 1.23, h * 1.23), m);
+      icon.position.copy(HEAT).add(vec(x, y + h * 0.5, 0.0012));
+      scene.add(icon);
+      const hit = addTarget(HEAT.clone().add(vec((n - 1) * 0.044, 0.008, 0.02)), [0.042 + n * 0.0005, 0.1, 0.05], ['Low', 'Middle', 'High'][n]!, () => {
         size = n as Flame;
         heat = 1;
-        plateLamp[n]!.emissiveIntensity = 3;
+        flameLamp[n]!.emissiveIntensity = 3;
         audio.play('stove_ignite', { position: BURNER, gain: 0.25 + n * 0.2, rate: 1.35 - n * 0.2 });
         onIntent({ type: 'stove/flame', flame: n as Flame });
       });
       flameHits.push(hit);
-    });
-    const under = shadow(0.29, 0.08, 0.012, 0.6);
-    scene.add(plate, flat(under, PLATE.x, 0.9035, PLATE.z));
-    addSpot(PLATE.clone().add(vec(0, 0.02, -0.13)), 0.42, 0.42, vec(0, 1, 0.75));
+    };
+    print(0, -0.0375, 0.003, 0.014);
+    print(1, 0, 0.0285, 0.018);
+    print(2, 0.04, 0.003, 0.027);
+    const metal = warm(0x6a4a28, 0.008, 0.4, 0.85);
+    const barrel = new THREE.Mesh(new THREE.LatheGeometry(([[0, 0], [0.026, 0], [0.027, 0.003], [0.024, 0.005], [0.018, 0.006], [0.0195, 0.01], [0.0185, 0.028], [0.016, 0.032], [0, 0.033]] as const).map(([x, y]) => new THREE.Vector2(x, y)), 40), metal);
+    barrel.rotation.x = Math.PI / 2;
+    heatKnob.add(barrel, box(0.0034, 0.015, 0.002, warm(0xf0e6d2, 0.012, 0.5), 0, 0.008, 0.033));
+    heatKnob.position.copy(HEAT);
+    heatKnob.rotation.z = Math.PI;
+    scene.add(heatKnob);
+    lamplight(heatKnob);
+    addSpot(HEAT, 0.17, 0.15, 'south');
+    scene.add(wallTiles(puzzle));
   }
 
   // --- smoke ---
@@ -468,12 +558,15 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   // --- the ink ---
   let warmth = 0;
   let lines = 0;
+  /** The steps on the card, in order, and how far each tick is drawn. */
+  const solved = (s: GameState) => [s.photos.open, s.cups.solved, s.mixing.solved, s.fellows.solved, s.oven.baking, s.sugar.solved];
+  let ticks: number[] = [];
   let drawn = '';
   const redraw = () => {
-    const now = `${warmth.toFixed(2)} ${lines.toFixed(1)}`;
+    const now = `${warmth.toFixed(2)} ${lines.toFixed(1)} ${ticks.map((t) => t.toFixed(2)).join(' ')}`;
     if (now === drawn) return;
     drawn = now;
-    drawCard(page(cardMap).getContext('2d')!, amounts, warmth, lines);
+    drawCard(page(cardMap).getContext('2d')!, amounts, warmth, lines, ticks);
     cardMap.needsUpdate = true;
   };
 
@@ -554,6 +647,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
       if (!last) {
         lines = next.card.revealed ? CARD_WRITING.lines.length : 0;
         warmth = next.card.revealed ? 1 : next.card.flames.length / FLAMES;
+        ticks = solved(next).map(Number);
         redraw();
       }
       reach();
@@ -584,6 +678,8 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
       warmth = THREE.MathUtils.damp(warmth, to, to < warmth ? 1.6 : 3, dt);
       if (Math.abs(warmth - to) < 0.004) warmth = to;
       lines = state.card.revealed ? Math.min(CARD_WRITING.lines.length, lines + dt * 1.1) : 0;
+      const done = solved(state);
+      ticks = done.map((is, i) => (is ? Math.min(1, (ticks[i] ?? 0) + dt * 1.6) : 0));
       redraw();
 
       if (role === 'kitchen') {
@@ -594,7 +690,9 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
         const burst = Math.min(1, heat * 3);
         const h = 0.014 + burst * [0.012, 0.04, 0.085][size]!;
         for (const flame of ring.children) ((flame as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.size!.value.set(0.02 + h * 0.28, h);
-        plateLamp.forEach((m) => (m.emissiveIntensity = THREE.MathUtils.damp(m.emissiveIntensity, on ? 0.75 : 0.12, 4, dt)));
+        flameLamp.forEach((m) => (m.emissiveIntensity = THREE.MathUtils.damp(m.emissiveIntensity, on ? 0.12 : 0, 4, dt)));
+        // Off points down; it turns to the flame it was set to and springs back.
+        heatKnob.rotation.z = THREE.MathUtils.damp(heatKnob.rotation.z, heat > 0.15 ? [1.45, 0, -1.45][size]! : Math.PI, 9, dt);
       }
       for (const w of smoke) {
         const t = (now - w.born) / 2.6;

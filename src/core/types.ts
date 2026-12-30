@@ -34,24 +34,30 @@ export type Intent =
   | { type: 'desk/unlock' }
   /** Kitchen. One scoop of an ingredient, with one of the four whole cups. */
   | { type: 'cups/scoop'; into: Dry; cup: Cup }
-  /** Kitchen. Tips all three bowls out again. */
-  | { type: 'cups/empty' }
+  /** Kitchen. Takes the last scoop out of a bowl again. */
+  | { type: 'cups/back'; from: Dry }
   /** Kitchen. Tries all three amounts at once. */
   | { type: 'cups/try' }
-  /** Kitchen. Hangs a page at a place on the string, 0 to 6; the others make room. */
-  | { type: 'pages/move'; page: Stain; to: number }
-  | { type: 'pages/try' }
-  /** Living room. Lays a tile (by its index in this round's tiles) in the tray, or takes one out with null. */
-  | { type: 'tray/lay'; slot: number; tile: number | null }
-  | { type: 'tray/try' }
-  /** Kitchen, last round only. */
+  /** Kitchen. Puts an ingredient in the mixing bowl, or takes it out again with everything on top of it. */
+  | { type: 'bowl/put'; what: Ingredient }
+  | { type: 'bowl/mix' }
+  /** Kitchen. Takes a spice jar down, or puts it back. */
   | { type: 'jar/pick'; index: number }
+  /** Kitchen. A pinch from both jars into the bowl. */
+  | { type: 'jar/pinch' }
   /** Living room. Granny's kitchen timer, in fives. */
   | { type: 'timer/set'; minutes: number }
   /** Kitchen. The oven dial, 1 to 12. */
   | { type: 'oven/turn'; mark: number }
   /** Either room. Send true when they start holding and false when they let go. */
   | { type: 'oven/hold'; on: boolean }
+  /** Living room. A sugar sheet still on its paper: a quarter turn, or onto the cake board. */
+  | { type: 'sugar/turn'; sheet: number }
+  | { type: 'sugar/lay'; sheet: number }
+  /** Living room. Takes the top sheet off the board again. */
+  | { type: 'sugar/lift' }
+  /** Living room. Slides a paper copy of the board under the door. */
+  | { type: 'sugar/send' }
   /** Living room. At the fire, while holding the candles. */
   | { type: 'candles/light' }
   /** Either room. Send true when they start blowing and false when they stop. */
@@ -202,20 +208,18 @@ export interface CupsState {
   solved: boolean;
 }
 
-export type Stain = 'egg' | 'cocoa' | 'raspberry' | 'pistachio' | 'blueberry' | 'cream' | 'poppy';
+export type Ingredient = 'flour' | 'sugar' | 'milk' | 'eggs' | 'cocoa' | 'butter' | 'raspberries';
 
 export interface MixingPuzzle {
   /** The answer. Never show it. */
-  order: readonly Stain[];
-  /** For each page, the stains lying under its own. Kitchen only. */
-  under: Record<Stain, readonly Stain[]>;
-  /** Granny's apron in each photo. `carrot` is the other cake: it has an orange stain too. Living room only. */
-  photos: readonly { stains: readonly Stain[]; carrot: boolean }[];
+  order: readonly Ingredient[];
+  /** What was in the bowl in each snapshot, first to last. Only the last three can be seen. Living room only. */
+  snapshots: readonly (readonly Ingredient[])[];
 }
 export interface MixingState {
   puzzle: MixingPuzzle;
-  /** The pages on the string, left to right. */
-  string: Stain[];
+  /** What is in the bowl, first to last. */
+  bowl: Ingredient[];
   tries: number;
   solved: boolean;
 }
@@ -228,19 +232,18 @@ export interface Fellow {
   holds: number;
 }
 export interface FellowsPuzzle {
-  /** Two rounds: the kitchen's jars, left to right, and the living room's tiles. */
-  rounds: readonly { jars: readonly Fellow[]; tiles: readonly Fellow[] }[];
-  /** The last round: the kitchen's jars, and the order the living room's drawing goes through them. */
-  last: { jars: readonly Fellow[]; targets: readonly number[] };
+  /** The kitchen's spice rack, left to right and top to bottom. */
+  jars: readonly Fellow[];
+  /** The living room's picture: who sits where, by jar number, or null for an empty chair. */
+  seats: readonly (number | null)[];
+  /** The answer, by jar number. Never show it. */
+  missing: readonly number[];
 }
 export interface FellowsState {
   puzzle: FellowsPuzzle;
-  /** 0 and 1: the tray. 2: the swapped round. */
-  round: number;
-  tray: (number | null)[];
+  /** The jars taken down, at most two, by number. */
+  picked: number[];
   tries: number;
-  /** Wrong jars so far. The living room's drawing is last.jars[last.targets[sneezes % targets.length]]. */
-  sneezes: number;
   solved: boolean;
 }
 
@@ -266,6 +269,29 @@ export interface OvenState {
   /** The cake is in, for good. */
   baking: boolean;
 }
+/** One sheet of sugar: which, and how many quarter turns to the right. */
+export interface SugarSheet {
+  sheet: number;
+  turn: number;
+}
+export interface SugarPuzzle {
+  /** The kitchen's picture, from the bottom sheet up. Never draw it in the living room before it is solved. */
+  goal: readonly SugarSheet[];
+  /** How the sheets lie at first, by sheet number. */
+  start: readonly number[];
+}
+/** The sugar on the cake, laid while it bakes. Rules in puzzles/sugar.ts. */
+export interface SugarState {
+  puzzle: SugarPuzzle;
+  /** Quarter turns, by sheet number. */
+  turns: number[];
+  /** On the board, by sheet number, from the bottom up. */
+  stack: number[];
+  /** The last copy that came under the door. */
+  sent: SugarSheet[] | null;
+  tries: number;
+  solved: boolean;
+}
 export interface EndingState {
   lit: boolean;
   blowing: Record<Role, boolean>;
@@ -273,12 +299,25 @@ export interface EndingState {
   won: boolean;
 }
 
-export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat' | 'photos' | 'cups' | 'mixing' | 'fellows' | 'oven';
+export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat' | 'photos' | 'cups' | 'mixing' | 'fellows' | 'oven' | 'sugar' | 'candles';
+/** What the pair is stuck on: a puzzle, or one half of it. */
+export type HintTopic =
+  | 'opening'
+  | `swap/${'key' | 'panel'}`
+  | `breakers/${'start' | 'needle'}`
+  | `heat/${'blank' | 'flames'}`
+  | 'photos'
+  | `cups/${'key' | 'scales'}`
+  | 'mixing'
+  | 'fellows'
+  | `oven/${'time' | 'dial'}`
+  | 'sugar'
+  | 'candles';
 
-/** Hints for the puzzle in play. Rules in core/hints.ts. */
+/** Hints for the topic in play. Rules in core/hints.ts. */
 export interface HintState {
-  puzzle: PuzzleId | null;
-  /** Host's clock when this puzzle started. */
+  topic: HintTopic | null;
+  /** Host's clock when this topic started. */
   since: number | null;
   /** How many hints time has unlocked. */
   unlocked: number;
@@ -303,6 +342,7 @@ export interface GameState {
   mixing: MixingState;
   fellows: FellowsState;
   oven: OvenState;
+  sugar: SugarState;
   ending: EndingState;
 }
 

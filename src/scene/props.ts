@@ -276,23 +276,33 @@ export function panelProps(switchX: readonly number[], { green, writing }: Break
   const labels = switchX.map((x, i) => {
     const el = document.createElement('canvas');
     el.width = 320;
-    el.height = 144;
+    el.height = 288;
     const map = new THREE.CanvasTexture(el);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.0495, 0.0235), flat(map, 0.18));
-    mesh.position.set(x, 1.356, -2.4595);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.0565, 0.0505), flat(map, 0.18));
+    // Large enough to write on, and over the small strips that came with the panel.
+    mesh.position.set(x, 1.3455, -2.4545);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.0605, 0.0545, 0.004), new THREE.MeshStandardMaterial({ color: 0x3a2415, emissive: 0x3a2415, emissiveIntensity: 0.12, roughness: 0.7 }));
+    frame.position.set(x, 1.3455, -2.457);
+    group.add(frame);
     mesh.name = `label.${i}`;
     group.add(mesh);
     const write = (text: string) => {
       const c = el.getContext('2d')!;
       c.fillStyle = '#efe4c8';
-      c.fillRect(0, 0, 320, 144);
+      c.fillRect(0, 0, 320, 288);
+      c.strokeStyle = 'rgba(60,70,110,.28)';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(24, 206);
+      c.lineTo(296, 206);
+      c.stroke();
       c.fillStyle = '#26304f';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.font = '700 92px Caveat, "Segoe Print", cursive';
-      c.fillText(text, 160, 74, 300);
+      c.font = '700 112px Caveat, "Segoe Print", cursive';
+      c.fillText(text, 160, 152, 300);
       map.needsUpdate = true;
     };
     write('');

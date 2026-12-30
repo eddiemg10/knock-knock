@@ -5,7 +5,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { ROLES, otherRole, type GameState, type Intent,  type Pose, type Role, type Seen } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 
 /** Play, or only watch and listen. */
 export type Part = 'player' | 'spectator';
@@ -176,7 +176,7 @@ function voiceLink(transport: Transport, onVoice: (stream: MediaStream | null, p
   };
 }
 
-function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fellows, mixing, opening, oven, photos }: GameState): string {
+function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fellows, mixing, opening, oven, photos, sugar }: GameState): string {
   switch (intent.type) {
     case 'hint/ask':
       return 'hint yes';
@@ -202,26 +202,31 @@ function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fe
       return 'unlock desk';
     case 'cups/scoop':
       return `${intent.into} + ${intent.cup}`;
-    case 'cups/empty':
-      return 'tip the bowls out';
+    case 'cups/back':
+      return `${intent.from} - one scoop`;
     case 'cups/try':
       return `amounts ${cups.solved ? 'RIGHT' : 'wrong'}`;
-    case 'pages/move':
-      return `pages ${mixing.string.join(' ')}`;
-    case 'pages/try':
-      return `pages ${mixing.solved ? 'RIGHT' : 'wrong'}`;
-    case 'tray/lay':
-      return `tray ${fellows.tray.map((tile) => tile ?? '-').join(' ')}`;
-    case 'tray/try':
-      return `tray tried, now round ${fellows.round + 1}`;
+    case 'bowl/put':
+      return `bowl ${mixing.bowl.join(' ') || 'empty'}`;
+    case 'bowl/mix':
+      return `mix ${mixing.solved ? 'RIGHT' : 'wrong'}`;
     case 'jar/pick':
-      return `jar ${intent.index + 1} ${fellows.solved ? 'RIGHT' : 'wrong'}`;
+      return `jars down: ${fellows.picked.map((i) => i + 1).join(' ') || 'none'}`;
+    case 'jar/pinch':
+      return `pinch ${fellows.solved ? 'RIGHT' : 'wrong'}`;
     case 'timer/set':
       return `timer ${oven.timer}`;
     case 'oven/turn':
       return `oven mark ${oven.mark}`;
     case 'oven/hold':
       return `oven ${intent.on ? 'hold' : 'let go'}${oven.baking ? ' BAKING' : ''}`;
+    case 'sugar/turn':
+      return `sugar ${intent.sheet + 1} turned ${sugar.turns[intent.sheet]}`;
+    case 'sugar/lay':
+    case 'sugar/lift':
+      return `sugar board ${sugar.stack.map((i) => i + 1).join(' ') || 'empty'}`;
+    case 'sugar/send':
+      return `sugar ${sugar.solved ? 'RIGHT' : 'wrong'}`;
     case 'candles/light':
       return 'light candles';
     case 'candles/blow':

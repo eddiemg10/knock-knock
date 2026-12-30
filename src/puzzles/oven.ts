@@ -6,11 +6,6 @@ import type { Dish, EndingState, OvenPuzzle, OvenState, Programme, Role } from '
  * "In after the news, out before the play." The living room works out the minutes
  * and sets the timer; the kitchen works out the dial. They start it together.
  */
-export const HINTS = [
-  { afterMinutes: 3, text: 'Nobody announces the end of a programme.' },
-  { afterMinutes: 6, text: 'Not everything starts from nothing.' },
-  { afterMinutes: 9, text: 'This oven likes company.' },
-] as const;
 export const MARKS = 12;
 export const TIMER_MAX = 120;
 const OTHERS: readonly Programme[] = ['music', 'football', 'garden', 'story', 'dance'];
