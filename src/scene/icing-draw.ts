@@ -86,9 +86,9 @@ export function cakeTop(c: C, icing: IcingState, wet: readonly Point[], size: nu
       const now = l === icing.line;
       for (let i = now ? from + 4 : 0; i < points.length; i += 7) {
         const lead = now && i <= to;
-        c.fillStyle = lead ? '#4f2412' : now ? 'rgba(120,78,50,.75)' : 'rgba(150,112,84,.38)';
+        c.fillStyle = lead ? '#3a1408' : now ? 'rgba(84,44,24,.85)' : 'rgba(110,70,46,.55)';
         c.beginPath();
-        c.arc(points[i]![0], points[i]![1], lead ? 0.02 : 0.013, 0, 7);
+        c.arc(points[i]![0], points[i]![1], lead ? 0.026 : 0.017, 0, 7);
         c.fill();
       }
     });
@@ -99,6 +99,6 @@ export function cakeTop(c: C, icing: IcingState, wet: readonly Point[], size: nu
     const { points, flowers } = linesOf(icing.puzzle)[icing.line]!;
     pipe(c, [...unpack(icing.trail), ...wet]);
     // The last ones first, so that the one to aim for lies on top where a line comes back to its start.
-    for (let i = flowers.length - 1; i > icing.flower; i--) flower(c, points[flowers[i]!]!, i === icing.flower + 1 ? 0.062 : 0.045, i === icing.flower + 1);
+    for (let i = flowers.length - 1; i > icing.flower; i--) flower(c, points[flowers[i]!]!, i === icing.flower + 1 ? 0.075 : 0.045, i === icing.flower + 1);
   });
 }

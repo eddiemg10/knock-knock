@@ -424,7 +424,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
     spot = to;
     before = { yaw, pitch };
     const tall = Math.tan(THREE.MathUtils.degToRad((camera.aspect < 1 ? 74 : 62) / 2));
-    const far = Math.max(0.42, (to.h / 2 / tall) * 1.25, (to.w / 2 / (tall * camera.aspect)) * 1.12);
+    const far = Math.max(to.close ?? 0.42, (to.h / 2 / tall) * 1.25, (to.w / 2 / (tall * camera.aspect)) * 1.12);
     eyeAt.copy(to.at).addScaledVector(to.normal, far);
     eyeAt.y += to.rise;
     const away = Math.hypot(eyeAt.x - to.at.x, eyeAt.z - to.at.z);
