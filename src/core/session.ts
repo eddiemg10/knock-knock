@@ -5,7 +5,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { ROLES, otherRole, type GameState, type Intent,  type Pose, type Role, type Seen } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 
 /** Play, or only watch and listen. */
 export type Part = 'player' | 'spectator';
@@ -202,8 +202,8 @@ function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fe
       return 'unlock desk';
     case 'cups/scoop':
       return `${intent.into} + ${intent.cup}`;
-    case 'cups/empty':
-      return 'tip the bowls out';
+    case 'cups/back':
+      return `${intent.from} - one scoop`;
     case 'cups/try':
       return `amounts ${cups.solved ? 'RIGHT' : 'wrong'}`;
     case 'pages/move':

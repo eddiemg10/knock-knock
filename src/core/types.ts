@@ -34,8 +34,8 @@ export type Intent =
   | { type: 'desk/unlock' }
   /** Kitchen. One scoop of an ingredient, with one of the four whole cups. */
   | { type: 'cups/scoop'; into: Dry; cup: Cup }
-  /** Kitchen. Tips all three bowls out again. */
-  | { type: 'cups/empty' }
+  /** Kitchen. Takes the last scoop out of a bowl again. */
+  | { type: 'cups/back'; from: Dry }
   /** Kitchen. Tries all three amounts at once. */
   | { type: 'cups/try' }
   /** Kitchen. Hangs a page at a place on the string, 0 to 6; the others make room. */

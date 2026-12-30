@@ -57,7 +57,7 @@ const ROOM: Record<Intent['type'], Role | 'either'> = {
   'cupboard/try': 'kitchen',
   'desk/unlock': 'living',
   'cups/scoop': 'kitchen',
-  'cups/empty': 'kitchen',
+  'cups/back': 'kitchen',
   'cups/try': 'kitchen',
   'pages/move': 'kitchen',
   'pages/try': 'kitchen',
@@ -104,8 +104,8 @@ function step(state: GameState, role: Role, intent: Intent, now: number): Partia
       return { photos: photos.unlockDesk(state.photos, state.items.deskKey === 'living') };
     case 'cups/scoop':
       return { cups: cups.scoop(state.cups, intent.into, intent.cup) };
-    case 'cups/empty':
-      return { cups: cups.tipOut(state.cups) };
+    case 'cups/back':
+      return { cups: cups.takeBack(state.cups, intent.from) };
     case 'cups/try':
       return { cups: cups.tryAmounts(state.cups) };
     case 'pages/move':

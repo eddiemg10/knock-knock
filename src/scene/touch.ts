@@ -45,6 +45,10 @@ interface Actions {
   /** Press what is under the finger if it has to be held. True if it was. */
   hold(x: number, y: number): boolean;
   release(): void;
+  /** A finger came down here and may become a tap. */
+  touch(x: number, y: number): void;
+  /** It did not, or it is over. */
+  lift(): void;
   tap(x: number, y: number): void;
   look(dx: number, dy: number): void;
   /** Fingers spread apart, or pinched together. */
@@ -87,6 +91,7 @@ export function makeFingers(root: HTMLElement, canvas: HTMLCanvasElement, act: A
     const walks = !walker && x - box.left < box.width * 0.42 && y - box.top > box.height * 0.4;
     const finger: Finger = { does: 'nothing yet', fromX: x, fromY: y, x, y, walks, at: event.timeStamp };
     fingers.set(event.pointerId, finger);
+    act.touch(x, y);
     if (act.hold(x, y)) finger.does = 'hold';
     spread = between(looking());
   });
@@ -110,6 +115,7 @@ export function makeFingers(root: HTMLElement, canvas: HTMLCanvasElement, act: A
     }
     if (f.does === 'nothing yet') {
       if (far < SLOP) return;
+      act.lift();
       f.does = f.walks && !walker ? 'walk' : 'look';
       if (f.does === 'walk') {
         walker = f;
@@ -147,6 +153,7 @@ export function makeFingers(root: HTMLElement, canvas: HTMLCanvasElement, act: A
     const f = fingers.get(event.pointerId);
     if (!f) return;
     fingers.delete(event.pointerId);
+    act.lift();
     if (f === walker) rest();
     if (f.does === 'hold') act.release();
     if (f.does === 'nothing yet' && event.type === 'pointerup' && event.timeStamp - f.at < TAP_MS) act.tap(f.x, f.y);

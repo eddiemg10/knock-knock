@@ -53,8 +53,34 @@ export const flat = (mesh: THREE.Object3D, x: number, y: number, z: number, turn
   return mesh;
 };
 
-/** The recipe card. `warmth` is how far the ink has started to show, `lines` how many lines can be read. */
-export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amounts'], warmth: number, lines: number) {
+/** Granny's rose cup, whole. The rose is the one on the real cup. */
+function roseCup(c: CanvasRenderingContext2D, x: number, y: number, w: number) {
+  const h = w * 0.86;
+  c.save();
+  c.translate(x, y);
+  c.lineWidth = Math.max(1.6, w * 0.07);
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  c.strokeStyle = '#74421a';
+  c.beginPath();
+  c.moveTo(w * 0.8, h * 0.2);
+  c.bezierCurveTo(w * 1.04, h * 0.1, w * 1.04, h * 0.68, w * 0.7, h * 0.7);
+  c.stroke();
+  c.fillStyle = '#fffaf0';
+  c.beginPath();
+  c.moveTo(w * 0.03, 0);
+  c.lineTo(w * 0.82, 0);
+  c.bezierCurveTo(w * 0.82, h * 0.62, w * 0.7, h, w * 0.43, h);
+  c.bezierCurveTo(w * 0.15, h, w * 0.03, h * 0.62, w * 0.03, 0);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  roseHead(c, w * 0.425, h * 0.45, w * 0.23, '#b8322c');
+  c.restore();
+}
+
+/** The recipe card. `warmth` is how far the ink has started to show, `lines` how many lines can be read, `ticks` how far each step's tick is drawn. */
+export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amounts'], warmth: number, lines: number, ticks: readonly number[] = []) {
   const W = 760;
   const H = 1040;
   c.globalAlpha = 1;
@@ -65,20 +91,23 @@ export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amoun
   c.strokeRect(26, 26, W - 52, H - 52);
   c.textAlign = 'center';
   c.fillStyle = '#2b2f45';
-  c.font = `700 104px ${HAND}`;
-  c.fillText(CARD_WRITING.title, W / 2, 136);
-  c.beginPath();
-  c.moveTo(150, 168);
-  c.quadraticCurveTo(W / 2, 184, W - 150, 166);
-  c.stroke();
+  c.font = `700 84px ${HAND}`;
+  const title = wrap(c, CARD_WRITING.title, 650);
+  title.forEach((row, k) => c.fillText(row, W / 2, (title.length > 1 ? 110 : 146) + k * 76));
+  // The amounts need more room than the other steps.
+  const TOP = 214;
+  const tall = (i: number) => (i === 1 ? 1.65 : 1);
+  const unit = (H - 40 - TOP) / CARD_WRITING.lines.reduce((sum, _, i) => sum + tall(i), 0);
+  let y = TOP;
   CARD_WRITING.lines.forEach((text, i) => {
-    const y = 196 + i * 162;
+    const h = unit * tall(i);
+    const mid = y + h / 2;
     c.globalAlpha = 1;
-    c.strokeStyle = 'rgba(90,120,150,.3)';
+    c.strokeStyle = 'rgba(90,120,150,.45)';
     c.lineWidth = 2;
     c.beginPath();
-    c.moveTo(60, y + 152);
-    c.lineTo(W - 60, y + 152);
+    c.moveTo(48, y);
+    c.lineTo(W - 48, y);
     c.stroke();
     const shown = THREE.MathUtils.clamp(lines - i, 0, 1);
     // Something is there, but not yet anything that can be read.
@@ -86,27 +115,49 @@ export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amoun
     c.strokeStyle = '#a8712f';
     c.lineWidth = 7;
     c.beginPath();
-    for (let x = 0; x <= 60; x++) c.lineTo(190 + x * (6 + (i % 3)), y + 84 + Math.sin(x * 1.3 + i * 2) * 12 + Math.sin(x * 0.47) * 9);
+    for (let x = 0; x <= 60; x++) c.lineTo(170 + x * (6 + (i % 3)), mid + Math.sin(x * 1.3 + i * 2) * 12 + Math.sin(x * 0.47) * 9);
     c.stroke();
-    if (!shown) return;
-    c.globalAlpha = shown;
-    const brown = '#74421a';
-    sign(c, SIGNS[i]!, 112, y + 132, 104, brown);
-    c.fillStyle = brown;
-    c.textAlign = 'left';
-    c.font = `700 56px ${HAND}`;
-    const rows = wrap(c, text, 500);
-    rows.forEach((row, k) => c.fillText(row, 192, y + (rows.length > 1 || i === 1 ? 62 : 84) + k * 52));
-    // How much of each, in rose cups: a rose for every one.
-    if (i === 1)
-      DRY.forEach((dry, k) => {
-        const x = 176 + k * 184;
-        dryGoods(c, dry, x + 20, y + 146, 60);
-        for (let n = 0; n < amounts[dry]; n++) roseHead(c, x + 60 + (n % 5) * 24, y + 92 + Math.floor(n / 5) * 25, 10.5, '#94402a');
-      });
-    c.textAlign = 'center';
+    if (shown) {
+      const tick = ticks[i] ?? 0;
+      const brown = '#74421a';
+      c.globalAlpha = shown;
+      if (i === 1) roseCup(c, 58, mid - 38, 88);
+      else if (SIGNS[i]) sign(c, SIGNS[i], 102, mid + 48, 92, brown);
+      c.globalAlpha = shown * (1 - 0.35 * Math.min(1, tick));
+      c.fillStyle = brown;
+      c.textAlign = 'left';
+      c.font = `700 48px ${HAND}`;
+      const rows = wrap(c, text, 478);
+      if (i === 1) {
+        c.fillText(rows[0]!, 168, y + 56);
+        // One rose cup for every cupful, with a gap after each five.
+        DRY.forEach((dry, k) => {
+          const base = y + 112 + k * 50;
+          dryGoods(c, dry, 186, base, 42);
+          for (let n = 0; n < amounts[dry]; n++) roseCup(c, 216 + n * 29.5 + Math.floor(n / 5) * 9, base - 31, 28);
+        });
+      } else rows.forEach((row, k) => c.fillText(row, 168, mid + 16 + (k - (rows.length - 1) / 2) * 48));
+      if (tick > 0) {
+        c.globalAlpha = 1;
+        c.strokeStyle = '#2b3f7a';
+        c.lineWidth = 9;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.setLineDash([130 * tick, 400]);
+        c.beginPath();
+        c.moveTo(648, mid + 2);
+        c.quadraticCurveTo(658, mid + 10, 667, mid + 30);
+        c.quadraticCurveTo(682, mid - 12, 714, mid - 34);
+        c.stroke();
+        c.setLineDash([]);
+        c.lineCap = 'butt';
+        c.lineJoin = 'miter';
+      }
+    }
+    y += h;
   });
   c.globalAlpha = 1;
+  c.textAlign = 'center';
 }
 
 const letterPage = ({ letter }: CardPuzzle) =>
@@ -468,12 +519,15 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
   // --- the ink ---
   let warmth = 0;
   let lines = 0;
+  /** The steps on the card, in order, and how far each tick is drawn. */
+  const solved = (s: GameState) => [s.photos.open, s.cups.solved, s.mixing.solved, s.fellows.solved, s.oven.baking];
+  let ticks: number[] = [];
   let drawn = '';
   const redraw = () => {
-    const now = `${warmth.toFixed(2)} ${lines.toFixed(1)}`;
+    const now = `${warmth.toFixed(2)} ${lines.toFixed(1)} ${ticks.map((t) => t.toFixed(2)).join(' ')}`;
     if (now === drawn) return;
     drawn = now;
-    drawCard(page(cardMap).getContext('2d')!, amounts, warmth, lines);
+    drawCard(page(cardMap).getContext('2d')!, amounts, warmth, lines, ticks);
     cardMap.needsUpdate = true;
   };
 
@@ -554,6 +608,7 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
       if (!last) {
         lines = next.card.revealed ? CARD_WRITING.lines.length : 0;
         warmth = next.card.revealed ? 1 : next.card.flames.length / FLAMES;
+        ticks = solved(next).map(Number);
         redraw();
       }
       reach();
@@ -584,6 +639,8 @@ export function createLevel({ role, scene, camera, audio, puff, time, addTarget,
       warmth = THREE.MathUtils.damp(warmth, to, to < warmth ? 1.6 : 3, dt);
       if (Math.abs(warmth - to) < 0.004) warmth = to;
       lines = state.card.revealed ? Math.min(CARD_WRITING.lines.length, lines + dt * 1.1) : 0;
+      const done = solved(state);
+      ticks = done.map((is, i) => (is ? Math.min(1, (ticks[i] ?? 0) + dt * 1.6) : 0));
       redraw();
 
       if (role === 'kitchen') {

@@ -37,9 +37,9 @@ export function createDebugLevel(root: HTMLElement, role: Role, onIntent: (inten
     if (photos.open && !cups.solved) {
       for (const into of DRY) {
         text(`bowl-${into}`, `${into}: ${cups.bowls[into].join(' ') || 'empty'}`);
+        button(`back-${into}`, `Take a scoop out of the ${into}`, { type: 'cups/back', from: into });
         for (const cup of CUPS) button(`scoop-${into}-${cup}`, `${into}: a ${cup} cup`, { type: 'cups/scoop', into, cup });
       }
-      button('cups-empty', 'Tip the bowls out', { type: 'cups/empty' });
       button('cups-try', `Try the amounts${cups.tries ? ' (a puff of flour)' : ''}`, { type: 'cups/try' });
     }
     if (cups.solved && !mixing.solved) {
