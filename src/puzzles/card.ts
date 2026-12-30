@@ -24,10 +24,8 @@ export const CARD_WRITING = {
     'In after the news, out before the play.',
     'And while it bakes, make it pretty.',
   ],
-  letter: [
-    "My best secrets are in lemon juice. You'll see nothing until the page is warm.",
-    'Never the fire! That is how we lost the apple pie.',
-  ],
+  /** On the back, in ordinary ink. */
+  back: 'Your grandad warmed the last one over the fireplace. That is why nobody has my apple pie recipe. Be gentler with this one.',
   scrap: 'Apple Pie',
 } as const;
 

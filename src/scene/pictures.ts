@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { Ingredient } from '../core/types';
+import type { Ingredient, SugarSheet } from '../core/types';
 import { VISIBLE } from '../puzzles/mixing';
+import { SHEETS } from '../puzzles/sugar';
 
 /**
  * Pictures kept as SVG text: what lies in the mixing bowl, and Grandma at it.
@@ -82,3 +83,22 @@ export function grandma(n: number, bowl: readonly Ingredient[]): string {
  <path d="M178 112Q210 116 204 140" stroke="#5f7fa0" stroke-width="23" fill="none" stroke-linecap="round"/><path d="M208 134q8 16-4 22-15 3-16-9l4-15z" fill="#efbd9b"/><path d="M194 150L222 92" stroke="#a8713f" stroke-width="7" stroke-linecap="round"/><ellipse cx="225" cy="86" rx="9" ry="13" transform="rotate(25 225 86)" fill="#a8713f"/>
  <path d="M0 0H240V250H0z" fill="url(#v${n})"/>`);
 }
+
+// --- the sugar on top -------------------------------------------------------------------------
+/** One sheet in a box from -100 to 100, turned, with its shape cut right through. */
+const sugarSheet = ({ sheet, turn }: SugarSheet) => {
+  const { colour, hole, cut } = SHEETS[sheet]!;
+  const id = `cut${sheet}`;
+  return `<g transform="rotate(${turn * 90})"><mask id="${id}" maskUnits="userSpaceOnUse" x="-101" y="-101" width="202" height="202"><circle r="100" fill="#fff"/><path d="${hole}" fill="#000"/></mask><circle r="100" fill="${colour}" mask="url(#${id})"/><path d="${cut === 'flower' ? '' : hole}" fill="none" stroke="#000" stroke-opacity=".14" stroke-width="2"/></g>`;
+};
+export const sheetPicture = (sheet: SugarSheet) => svg('-101 -101 202 202', 512, 512, sugarSheet(sheet));
+const CHERRY = '<path d="M0 -113q3-10 12-13" stroke="#3f6b3a" stroke-width="2.5" fill="none"/><circle cy="-109" r="8.5" fill="#c4163a"/><circle cx="-3" cy="-112" r="2.3" fill="#fff"/>';
+const MINT = '<path d="M100 0Q109 -15 124 0 109 15 100 0z" fill="#3f9a5a"/><path d="M103 0H121" stroke="#e8f5e4"/>';
+const top = (stack: readonly SugarSheet[]) => `<circle r="129" fill="#dfe3dc"/><circle r="118" fill="#8a5a38"/><circle r="103" fill="#fffaf0"/>${stack.map(sugarSheet).join('')}${CHERRY}${MINT}`;
+/** The cake from above on its plate, cherry at the top and mint leaf on the right. */
+export const cakeFromAbove = (stack: readonly SugarSheet[]) => svg('-130 -130 260 260', 720, 720, top(stack));
+/** Only the sugar, for the cake itself. */
+export const sugarTop = (stack: readonly SugarSheet[]) => svg('-104 -104 208 208', 720, 720, `<circle r="103" fill="#fffaf0"/>${stack.map(sugarSheet).join('')}`);
+/** Grandma's page: the finished cake, and a slice from the side with every colour in its order. */
+export const cakePage = (stack: readonly SugarSheet[]) =>
+  svg('0 0 620 430', 1488, 1032, `<g transform="translate(200 215) scale(1.32)">${top(stack)}</g><g transform="translate(404 96) scale(1.62)"><path d="M8 66H112V124H8z" fill="#8a5a38"/><path d="M8 92H112" stroke="#f7e4c4" stroke-width="7"/><path d="M8 56H112V67H8z" fill="#fffaf0"/>${stack.map(({ sheet }, n) => `<path d="M8 ${46 - n * 10}H112V${57 - n * 10}H8z" fill="${SHEETS[sheet]!.colour}" stroke="#000" stroke-opacity=".2"/>`).join('')}</g>`);

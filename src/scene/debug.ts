@@ -97,11 +97,11 @@ export const createDebugScene: CreateScene = (container, { role, onIntent, watch
     for (const { item, slide } of slides) slide.hidden = slideItem(state, role, item).items === items;
     const mine = items.card === role && opening.open[role];
     card.hidden = !mine;
-    card.textContent = `The card: ${CARD_WRITING.title}. ${c.revealed ? `${CARD_WRITING.lines.join(' ')} In roses: ${Object.entries(state.cups.puzzle.amounts).map(([dry, n]) => `${dry} ${n}`).join(', ')}.` : c.flames.length ? `The ink darkens (${c.flames.length}).` : 'Blank.'}`;
+    card.textContent = `The card: ${CARD_WRITING.title}. ${c.revealed ? `${CARD_WRITING.lines.join(' ')} In roses: ${Object.entries(state.cups.puzzle.amounts).map(([dry, n]) => `${dry} ${n}`).join(', ')}.` : c.flames.length ? `The ink darkens (${c.flames.length}).` : 'Blank.'} On the back: ${CARD_WRITING.back}`;
     place.hidden = !mine;
     place.textContent = c.onStove ? 'Pick up the card' : 'Lay the card on the stove';
     for (const flame of flames) flame.hidden = !breakers.solved || !c.onStove || c.revealed;
-    letter.textContent = opening.open[role] ? `Letter: ${CARD_WRITING.letter.join(' ')} Drawn below: ${c.puzzle.letter.join(' ')}` : '';
+    letter.textContent = opening.open[role] ? `A card of animals. Drawn below: ${c.puzzle.letter.join(' ')}` : '';
     smoke.dataset.smoke = String(c.fades);
     smoke.textContent = c.fades ? `Wisps of smoke under the door so far: ${c.fades}` : '';
     root.dataset.revealed = String(c.revealed);

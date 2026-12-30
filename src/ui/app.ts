@@ -187,7 +187,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
     onState(state: GameState, initial: boolean) {
       const role = session?.role ?? pendingRole;
       if (!role) return;
-      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute(), controls: hud });
+      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute(), controls: hud, alone: roomCode === null });
       scene.applyState(state, { initial });
       hints.apply(state.hints, role, initial);
       radio.apply(state.opening, role);

@@ -112,7 +112,7 @@ const ANIMAL: Record<Animal, (c: C) => void> = {
 };
 export const animal = (c: C, which: Animal, x: number, y: number, size: number) => inBox(c, x, y, size, () => ANIMAL[which](c));
 
-export type Sign = 'height' | 'rose' | 'apron' | 'doodle' | 'radio';
+export type Sign = 'height' | 'rose' | 'bowl' | 'chair' | 'radio' | 'cake';
 const SIGN: Record<Sign, (c: C) => void> = {
   height: (c) => shape(c, 'M34 6 L34 95 M66 6 L66 95 M34 22 L50 22 M34 40 L56 40 M34 58 L50 58 M34 76 L56 76', null),
   rose: (c) => {
@@ -120,13 +120,9 @@ const SIGN: Record<Sign, (c: C) => void> = {
     oval(c, 50, 36, 27, 26, null);
     shape(c, 'M50 38 Q44 32 50 28 Q60 28 60 38 Q58 48 46 47 Q34 42 38 28 Q48 16 62 22 M28 44 Q40 60 58 56 Q70 50 72 40', null);
   },
-  apron: (c) => shape(c, 'M36 10 Q50 26 64 10 M36 10 L36 40 Q20 46 18 92 L82 92 Q80 46 64 40 L64 10 M36 40 L64 40 M36 58 L64 58 L62 76 L38 76Z', null),
-  doodle: (c) => {
-    shape(c, 'M28 48 Q26 24 50 24 Q76 26 74 54 Q74 84 50 84 Q24 82 28 48Z M40 84 L38 95 M60 84 L62 95 M28 60 L14 50 M74 60 L88 68', null);
-    eye(c, 42, 48, 4);
-    eye(c, 59, 48, 4);
-    shape(c, 'M42 64 Q50 72 60 63 M36 24 L44 6 L62 8 L64 25', null);
-  },
+  bowl: (c) => shape(c, 'M10 48 L90 48 Q86 84 62 90 L38 90 Q14 84 10 48Z M6 48 L94 48 M54 48 L78 8 M70 12 Q76 2 86 6 Q88 16 78 20Z', null),
+  chair: (c) => shape(c, 'M28 6 L28 95 M72 6 L72 95 M28 12 Q50 4 72 12 M28 32 L72 32 M42 9 L42 32 M58 9 L58 32 M22 56 L78 56 L78 64 L22 64Z', null),
+  cake: (c) => shape(c, 'M16 56 Q16 46 50 46 Q84 46 84 56 L84 84 Q84 92 50 92 Q16 92 16 84Z M16 58 Q24 70 32 60 Q41 74 50 62 Q59 74 68 60 Q76 70 84 58 M50 46 L50 26 M50 20 Q44 12 50 4 Q56 12 50 20', null),
   radio: (c) => {
     shape(c, 'M12 36 Q12 28 20 28 L80 28 Q88 28 88 36 L88 86 Q88 92 80 92 L20 92 Q12 92 12 86Z M70 28 L86 4', null);
     oval(c, 36, 60, 16, 16, null);
@@ -169,20 +165,6 @@ export function wrap(c: C, text: string, width: number): string[] {
   }
   return line ? [...lines, line] : lines;
 }
-
-/** Two teacups on a seesaw, one side down. A joke, not a sum. */
-export const seesaw = (c: C, x: number, y: number, size: number) =>
-  inBox(c, x, y, size, () => {
-    const cup = (cx: number, cy: number, s: number, fill: string) => {
-      shape(c, `M${cx - s} ${cy - s * 1.4} L${cx - s * 0.7} ${cy} L${cx + s * 0.7} ${cy} L${cx + s} ${cy - s * 1.4}Z`, fill);
-      shape(c, `M${cx + s * 0.95} ${cy - s * 1.1} q${s * 0.7} ${s * 0.1} ${-s * 0.1} ${s * 0.75}`, null);
-    };
-    shape(c, 'M50 66 L40 92 L60 92Z', '#b98d5a');
-    shape(c, 'M6 48 L94 82', null);
-    cup(19, 51, 9, '#d8c9ad');
-    cup(80, 74, 14, '#b9c6cc');
-    shape(c, 'M74 48 q-5 -6 0 -12 M84 46 q-5 -6 0 -12', null);
-  });
 
 export const dish = (c: C, which: 0 | 1 | 2, x: number, y: number, size: number) =>
   inBox(c, x, y, size, () => {
@@ -502,7 +484,7 @@ export function scalesPage(c: C, scales: CupsPuzzle['scales']) {
 }
 
 /** The seventh birthday photo: this cake, just after the candles went out. */
-export function cakePhoto(c: C) {
+export function cakePhoto(c: C, sugar?: CanvasImageSource) {
   const [W, H] = [640, 1000];
   c.fillStyle = '#f4ecd9';
   c.fillRect(0, 0, W, H);
@@ -551,6 +533,7 @@ export function cakePhoto(c: C) {
   shape(c, 'M186 738 Q321 766 456 738 L456 754 Q321 784 186 754Z', '#f6ecd8');
   shape(c, 'M186 684 Q186 726 208 722 Q226 716 232 736 Q246 752 262 730 Q284 722 296 746 Q312 762 330 738 Q350 726 366 744 Q386 754 398 728 Q420 716 434 726 Q456 726 456 684Z', '#f6ecd8');
   oval(c, 321, 682, 135, 26, '#f6ecd8');
+  if (sugar) c.drawImage(sugar, 191, 658, 260, 48);
   ['#a8323a', '#d3a637', '#3f6f95', '#4b6b3c', '#c87f3a'].forEach((colour, i) => {
     const x = 233 + i * 44;
     shape(c, `M${x - 7} 676 L${x - 7} 590 L${x + 7} 590 L${x + 7} 676Z`, colour);

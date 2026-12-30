@@ -23,6 +23,7 @@ import { createDesk } from './desk';
 import { createFellows } from './fellows';
 import { createEnding } from './ending';
 import { createLevel } from './level';
+import { createSugar } from './sugar';
 import { createMixing } from './mixing';
 import { createOven } from './oven';
 import { createOpening, type Facing, type Reads, type Spot } from './opening';
@@ -84,7 +85,7 @@ const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** Exponential approach that behaves the same at any frame rate. */
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
-export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute, watching }) => {
+export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute, watching, alone }) => {
   const id = Symbol(role);
   if (active === null && !watching) active = id;
   /** Watching only: a hidden room is not drawn. */
@@ -245,7 +246,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     note = { kind, lines };
   };
   const hold = (card: HTMLElement) => {
-    openPage = note = null;
+    openPage = note = over = null;
     sheet.replaceChildren(card);
     sheet.hidden = false;
     root.classList.add('reading');
@@ -260,17 +261,31 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   /** Every drawn page by name, so a watching copy can open the same one. */
   const book = new Map<string, () => void>();
   let openPage: string | null = null;
-  const reads: Reads = (name, map) => {
+  /** What a click does to the open page instead of closing it: turn it over. */
+  let over: (() => void) | null = null;
+  const reads: Reads = (name, map, back) => {
     const open = () => {
       show(map.image as HTMLCanvasElement);
       openPage = name;
+      const other = back?.();
+      if (other) over = () => {
+        show(other.image as HTMLCanvasElement);
+        openPage = `${name} back`;
+      };
     };
     book.set(name, open);
+    if (back) book.set(`${name} back`, () => {
+      const other = back();
+      if (!other) return;
+      show(other.image as HTMLCanvasElement);
+      openPage = `${name} back`;
+    });
     return open;
   };
+  const turnOrClose = () => (over ? over() : closeSheet());
   const closeSheet = () => {
     if (sheet.hidden) return;
-    openPage = note = null;
+    openPage = note = over = null;
     sheet.hidden = true;
     root.classList.remove('reading');
     audio.play('paper_put');
@@ -329,6 +344,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   /** What to do when the button or finger comes up. */
   let letGo: (() => void) | null = null;
   const grab = (then: () => void) => {
+    if (alone) return say('You keep holding it. Now the other room.');
     letGo = then;
     ring.dataset.shared = 'true'; // your half fills, and your partner's when they hold too
     ring.style.opacity = '1';
@@ -555,9 +571,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   renderer.domElement.addEventListener('pointerdown', (event) => {
     if (sheet.hidden) return;
     event.stopImmediatePropagation();
-    closeSheet();
+    turnOrClose();
   }, { capture: true });
-  sheet.addEventListener('pointerdown', () => closeSheet());
+  sheet.addEventListener('pointerdown', () => turnOrClose());
   root.addEventListener('contextmenu', (event) => event.preventDefault());
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
@@ -1025,6 +1041,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     for (const part of [cupboard, desk, ending]) if (part) parts.push(part);
     parts.push(
       createMixing({ lamplight, role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
+      createSugar({ lamplight, role, scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, say }, state),
       createOven({ lamplight, role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, grab }),
       createFellows({ lamplight, role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
     );

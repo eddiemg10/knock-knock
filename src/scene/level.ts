@@ -43,7 +43,7 @@ const PLACES: readonly Where[] = ['tin', 'hand', 'floor', 'stove', 'away'];
 
 const CARD_W = 0.11;
 const CARD_H = 0.15;
-const SIGNS: readonly Sign[] = ['height', 'rose', 'apron', 'doodle', 'radio'];
+const SIGNS: readonly Sign[] = ['height', 'rose', 'bowl', 'chair', 'radio', 'cake'];
 /** The middle burner, just above the coil. */
 const BURNER = vec(0, 0.921, -1.7);
 /** The third knob on the cooker's front: the heat under the front burner. */
@@ -92,6 +92,7 @@ export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amoun
   c.strokeStyle = '#a9824f';
   c.lineWidth = 5;
   c.strokeRect(26, 26, W - 52, H - 52);
+  scorch(c, W, H, lines < CARD_WRITING.lines.length);
   c.textAlign = 'center';
   c.fillStyle = '#2b2f45';
   c.font = `700 84px ${HAND}`;
@@ -163,22 +164,60 @@ export function drawCard(c: CanvasRenderingContext2D, amounts: CupsPuzzle['amoun
   c.textAlign = 'center';
 }
 
+/** Where a hot pan ring once touched the corner. The ink under it has already browned a little. */
+function scorch(c: CanvasRenderingContext2D, W: number, H: number, early: boolean) {
+  const [x, y, r] = [W - 92, H - 96, 128];
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, W, H);
+  c.clip();
+  for (const [width, colour] of [[58, 'rgba(150,95,40,.16)'], [34, 'rgba(120,68,24,.24)'], [13, 'rgba(84,44,14,.38)']] as const) {
+    c.lineWidth = width;
+    c.strokeStyle = colour;
+    c.beginPath();
+    c.arc(x, y, r, 0, 7);
+    c.stroke();
+  }
+  if (early) {
+    // Pieces of handwriting, only as far as the heat reached. Not enough to read.
+    c.beginPath();
+    c.arc(x, y, r + 30, 0, 7);
+    c.arc(x, y, r - 34, 0, 7, true);
+    c.clip();
+    c.fillStyle = '#74421a';
+    c.textAlign = 'right';
+    c.font = `700 48px ${HAND}`;
+    c.fillText('make it', W - 52, H - 170);
+    c.fillText('pretty', W - 60, H - 60);
+  }
+  c.restore();
+}
+/** The back of the recipe, in ordinary ink. */
+const cardBack = () =>
+  texture(760, 1040, (c) => {
+    paper(c, 760, 1040, '#efe3c6', 0.3);
+    c.fillStyle = '#2b2f45';
+    c.font = `600 74px ${HAND}`;
+    c.textAlign = 'left';
+    wrap(c, CARD_WRITING.back, 610).forEach((row, i) => c.fillText(row, 78, 220 + i * 92));
+    // The scorch comes through.
+    const g = c.createRadialGradient(92, 944, 84, 92, 944, 160);
+    for (const [at, a] of [[0, 0], [0.45, 0.2], [0.6, 0.24], [1, 0]] as const) g.addColorStop(at, `rgba(110,62,22,${a})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, 760, 1040);
+  });
+
+/** Four animals in a row, and nothing else. */
 const letterPage = ({ letter }: CardPuzzle) =>
   texture(800, 1080, (c) => {
     paper(c, 800, 1080, '#efe3c6');
-    c.fillStyle = '#2b2f45';
-    c.font = `600 62px ${HAND}`;
-    c.textAlign = 'left';
-    wrap(c, CARD_WRITING.letter[0], 650).forEach((row, i) => c.fillText(row, 78, 130 + i * 66));
-    letter.forEach((which: Animal, i) => animal(c, which, 145 + i * 170, 660, 158));
+    letter.forEach((which: Animal, i) => animal(c, which, 145 + i * 170, 560, 158));
     c.strokeStyle = 'rgba(58,44,34,.35)';
     c.lineWidth = 4;
     c.beginPath();
-    c.moveTo(70, 664);
-    c.quadraticCurveTo(400, 676, 730, 662);
+    c.moveTo(70, 564);
+    c.quadraticCurveTo(400, 576, 730, 562);
     c.stroke();
-    c.fillStyle = '#2b2f45';
-    wrap(c, CARD_WRITING.letter[1], 650).forEach((row, i) => c.fillText(row, 78, 800 + i * 66));
   });
 
 /** What the fire left of another card. */
@@ -382,7 +421,9 @@ export function createLevel({ role, scene, camera, audio, puff, lamplight, time,
       told = true;
     }
   };
-  const readCard = reads('card', cardMap);
+  // Before the ink shows there is something to find on the back. Afterwards the front is all anyone wants.
+  const backMap = cardBack();
+  const readCard = reads('card', cardMap, () => (state?.card.revealed ? null : backMap));
   const readHand = () => {
     if (hand !== 'card') return false;
     readCard();
@@ -404,7 +445,7 @@ export function createLevel({ role, scene, camera, audio, puff, lamplight, time,
   // Held low in the corner. Only a fingertip can reach it there; the mouse has its right button.
   const heldHit = addTarget(vec(0, 0, 0), [0.13, 0.17, 0.012], 'Read the recipe', readHand);
   grip.add(heldHit);
-  const gapHit = addTarget(vec(place.wall - 0.1, 0.09, place.door), [0.24, 0.18, 0.9], 'Slide it under the door', () => {
+  const gapHit = addTarget(vec(place.wall - 0.1, 0.09, place.door), [0.24, 0.18, 0.9], '', () => {
     if (!hand || !state) return;
     if (!(state.opening.open.kitchen && state.opening.open.living)) {
       say('Something is still in the way');
@@ -424,7 +465,7 @@ export function createLevel({ role, scene, camera, audio, puff, lamplight, time,
     letter = box(0.115, 0.155, 0.001, [back, back, back, back, face, back]);
     letter.rotation.set(-0.14, 0, 0.07);
     tinSpace.add(letter);
-    letterHit = addTarget(tinSpace.localToWorld(vec(0.08, 0.215, -0.036)), [0.04, 0.2, 0.13], 'Read the letter', reads('letter', map));
+    letterHit = addTarget(tinSpace.localToWorld(vec(0.08, 0.215, -0.036)), [0.04, 0.2, 0.13], 'Look at the animals', reads('letter', map));
 
     const scrapMap = scrapPage();
     const scrap = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.108), lit(scrapMap, 0.22));
@@ -518,7 +559,7 @@ export function createLevel({ role, scene, camera, audio, puff, lamplight, time,
   let warmth = 0;
   let lines = 0;
   /** The steps on the card, in order, and how far each tick is drawn. */
-  const solved = (s: GameState) => [s.photos.open, s.cups.solved, s.mixing.solved, s.fellows.solved, s.oven.baking];
+  const solved = (s: GameState) => [s.photos.open, s.cups.solved, s.mixing.solved, s.fellows.solved, s.oven.baking, s.sugar.solved];
   let ticks: number[] = [];
   let drawn = '';
   const redraw = () => {
