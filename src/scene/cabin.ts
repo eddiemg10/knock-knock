@@ -727,12 +727,15 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
         on[device] = now;
         const position = at[device];
         if (now) {
-          if (device === 'radio') audio.startLoop('radio', 'radio_loop', { position, fade: 0.8 });
+          if (device === 'radio') audio.startLoop('radio', (tune = 'radio_loop'), { position, fade: 0.8, gain: 2 * settings.ambience });
           if (device === 'kettle') audio.startLoop('kettle', 'kettle_loop', { position, gain: 0.35 });
           if (device === 'fridge') audio.startLoop('fridge', 'fridge_loop', { position, fade: 1.2 });
           if (device === 'fan') audio.startLoop('fan', 'fan_loop', { position, fade: 0.6 });
           if (device === 'toaster') audio.startLoop('toaster', 'toaster_loop', { position });
-        } else audio.stopLoop(device, { fade: device === 'fan' ? 0.7 : 0.1 });
+        } else {
+          if (device === 'radio') tune = null;
+          audio.stopLoop(device, { fade: device === 'fan' ? 0.7 : 0.1 });
+        }
         if (quiet) continue;
         if (now && device === 'radio') audio.play('radio_tune_on', { position });
         if (now && device === 'toaster') audio.play('toaster_down', { position });
@@ -908,6 +911,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
       apply(state, previous) {
         clearTimeout(timer);
         warning = state.warning;
+        if (state.solved && !previous?.solved) window.setTimeout(playWireless, previous ? 5000 : 0, previous !== null);
         burnt = state.puzzle.circuits.findIndex((c) => c.burnt);
         props.burn(burnt);
         state.switches.forEach((on, i) => {
@@ -996,10 +1000,21 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, onArm
     };
   }
 
+  /** The radio playing in this room: the kitchen's while its circuit is on, the living room's once the power is back for good. */
+  let tune: string | null = null;
+  const playWireless = (tuneIn: boolean) => {
+    if (disposed || tune) return;
+    const position = vec(0.9, 0.85, 2.32);
+    tune = 'living_radio_loop';
+    if (tuneIn) audio.play('radio_tune_on', { position, gain: 0.6 * settings.ambience });
+    audio.startLoop('radio', tune, { position, fade: 2.5, gain: 1.4 * settings.ambience });
+  };
+
   /** Background only: at the default setting the wind and fire sit well under everything that matters. */
   const ambience = () => {
     audio.startLoop('wind', 'wind_loop', { gain: 0.4 * settings.ambience });
     if (role === 'living') audio.startLoop('fire', 'fire_loop', { gain: 0.6 * settings.ambience, position: vec(-0.5, 0.4, -2.3) });
+    if (tune) audio.startLoop('radio', tune, { gain: (role === 'living' ? 1.4 : 2) * settings.ambience });
   };
   const offSettings = onSettings(() => {
     audio.setVolume(settings.volume);
