@@ -26,8 +26,8 @@ export function lastShot(t: number, aspect: number): Pose {
   const d = near * (far / near) ** k * creep;
   // It leaves along the wall's own axis and only then drifts to the middle of the room.
   const late = k ** 5;
-  const x = mix(LAST_PHOTO[0], 0.62, late);
+  const x = mix(LAST_PHOTO[0], 0.8, late);
   const y = mix(LAST_PHOTO[1] - 0.006, 1.62, late);
-  const to = [mix(LAST_PHOTO[0], 0.72, late), mix(LAST_PHOTO[1] - 0.006, 1.5, late)] as const;
+  const to = [mix(LAST_PHOTO[0], 0.98, late), mix(LAST_PHOTO[1] - 0.006, 1.47, late)] as const;
   return { position: [x, y, LAST_PHOTO[2] - d], yaw: Math.PI + Math.atan2(to[0] - x, d), pitch: Math.atan2(to[1] - y, d), fov, aspect };
 }

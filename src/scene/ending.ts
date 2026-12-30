@@ -147,7 +147,7 @@ export function createEnding({ role, scene, audio, puff, time, addTarget, addSpo
       painted = true;
       paintLastPhoto(photo, state.icing);
     };
-    const page = lit(photo, 0.15);
+    const page = lit(photo, 0.42); // brighter than the others: it has a light of its own
     page.transparent = true;
     page.opacity = 0;
     const picture = new THREE.Mesh(new THREE.PlaneGeometry(0.142, 0.224), page);
