@@ -1,31 +1,48 @@
 # Knock Knock
 
-A two-player browser puzzle game. Each player is in a different room of the same cabin, and the only way through is to talk.
+A co-op puzzle game for two, played in the browser. You are in the same cabin but in different rooms, and neither of you can get through it alone. Start by working out how to talk to each other.
+
+**[Play it here](https://eddiemg10.github.io/knock-knock/)**
+
+![The living room and the kitchen of the cabin](docs/cabin.jpg)
+
+## How to play
+
+1. One player picks a room and sends the other the invite link.
+2. The other opens it, types a name, and is let in by the first.
+3. Don't call each other. You'll find a way to talk once you're inside.
+
+It runs on computers, tablets and phones, with nothing to install. A microphone helps, but you can type instead. On a computer, walk with WASD or the arrow keys, left click to use things and right click to look closer.
+
+If you can't connect, turn off any VPN first.
+
+## Run it yourself
+
+You need Node 22 or newer.
 
 ```sh
 npm install
-npm run dev      # then open /?solo to play both rooms on one screen, /?solo&skip to start at the breakers
-npm test
-npm run build
-npm run e2e      # two real browsers over WebRTC; needs a global Playwright
+npm run dev      # start a local copy
+npm test         # puzzle and game rules
+npm run build    # type check and build
+npm run e2e      # real browsers playing each other; needs Playwright installed globally
 ```
 
-## How it fits together
+## How it works
 
-| Folder | What it does |
+It is built with TypeScript, [three.js](https://threejs.org) and [Vite](https://vite.dev). The two browsers talk directly over WebRTC, for both the game and the voices, and [Trystero](https://github.com/dmotz/trystero) introduces them, so there is no game server. The player who made the room runs the rules and sends the result to the other.
+
+| Folder | What is in it |
 | --- | --- |
-| `src/core/` | Game state, the reducer, and the session that keeps two browsers in step |
-| `src/puzzles/` | Puzzle rules, one file each, as pure functions |
-| `src/net/` | Moves messages between browsers. Knows nothing about the game |
-| `src/scene/` | Draws a room and reports clicks. Never decides an outcome, never touches the network |
-| `src/ui/` | Lobby and status messages |
+| `src/core/` | Game state, and keeping the browsers in step |
+| `src/puzzles/` | The rules of each puzzle |
+| `src/scene/` | The 3D rooms |
+| `src/net/`, `src/voice/` | The connection and the walkie-talkie sound |
+| `src/ui/` | Menus, hints and messages |
+| `art/` | Scripts that make the models and sounds |
 
-A click in the scene becomes an `Intent`. The player who made the room runs `reduce` on it and sends the whole new `GameState` to the other player, and both scenes draw it through `applyState`. The contract is in `src/core/types.ts` and `src/scene/api.ts`.
+Every push to `main` is tested and published to GitHub Pages.
 
-## Networking
+## Credits
 
-Players connect over WebRTC with [Trystero](https://github.com/dmotz/trystero), which introduces them through several public Nostr relays, so one relay being down does not stop a game. No server, account or bill is involved. Some pairs of networks cannot connect directly and need a TURN relay. The build reads its login from the repository secrets `TURN_USERNAME` and `TURN_PASSWORD`; without them there is no relay. The login ends up in the public page, so only use a plan that has no card and no balance to charge.
-
-Voice chat uses the same connection. It is sent only to the other player, and only once both have opened their tins in the opening puzzle. A player without a microphone can type.
-
-Pushes to `main` are tested, built and published to GitHub Pages.
+Models and textures: [CREDITS.md](public/assets/CREDITS.md). Sounds: [sfx/CREDITS.md](public/assets/sfx/CREDITS.md).
