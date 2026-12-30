@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GameState, Ingredient, Intent, MixingPuzzle, Role } from '../core/types';
 import { INGREDIENTS } from '../puzzles/mixing';
 import type { CabinAudio } from './audio';
-import { HAND, paper } from './ink';
+import { HAND, paper, wrap } from './ink';
 import type { LampLight } from './materials';
 import { bowlFrom, grandma, paint, picture } from './pictures';
 import { box, lit, oakFrom, planed, rounded, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
@@ -40,7 +40,8 @@ function bowl({ scene, lamplight, audio, puff, addTarget, addSpot, onIntent, say
     for (const part of scene.getObjectByName(name)!.children) if (!(part instanceof THREE.Mesh && part.material instanceof THREE.MeshBasicMaterial)) box.expandByObject(part);
     return box;
   };
-  const around = place('mixingbowl');
+  // The bowl alone, without the spoon that leans out of it.
+  const around = new THREE.Box3().setFromObject(scene.getObjectByName('mixingbowl')!.children[0]!);
   const at = around.getCenter(vec(0, 0, 0));
   const rim = Math.min(around.max.x - around.min.x, around.max.z - around.min.z) / 2;
 
@@ -129,7 +130,7 @@ function bowl({ scene, lamplight, audio, puff, addTarget, addSpot, onIntent, say
 /** South wall, above the coat hooks. */
 const ALBUM = vec(-0.3, 1.98, 2.49);
 const HEADING = ["Her birthday cake. She won't tell me what goes in when,", "so I'm collecting evidence."];
-const NOTES = ['Caught her again.', '"Put that camera down and pass me the spoon."', "She says I'm in the way. I am."];
+const NOTES = ['Caught her again.', '"Put that camera down and pass me the spoon."', "She says I'm in the way.\nI am."];
 
 function snapshots({ puzzle, scene, lamplight, room, audio, addTarget, addSpot, reads }: Deps) {
   const oak = oakFrom(room);
@@ -161,13 +162,7 @@ function snapshots({ puzzle, scene, lamplight, room, audio, addTarget, addSpot, 
       c.shadowColor = 'transparent';
       c.drawImage(image, -246, -328, 492, 512);
       pen(c, 50);
-      const words = NOTES[i]!.split(' ');
-      const lines = [''];
-      for (const word of words) {
-        const longer = `${lines[lines.length - 1]} ${word}`.trim();
-        if (c.measureText(longer).width > 505) lines.push(word);
-        else lines[lines.length - 1] = longer;
-      }
+      const lines = NOTES[i]!.split('\n').flatMap((line) => wrap(c, line, 480));
       lines.forEach((line, k) => c.fillText(line, 0, 244 + k * 52 + (lines.length === 1 ? 24 : 0)));
       c.restore();
       map.needsUpdate = true;
