@@ -1,10 +1,11 @@
 import * as breakers from '../puzzles/breakers';
 import * as cups from '../puzzles/cups';
+import * as icing from '../puzzles/icing';
 import * as opening from '../puzzles/opening';
 import * as photos from '../puzzles/photos';
 import { currentPuzzle } from './hints';
 import { initialState } from './reduce';
-import type { BreakersState, Dry, GameState, PuzzleId, SugarState } from './types';
+import type { BreakersState, Dry, GameState, IcingState, PuzzleId } from './types';
 
 /**
  * Starting a game at any step, for testing alone. Each step is left the way two players would
@@ -24,7 +25,7 @@ const FINISH: Record<Exclude<PuzzleId, 'candles'>, (state: GameState) => GameSta
   mixing: (s) => ({ ...s, mixing: { ...s.mixing, bowl: [...s.mixing.puzzle.order], solved: true } }),
   fellows: (s) => ({ ...s, fellows: { ...s.fellows, picked: [...s.fellows.puzzle.missing], solved: true } }),
   oven: (s) => ({ ...s, oven: { ...s.oven, timer: s.oven.puzzle.minutes, mark: s.oven.puzzle.mark, baking: true } }),
-  sugar: (s) => ({ ...s, sugar: iced(s.sugar) }),
+  icing: (s) => ({ ...s, icing: iced(s.icing) }),
 };
 
 /** In the order they are played. */
@@ -38,7 +39,7 @@ export const STEPS: readonly { id: Step; name: string }[] = [
   { id: 'mixing', name: 'Mixing order' },
   { id: 'fellows', name: 'Secret ingredient' },
   { id: 'oven', name: 'Oven' },
-  { id: 'sugar', name: 'Sugar sheets' },
+  { id: 'icing', name: 'Icing arm' },
   { id: 'candles', name: 'Candles' },
 ];
 
@@ -71,7 +72,13 @@ function measured({ cups: { puzzle } }: GameState): Record<Dry, (typeof cups.CUP
   return { flour: [...pair('flour')], sugar: [...pair('sugar')], milk: [...pair('milk')] };
 }
 
-function iced(state: SugarState): SugarState {
-  const goal = state.puzzle.goal;
-  return { ...state, turns: state.turns.map((_, i) => goal.find(({ sheet }) => sheet === i)!.turn), stack: goal.map(({ sheet }) => sheet), sent: goal.map((sheet) => ({ ...sheet })), solved: true };
+/** Drawn by a very steady hand. */
+function iced(state: IcingState): IcingState {
+  let next = state;
+  while (!next.solved) {
+    const { points, flowers } = icing.linesOf(next.puzzle)[next.line]!;
+    const trail = points.slice(0, flowers[next.flower + 1]! + 1).filter((_, i, all) => i % 3 === 0 || i === all.length - 1);
+    next = icing.reach(next, next.line, next.flower + 1, icing.pack(trail));
+  }
+  return next;
 }

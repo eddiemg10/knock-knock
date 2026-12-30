@@ -1,4 +1,4 @@
-import type { GameState, Intent, Pose, Role, Seen } from '../core/types';
+import type { ArmPose, GameState, Intent, Pose, Role, Seen } from '../core/types';
 
 /**
  * The seam between the game core and the 3D scene.
@@ -9,6 +9,8 @@ export interface SceneOptions {
   role: Role;
   onIntent(intent: Intent): void;
   onToggleMute?(): void;
+  /** Living room: the icing arm moved. Called many times a second, and never for a change of the rules. */
+  onArm?(arm: ArmPose): void;
   /** One person playing both rooms: what they hold down stays held while they go to the other room. */
   alone?: boolean;
   /** The column of small buttons, for the scene to add its own to. */
@@ -29,6 +31,8 @@ export interface Scene {
   setMuted?(muted: boolean): void;
   /** This player's camera, exactly as it is drawn. */
   getPose(): Pose;
+  /** The living room moved the icing arm. */
+  setArm?(arm: ArmPose): void;
   /** What only this screen knows: the note being read, for example. A new object whenever it changes. */
   getSeen?(): Seen;
   /** Watching only. Show what `getSeen` gave on the player's own screen. It crossed the network, so check it. */

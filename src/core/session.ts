@@ -1,11 +1,11 @@
 import type { Transport } from '../net/transport';
 import { canTalk } from '../puzzles/opening';
-import { packPose, unpackPose } from './pose';
+import { packArm, packPose, unpackArm, unpackPose } from './pose';
 import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
-import { ROLES, otherRole, type GameState, type Intent,  type Pose, type Role, type Seen } from './types';
+import { ROLES, otherRole, type ArmPose, type GameState, type Intent, type Pose, type Role, type Seen } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 12;
+export const PROTOCOL = 13;
 
 /** Play, or only watch and listen. */
 export type Part = 'player' | 'spectator';
@@ -63,6 +63,8 @@ export interface SessionEvents {
   onVoice?(stream: MediaStream | null): void;
   /** Something the other player typed. Untrusted text: show it as text only. */
   onSay?(text: string): void;
+  /** The living room moved the icing arm. */
+  onArm?(arm: ArmPose): void;
   /** The spectator's name, or null when nobody is watching. */
   onWatched?(name: string | null): void;
   /** Host only: everyone waiting for a yes or no, oldest first. */
@@ -176,7 +178,7 @@ function voiceLink(transport: Transport, onVoice: (stream: MediaStream | null, p
   };
 }
 
-function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fellows, mixing, opening, oven, photos, sugar }: GameState): string {
+function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fellows, icing, mixing, opening, oven, photos }: GameState): string {
   switch (intent.type) {
     case 'hint/ask':
       return 'hint yes';
@@ -220,13 +222,10 @@ function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fe
       return `oven mark ${oven.mark}`;
     case 'oven/hold':
       return `oven ${intent.on ? 'hold' : 'let go'}${oven.baking ? ' BAKING' : ''}`;
-    case 'sugar/turn':
-      return `sugar ${intent.sheet + 1} turned ${sugar.turns[intent.sheet]}`;
-    case 'sugar/lay':
-    case 'sugar/lift':
-      return `sugar board ${sugar.stack.map((i) => i + 1).join(' ') || 'empty'}`;
-    case 'sugar/send':
-      return `sugar ${sugar.solved ? 'RIGHT' : 'wrong'}`;
+    case 'icing/reach':
+      return icing.solved ? 'icing DONE' : `icing line ${icing.line + 1} flower ${icing.flower}`;
+    case 'icing/slip':
+      return `icing slips (${icing.slips})`;
     case 'candles/light':
       return 'light candles';
     case 'candles/blow':
@@ -249,6 +248,8 @@ export interface Session {
   dispatch(intent: Intent): void;
   /** This player's camera, for the spectator. Does nothing when nobody is watching. */
   sendPose(pose: Pose): void;
+  /** Living room only: where the icing arm is now, for everyone else. Late ones are worthless, so some may be lost. */
+  sendArm(arm: ArmPose): void;
   /** What only this player's own screen knows, such as the note in their hand. */
   sendSeen(seen: Seen): void;
   /** Send this microphone to the other player and the spectator, now and after any reconnect. */
@@ -400,6 +401,13 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
   });
   // The other player and the spectator could not connect, so their camera comes past here.
   transport.onQuick((numbers, peer) => {
+    const arm = unpackArm(numbers);
+    if (arm) {
+      if (peer !== guest.peer || role === 'living') return;
+      events.onArm?.(arm);
+      if (spectator.peer !== null) transport.sendQuick(packArm(arm), spectator.peer);
+      return;
+    }
     if (peer === guest.peer && spectator.peer !== null && numbers[0] === ROLES.indexOf(otherRole(role))) transport.sendQuick(new Float32Array(numbers), spectator.peer);
   });
   transport.onLeave((peer) => {
@@ -425,6 +433,10 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
     role,
     dispatch: (intent) => run(role, intent),
     sendPose: (pose) => void (spectator.peer !== null && transport.sendQuick(packPose(ROLES.indexOf(role), performance.now(), pose), spectator.peer)),
+    sendArm(arm) {
+      if (role !== 'living') return;
+      for (const peer of [guest.peer, spectator.peer]) if (peer !== null) transport.sendQuick(packArm(arm), peer);
+    },
     sendSeen: (seen) => setSeen(role, seen),
     setVoice: voice.setMine,
     say(raw) {
@@ -565,6 +577,10 @@ export function guestSession(transport: Transport, me: Newcomer, events: Session
       else setWatcher(message.by);
     }
   });
+  transport.onQuick((numbers, peer) => {
+    const arm = unpackArm(numbers);
+    if (arm && peer === door.host && role === 'kitchen') events.onArm?.(arm);
+  });
   transport.onLeave((peer) => {
     here.delete(peer);
     if (peer === watcher?.peer) {
@@ -587,6 +603,7 @@ export function guestSession(transport: Transport, me: Newcomer, events: Session
       const numbers = packPose(ROLES.indexOf(role), performance.now(), pose);
       if (!transport.sendQuick(numbers, watcher.peer) && door.host !== null) transport.sendQuick(numbers, door.host);
     },
+    sendArm: (arm) => void (role === 'living' && door.host !== null && transport.sendQuick(packArm(arm), door.host)),
     sendSeen: (seen) => post({ t: 'seen', seen }),
     setVoice: voice.setMine,
     say(raw) {
@@ -608,6 +625,7 @@ export interface SpectatorEvents extends Pick<SessionEvents, 'onState' | 'onStat
   onCast(here: Record<Role, boolean>, names: Partial<Record<Role, string>>): void;
   /** `at` is that player's clock in milliseconds. */
   onPose(role: Role, at: number, pose: Pose): void;
+  onArm(arm: ArmPose): void;
   onSeen(role: Role, seen: Seen): void;
   onVoice(role: Role, stream: MediaStream | null): void;
   onSaid(role: Role, text: string): void;
@@ -648,6 +666,8 @@ export function spectatorSession(transport: Transport, me: Newcomer, events: Spe
     else if (message?.t === 'sees') events.onSeen(message.by, cleanSeen(message.seen));
   });
   transport.onQuick((numbers, peer) => {
+    const arm = unpackArm(numbers);
+    if (arm && peer === door.host) return events.onArm(arm);
     const news = unpackPose(numbers);
     if (!news || door.host === null || (peer !== door.host && peer !== guest)) return;
     // The host may pass on the other player's camera, but nobody else may speak for another.

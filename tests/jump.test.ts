@@ -5,6 +5,7 @@ import { initialState, reduce } from '../src/core/reduce';
 import type { GameState, Intent, Role } from '../src/core/types';
 import { answer as flames } from '../src/puzzles/card';
 import * as cups from '../src/puzzles/cups';
+import { linesOf, pack } from '../src/puzzles/icing';
 import * as opening from '../src/puzzles/opening';
 import * as photos from '../src/puzzles/photos';
 
@@ -44,12 +45,14 @@ function play(s: GameState): GameState {
     case 'oven':
       s = act(s, 'living', { type: 'timer/set', minutes: s.oven.puzzle.minutes }, { type: 'oven/hold', on: true });
       return act(s, 'kitchen', { type: 'oven/turn', mark: s.oven.puzzle.mark }, { type: 'oven/hold', on: true });
-    case 'sugar':
-      for (const { sheet, turn } of s.sugar.puzzle.goal) {
-        while (s.sugar.turns[sheet] !== turn) s = act(s, 'living', { type: 'sugar/turn', sheet });
-        s = act(s, 'living', { type: 'sugar/lay', sheet });
+    case 'icing':
+      while (!s.icing.solved) {
+        const { line, flower, puzzle } = s.icing;
+        const { points, flowers } = linesOf(puzzle)[line]!;
+        const trail = points.slice(0, flowers[flower + 1]! + 1).filter((_, i, all) => i % 3 === 0 || i === all.length - 1);
+        s = act(s, 'living', { type: 'icing/reach', line, flower: flower + 1, trail: pack(trail) });
       }
-      return act(s, 'living', { type: 'sugar/send' });
+      return s;
     case 'candles':
       s = act(s, 'kitchen', { type: 'item/slide', item: 'candles' });
       s = act(s, 'living', { type: 'candles/light' }, { type: 'item/slide', item: 'candles' }, { type: 'candles/blow', on: true });

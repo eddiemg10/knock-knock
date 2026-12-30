@@ -29,7 +29,7 @@ export function currentPuzzle(state: GameState): PuzzleId | null {
   if (!state.mixing.solved) return 'mixing';
   if (!state.fellows.solved) return 'fellows';
   if (!state.oven.baking) return 'oven';
-  if (!state.sugar.solved) return 'sugar';
+  if (!state.icing.solved) return 'icing';
   return state.ending.won ? null : 'candles';
 }
 
