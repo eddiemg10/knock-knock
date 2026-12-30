@@ -141,7 +141,7 @@ function handle({ addTarget, addSpot, onIntent, onArm, pull, lean }: Deps, { at,
   };
 }
 
-function nozzle({ addTarget, addSpot, audio, say, lean }: Deps, { at, radius, set, show, top }: Device, first: IcingState) {
+function nozzle({ addTarget, addSpot, audio, say, lean }: Deps, { at, radius, set, show, top, handle }: Device, first: IcingState) {
   let state = first;
   const start = armAt(first);
   const seen = { x: start.x, y: start.y };
@@ -149,10 +149,13 @@ function nozzle({ addTarget, addSpot, audio, say, lean }: Deps, { at, radius, se
   /** The icing since the last flower, as it comes out. */
   let wet: Point[] = [];
   let stale = true;
-  const spot = addSpot(at, radius * 2.7, radius * 2.7, new THREE.Vector3(0, 1, 0.32));
+  const spot = addSpot(at, radius * 2.7, radius * 2.7, new THREE.Vector3(0, 1, 0.5));
   const look = addTarget(at.clone().add(new THREE.Vector3(0, 0.02, 0)), [radius * 2.2, 0.09, radius * 2.2], '', () => lean(spot));
   live(look, false);
   spot.off = true;
+  spot.close = 0.32;
+  // A slim bag, so that whoever steers sees the flower past it.
+  handle.scale.set(0.7, 0.7, 1);
   return {
     apply(icing: IcingState, initial: boolean) {
       const last = state;
