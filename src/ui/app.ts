@@ -1,7 +1,8 @@
 import { POSE_IDLE_MS, POSE_MS } from '../core/pose';
 import { NAME_MAX, PROTOCOL, cleanName, guestSession, hostSession, newHostSave, type HostSave, type Newcomer, type Part, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Pose, Role, Seen } from '../core/types';
-import { finished } from '../core/hints';
+import { finished, follow } from '../core/hints';
+import { isStep, stateAt, stepOf, type Step } from '../core/jump';
 import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
@@ -11,6 +12,7 @@ import { createDoor, createWatchedSign } from './door';
 import { createHints } from './hints';
 import { act, el, hearth, notice, store, words } from './page';
 import { createRadio } from './radio';
+import { createSteps } from './steps';
 import { mountSpectator } from './watch';
 
 /** No look-alike characters, because people read these out loud. 32^8 rooms, so they cannot be guessed. */
@@ -205,19 +207,27 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
   let pendingRole: Role | null = null;
   let wasSolved = false;
 
-  window.addEventListener('pagehide', () => {
+  const close = () => {
+    window.removeEventListener('pagehide', close);
     closed = true;
     radio.close();
     hints.close();
     door.close();
     report(false);
     session?.close();
-  });
+  };
+  window.addEventListener('pagehide', close);
 
   return {
     say,
     /** The game state and the scene stay; only the connection goes. */
     disconnect: () => session?.close(),
+    /** Takes this player off the page for good. */
+    close() {
+      close();
+      scene?.dispose();
+      game.remove();
+    },
     host(transport: Transport, from: HostSave, onSave?: (save: HostSave) => void) {
       pendingRole = from.role;
       session = hostSession(transport, from, {
@@ -365,11 +375,32 @@ function explainNoRoute({ network, details }: TransportError, retry: (microphone
   ];
 }
 
+/** Both rooms on one screen, with a list to jump between the steps of the level. `&at=` opens at a step. */
 function playSolo(app: HTMLElement) {
   const board = el('div', { className: 'solo' });
-  app.replaceChildren(board);
-  const [a, b] = loopbackPair();
-  const me = { token: 'solo', name: '' };
-  mountPlayer(board, null).host(a, { ...newHostSave('living', chosenSeed(), skipping()), guest: me });
-  mountPlayer(board, null).join(b, { ...me, known: true });
+  const seed = chosenSeed();
+  const asked = new URLSearchParams(location.search).get('at');
+  let players: ReturnType<typeof mountPlayer>[] = [];
+  const steps = createSteps((step) => open(step));
+
+  /** Both rooms are built again, because a room never has to undo a solved puzzle in play. */
+  const open = (step: Step) => {
+    for (const player of players) player.close();
+    board.replaceChildren();
+    const [a, b] = loopbackPair();
+    const me = { token: 'solo', name: '' };
+    const host = mountPlayer(board, null);
+    const guest = mountPlayer(board, null);
+    players = [host, guest];
+    host.host(a, { ...newHostSave('living', seed), state: follow(stateAt(seed, step), Date.now()), guest: me }, ({ state }) => steps.set(stepOf(state)));
+    guest.join(b, { ...me, known: true });
+    // A reload, or a copied link, comes back to the same answers at the same step.
+    const url = new URL(location.href);
+    url.searchParams.delete('skip');
+    url.searchParams.set('seed', String(seed));
+    url.searchParams.set('at', step);
+    history.replaceState(null, '', url);
+  };
+  app.replaceChildren(el('div', { className: 'solo-page' }, board, steps.root));
+  open(isStep(asked) ? asked : skipping() ? 'breakers' : 'opening');
 }

@@ -1310,6 +1310,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       composer.dispose();
       target.dispose();
       renderer.dispose();
+      renderer.forceContextLoss(); // browsers allow only a few at once, and phones have little memory
       root.remove();
     },
   };
