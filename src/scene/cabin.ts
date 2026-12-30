@@ -1013,7 +1013,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     parts.push(
       createMixing({ role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads }),
       createOven({ role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, grab }),
-      createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }),
+      createFellows({ role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
     );
     opening = createOpening({ role, puzzle: state.opening.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, onIntent, onToggleMute: () => onToggleMute?.(), addSpot, hasKey: () => holding() === 'key' });
     if (muted) opening.setMuted(true);

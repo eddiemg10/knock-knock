@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import * as bowl from '../src/puzzles/bowl';
 import * as cups from '../src/puzzles/cups';
-import * as guests from '../src/puzzles/guests';
 
 const SEEDS = Array.from({ length: 1000 }, (_, i) => i + 1);
 
@@ -39,23 +38,4 @@ test('bowl: the snapshots chain into exactly one order, and never without all th
   s = bowl.tipOut(s);
   for (const what of right) s = bowl.add(bowl.add(s, what), what);
   expect(bowl.mix(s).solved).toBe(true);
-});
-
-test('guests: two are missing, every jar is different and has a near twin', () => {
-  for (const seed of SEEDS) {
-    const { jars, seats, missing } = guests.variantFor(seed);
-    expect([jars.length, seats.length, missing.length, seats.filter((n) => n === null).length]).toEqual([12, 12, 2, 2]);
-    expect([...seats.filter((n) => n !== null), ...missing].sort((a, b) => a - b)).toEqual(jars.map((_, i) => i));
-    jars.forEach((jar, i) => {
-      const gaps = jars.filter((_, j) => j !== i).map((other) => guests.apart(jar, other));
-      expect(Math.min(...gaps)).toBe(1);
-    });
-  }
-  const s = guests.initial(guests.variantFor(5));
-  const [a, b] = s.puzzle.missing as [number, number];
-  const present = s.puzzle.seats.find((n) => n !== null)!;
-  expect(guests.pinch(s, b, a).solved).toBe(true);
-  expect(guests.pinch(s, a, present)).toMatchObject({ solved: false, tries: 1 });
-  expect(guests.pinch(s, a, a)).toBe(s);
-  expect(guests.pinch(s, a, 12)).toBe(s);
 });

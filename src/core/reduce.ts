@@ -61,9 +61,8 @@ const ROOM: Record<Intent['type'], Role | 'either'> = {
   'cups/try': 'kitchen',
   'pages/move': 'kitchen',
   'pages/try': 'kitchen',
-  'tray/lay': 'living',
-  'tray/try': 'living',
   'jar/pick': 'kitchen',
+  'jar/pinch': 'kitchen',
   'timer/set': 'living',
   'oven/turn': 'kitchen',
   'oven/hold': 'either',
@@ -112,12 +111,10 @@ function step(state: GameState, role: Role, intent: Intent, now: number): Partia
       return { mixing: mixing.move(state.mixing, intent.page, intent.to) };
     case 'pages/try':
       return { mixing: mixing.tryOrder(state.mixing) };
-    case 'tray/lay':
-      return { fellows: fellows.lay(state.fellows, intent.slot, intent.tile) };
-    case 'tray/try':
-      return { fellows: fellows.tryTray(state.fellows) };
     case 'jar/pick':
       return { fellows: fellows.pick(state.fellows, intent.index) };
+    case 'jar/pinch':
+      return { fellows: fellows.pinch(state.fellows) };
     case 'timer/set':
       return { oven: oven.setTimer(state.oven, intent.minutes) };
     case 'oven/turn':

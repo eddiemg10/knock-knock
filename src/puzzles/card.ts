@@ -20,7 +20,7 @@ export const CARD_WRITING = {
     'The cupboard opens for the children.',
     'Measure with my cups.',
     'Mix it the way I always did.',
-    'And a pinch of you-know-what.',
+    'And a pinch of whoever isn\'t at the table.',
     'In after the news, out before the play.',
   ],
   letter: [

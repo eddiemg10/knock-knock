@@ -71,16 +71,12 @@ test('mixing: neither room can do it alone, together there is one order, and eve
   }
 });
 
-test('fellows: all different, with lookalikes one trait away', () => {
+test('fellows: twelve different jars with near twins, ten guests, two missing', () => {
   for (const seed of SEEDS) {
-    const { rounds, last } = fellows.variantFor(seed);
-    for (const list of [rounds[0]!.tiles, rounds[1]!.tiles, last.jars])
-      list.forEach((a, i) => list.forEach((b, j) => i !== j && expect(fellows.apart(a, b)).toBeGreaterThan(0)));
-    expect(rounds.map((r) => [r.jars.length, r.tiles.length])).toEqual([[3, 9], [4, 12]]);
-    for (const jar of rounds[1]!.jars) expect(rounds[1]!.tiles.filter((t) => fellows.apart(t, jar) === 1)).toHaveLength(2);
-    for (const { jars, tiles } of rounds) for (const jar of jars) expect(tiles.filter((t) => fellows.apart(t, jar) === 0)).toHaveLength(1);
-    expect(last.jars).toHaveLength(6);
-    for (const jar of last.jars) expect(last.jars.some((x) => fellows.apart(x, jar) === 1)).toBe(true);
+    const { jars, seats, missing } = fellows.variantFor(seed);
+    expect([jars.length, seats.length, missing.length]).toEqual([12, 12, 2]);
+    expect([...seats.filter((i) => i !== null), ...missing].sort((a, b) => a - b)).toEqual(jars.map((_, i) => i));
+    jars.forEach((jar, i) => expect(Math.min(...jars.filter((_, j) => j !== i).map((other) => fellows.apart(jar, other)))).toBe(1));
   }
 });
 
@@ -102,12 +98,6 @@ test('oven: the guide and the drawings give one answer each', () => {
     expect(p.dishes.some((d) => d.mark === p.mark)).toBe(false);
   }
 });
-
-const lay = (state: GameState): GameState => {
-  const { round, puzzle } = state.fellows;
-  const { jars, tiles } = puzzle.rounds[round]!;
-  return act(state, L, ...jars.map((jar, slot): Intent => ({ type: 'tray/lay', slot, tile: tiles.findIndex((t) => fellows.apart(t, jar) === 0) })), { type: 'tray/try' });
-};
 
 test('the whole level can be played from the tins to the candles, for many seeds', () => {
   for (const seed of SEEDS.slice(0, 200)) {
@@ -132,11 +122,14 @@ test('the whole level can be played from the tins to the candles, for many seeds
     expect(currentPuzzle(s)).toBe('mixing');
     s = act(s, K, ...s.mixing.puzzle.order.map((page, to): Intent => ({ type: 'pages/move', page, to })), { type: 'pages/try' });
     expect(currentPuzzle(s)).toBe('fellows');
-    s = lay(lay(s));
-    const first = fellows.target(s.fellows);
-    s = act(s, K, { type: 'jar/pick', index: (first + 1) % 6 });
-    expect(fellows.target(s.fellows)).not.toBe(first);
-    s = act(s, K, { type: 'jar/pick', index: fellows.target(s.fellows) });
+    const [gone, absent] = s.fellows.puzzle.missing as [number, number];
+    const guest = s.fellows.puzzle.seats.find((i) => i !== null)!;
+    expect(act(s, K, { type: 'jar/pinch' })).toBe(s);
+    s = act(s, K, { type: 'jar/pick', index: gone }, { type: 'jar/pick', index: guest }, { type: 'jar/pinch' });
+    expect(s.fellows).toMatchObject({ picked: [], tries: 1, solved: false });
+    s = act(s, K, { type: 'jar/pick', index: guest }, { type: 'jar/pick', index: gone }, { type: 'jar/pick', index: absent });
+    expect(s.fellows.picked).toEqual([gone, absent]);
+    s = act(s, K, { type: 'jar/pinch' });
     expect(currentPuzzle(s)).toBe('oven');
     expect(finished(s, 'oven')).toBe(false);
     s = act(s, L, { type: 'timer/set', minutes: s.oven.puzzle.minutes }, { type: 'oven/hold', on: true });
@@ -168,11 +161,10 @@ test('nonsense from the other browser changes nothing', () => {
   const bad = [
     [K, { type: 'cups/scoop', into: '__proto__', cup: 'blue' }],
     [K, { type: 'cupboard/turn', index: 9 }],
-    [L, { type: 'tray/lay', slot: 0, tile: 99 }],
-    [L, { type: 'tray/lay', slot: 7, tile: 0 }],
-    [K, { type: 'jar/pick', index: 0 }], // the trays come first
+    [K, { type: 'jar/pick', index: 12 }],
+    [L, { type: 'jar/pick', index: 0 }],
+    [K, { type: 'jar/pinch' }], // nothing taken down yet
     [L, { type: 'timer/set', minutes: 5 }],
-    [K, { type: 'tray/try' }],
   ] as unknown as [Role, Intent][];
   for (const [role, intent] of bad) expect(act(s, role, intent)).toBe(s);
 });

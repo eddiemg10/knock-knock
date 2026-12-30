@@ -432,26 +432,24 @@ async function level(browser, base) {
         await lvl(kitchen, `page-${at - 1}`).filter({ hasText: new RegExp(`^${order[to]} `) }).waitFor();
       }
     await press(kitchen, 'pages-try');
-    await lvl(living, 'tray').waitFor();
+    await lvl(kitchen, 'pinch').waitFor();
     return order.join(' ');
   });
-  await step('24 the fellows: two trays, then the swapped round with a sneeze', async () => {
-    for (const round of [3, 4]) {
-      await kitchen.waitForFunction((n) => document.querySelector('[data-level="jars"]')?.textContent.split('; ').length === n, round);
-      const jars = (await lvl(kitchen, 'jars').textContent()).replace('Jars: ', '').split('; ');
-      for (const [i, jar] of jars.entries()) {
-        await living.locator('[data-level^="tile-"]').getByText(jar, { exact: true }).click();
-        await living.locator('[data-level^="tile-"]').getByText(`[${i + 1}] ${jar}`, { exact: true }).waitFor();
-      }
-      await press(living, 'tray');
-    }
-    const drawing = async () => (await lvl(living, 'drawing').textContent()).replace('A drawing: ', '');
-    const first = await drawing();
-    const jar = (is) => kitchen.locator('[data-level^="jar-"]').filter({ hasText: is });
-    const all = await kitchen.locator('[data-level^="jar-"]').allTextContents();
-    await jar(all.find((x) => x !== first)).click();
-    await living.waitForFunction((old) => !document.querySelector('[data-level="drawing"]').textContent.endsWith(old), first);
-    await jar(await drawing()).click();
+  await step('24 the secret ingredient: the two who are missing from the party', async () => {
+    const jars = await kitchen.locator('[data-level^="jar-"]').allTextContents();
+    const party = (await lvl(living, 'party').textContent()).replace('The party: ', '').split('; ');
+    const missing = jars.flatMap((jar, i) => (party.includes(jar) ? [] : [i]));
+    assert.deepEqual([jars.length, missing.length, party.filter((x) => x === 'empty chair').length], [12, 2, 2]);
+    const take = async (i) => {
+      await press(kitchen, `jar-${i}`);
+      await lvl(kitchen, `jar-${i}`).filter({ hasText: '[down]' }).waitFor();
+    };
+    await take(missing[0]);
+    await take(jars.findIndex((jar) => party.includes(jar)));
+    await press(kitchen, 'pinch');
+    await lvl(kitchen, 'pinch').filter({ hasText: 'tries: 1' }).waitFor();
+    for (const i of missing) await take(i);
+    await press(kitchen, 'pinch');
     await lvl(living, 'timer').waitFor();
   });
   await step('25 the oven: a player who reloads while holding has let go, and both together start it', async () => {

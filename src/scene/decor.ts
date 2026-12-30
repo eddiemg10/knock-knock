@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { OvenPuzzle, PhotosPuzzle, Role } from '../core/types';
-import { CHART, crayonFellow, paper, seesaw } from './ink';
+import { CHART, paper, seesaw } from './ink';
 import { chartPage, flat } from './level';
 import { dishesPage } from './oven';
 import { box, frame, lit, oakFrom, shadow, texture, warm, type AddTarget, type Facing, type Reads, type Spot } from './opening';
@@ -117,14 +117,6 @@ export function decorate({ role, oven, scene, room, addTarget, addSpot, reads, m
     }),
     0.26, 0.211, vec(1.3, 1.36, 2.496), 'north', 'Look at the sketch',
   ).add(new THREE.Mesh(frame(0.3, 0.251, 0.02, 0.014, 0.004), oak));
-
-  hang(
-    texture(480, 600, (c) => {
-      paper(c, 480, 600, '#f3ecd9', 0.1);
-      crayonFellow(c, 240, 520, 420);
-    }),
-    0.17, 0.2125, vec(2.05, 1.16, 2.496), 'north', 'Look at the drawing', { tilt: 0.05, pin: true },
-  );
 
   // Granny's apron on the rail: whatever she mixed, she wore.
   const stains = texture(512, 768, (c) => {

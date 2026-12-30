@@ -5,7 +5,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { ROLES, otherRole, type GameState, type Intent,  type Pose, type Role, type Seen } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 
 /** Play, or only watch and listen. */
 export type Part = 'player' | 'spectator';
@@ -210,12 +210,10 @@ function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fe
       return `pages ${mixing.string.join(' ')}`;
     case 'pages/try':
       return `pages ${mixing.solved ? 'RIGHT' : 'wrong'}`;
-    case 'tray/lay':
-      return `tray ${fellows.tray.map((tile) => tile ?? '-').join(' ')}`;
-    case 'tray/try':
-      return `tray tried, now round ${fellows.round + 1}`;
     case 'jar/pick':
-      return `jar ${intent.index + 1} ${fellows.solved ? 'RIGHT' : 'wrong'}`;
+      return `jars down: ${fellows.picked.map((i) => i + 1).join(' ') || 'none'}`;
+    case 'jar/pinch':
+      return `pinch ${fellows.solved ? 'RIGHT' : 'wrong'}`;
     case 'timer/set':
       return `timer ${oven.timer}`;
     case 'oven/turn':

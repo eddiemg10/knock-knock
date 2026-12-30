@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import type { Fellow, FellowsPuzzle, GameState, Intent, Role } from '../core/types';
-import { target } from '../puzzles/fellows';
+import { MISSING } from '../puzzles/fellows';
 import type { CabinAudio } from './audio';
 import { paper } from './ink';
 import { flat } from './level';
 import { box, lit, oakFrom, planed, rounded, shadow, texture, warm, type AddTarget, type Facing, type Spot } from './opening';
 
 /**
- * Puzzle 6 in 3D: granny's little fellows. The kitchen has them on a rack of
- * spice jars, one shelf for each round; the ones whose turn it isn't have their
- * backs turned. The living room has them on tiles in a small wall cabinet.
+ * Puzzle 6 in 3D: granny's little fellows. The kitchen has all twelve on a rack
+ * of spice jars. The living room has a framed picture of their party, with two
+ * empty chairs. Nothing here appears or changes by itself: it is all in place
+ * from the first minute, and only answers once the batter is ready.
  */
 interface Deps {
   role: Role;
@@ -21,6 +22,7 @@ interface Deps {
   addTarget: AddTarget;
   addSpot(at: THREE.Vector3, w: number, h: number, facing: Facing, rise?: number): Spot;
   onIntent(intent: Intent): void;
+  reads(name: string, map: THREE.Texture): () => void;
   say(text: string): void;
 }
 type C = CanvasRenderingContext2D;
@@ -159,12 +161,15 @@ const calm = (it: Alive, dt: number) => {
 };
 
 export function createFellows(deps: Deps) {
-  return deps.role === 'kitchen' ? jars(deps) : tiles(deps);
+  return deps.role === 'kitchen' ? jars(deps) : party(deps);
 }
 
 /** The west wall, south of the window. Left is left for someone looking at it. */
-const RACK = vec(-2.335, 1.5, 1.12);
+const RACK = vec(-2.335, 1.5, 1.14);
 const JAR_R = 0.044;
+const PER_SHELF = 4;
+/** The mixing bowl on the worktop, where the pinch goes. */
+const BOWL = vec(1.36, 1.02, -1.55);
 
 function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, say }: Deps) {
   const oak = oakFrom(room);
@@ -175,7 +180,7 @@ function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, 
   rack.rotation.y = Math.PI / 2;
   scene.add(rack);
   rack.updateMatrixWorld(true);
-  const W = 0.8;
+  const W = 0.72;
   const SHELVES = [0.2, -0.04, -0.28];
   for (const y of SHELVES) rack.add(planed(rounded(W, 0.018, 0.12, 0.003, oak, 0, y, 0)), box(W - 0.03, 0.005, 0.005, brass, 0, y + 0.02, 0.057));
   for (const x of [-W / 2, W / 2]) rack.add(planed(rounded(0.018, 0.72, 0.125, 0.003, oak, x, 0.03, 0)));
@@ -185,40 +190,36 @@ function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, 
   rack.add(back);
 
   let state: GameState | null = null;
-  type Jar = Alive & { group: THREE.Group; lid: THREE.Group; round: number; index: number; hit: THREE.Object3D; home: THREE.Vector3 };
-  const all: Jar[] = [];
-  let pressed: Jar | null = null;
+  type Jar = Alive & { group: THREE.Group; lid: THREE.Group; hit: THREE.Object3D; home: THREE.Vector3; out: number };
   const profile = ([[0, 0], [0.04, 0], [JAR_R, 0.005], [JAR_R, 0.105], [0.038, 0.116], [0.034, 0.12], [0.034, 0.126]] as const).map(([x, y]) => new THREE.Vector2(x, y));
   const shape = new THREE.LatheGeometry(profile, 40);
   const label = new THREE.CylinderGeometry(JAR_R + 0.0006, JAR_R + 0.0006, 0.092, 24, 1, true, -1.08, 2.16);
   const cork = warm(0x9a7348, 0.05, 0.9);
-  const lineup = [...puzzle.rounds.map((round) => round.jars), puzzle.last.jars];
-  lineup.forEach((list, round) => {
-    list.forEach((fellow, index) => {
-      const home = vec((index - (list.length - 1) / 2) * (list.length > 4 ? 0.124 : 0.165), SHELVES[round]! + 0.009, 0.002);
-      const group = new THREE.Group();
-      group.position.copy(home);
-      const lid = new THREE.Group();
-      lid.position.y = 0.124;
-      const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.033, 0.02, 32), cork);
-      plug.position.y = 0.008;
-      lid.add(plug);
-      group.add(new THREE.Mesh(shape, china), new THREE.Mesh(label, lit(portrait(fellow, 384, 384, 0.12), 0.09)).translateY(0.056), lid);
-      const cast = flat(shadow(0.07, 0.07, 0.014, 0.6), 0, 0.001, 0);
-      group.add(cast);
-      rack.add(group);
-      const at = rack.localToWorld(home.clone().add(vec(0, 0.07, 0.01)));
-      const hit = addTarget(at, [0.1, 0.15, list.length > 4 ? 0.112 : 0.14], 'Open this one', () => {
-        pressed = all.find((jar) => jar.hit === hit) ?? null;
-        onIntent({ type: 'jar/pick', index });
-      });
-      hit.layers.set(1);
-      addSpot(at, 0.17, 0.17, 'east');
-      all.push({ group, lid, round, index, hit, home, cheer: 0, refuse: 0 });
-    });
-    // Close enough to see a whole shelf at once.
-    addSpot(rack.localToWorld(vec(0, SHELVES[round]! + 0.075, 0.05)), W * 0.95, 0.2, 'east');
+  const all: Jar[] = puzzle.jars.map((fellow, index) => {
+    const home = vec(((index % PER_SHELF) - (PER_SHELF - 1) / 2) * 0.168, SHELVES[Math.floor(index / PER_SHELF)]! + 0.009, 0.002);
+    const group = new THREE.Group();
+    group.position.copy(home);
+    const lid = new THREE.Group();
+    lid.position.y = 0.124;
+    const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.033, 0.02, 32), cork);
+    plug.position.y = 0.008;
+    lid.add(plug);
+    group.add(new THREE.Mesh(shape, china), new THREE.Mesh(label, lit(portrait(fellow, 384, 384, 0.3), 0.06)).translateY(0.056), lid, flat(shadow(0.07, 0.07, 0.014, 0.6), 0, 0.001, 0));
+    rack.add(group);
+    const at = rack.localToWorld(home.clone().add(vec(0, 0.07, 0.01)));
+    const hit = addTarget(at, [0.11, 0.15, 0.14], () => (state?.fellows.picked.includes(index) ? 'Put it back' : 'Take this one'), () => onIntent({ type: 'jar/pick', index }));
+    hit.layers.set(1);
+    addSpot(at, 0.17, 0.17, 'east');
+    return { group, lid, hit, home, out: 0, cheer: 0, refuse: 0 };
   });
+  // Close enough to see a whole shelf at once.
+  for (const y of SHELVES) addSpot(rack.localToWorld(vec(0, y + 0.075, 0.05)), W * 0.95, 0.2, 'east');
+
+  const bowlHit = addTarget(BOWL, [0.26, 0.2, 0.26], 'Add a pinch of both', () => {
+    if ((state?.fellows.picked.length ?? 0) < MISSING) say('A pinch of what?');
+    else onIntent({ type: 'jar/pinch' });
+  });
+  bowlHit.layers.set(1);
 
   const dust = Array.from({ length: 26 }, () => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, transparent: true, depthWrite: false, opacity: 0, color: 0xf4efe4 }));
@@ -226,276 +227,123 @@ function jars({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent, 
     scene.add(s);
     return s;
   });
-  let burst = { at: vec(0, 0, 0), since: -1, salt: false };
+  let burst = { since: -10, sneeze: false };
   let clock = 0;
-  const turn = (jar: Jar) => (state && state.mixing.solved && state.fellows.round >= jar.round ? 0 : Math.PI);
-  const salt = () => all.find((jar) => state && jar.round === 2 && jar.index === target(state.fellows))!;
 
   return {
     apply(next: GameState, initial: boolean) {
       const last = initial ? null : state;
       state = next;
       const { fellows, mixing } = next;
-      for (const jar of all) {
-        jar.hit.layers.set(mixing.solved && fellows.round === 2 && jar.round === 2 && !fellows.solved ? 0 : 1);
-        if (!last) jar.group.rotation.y = turn(jar);
+      const on = mixing.solved && !fellows.solved;
+      for (const jar of all) jar.hit.layers.set(on ? 0 : 1);
+      bowlHit.layers.set(on ? 0 : 1);
+      if (!last) {
+        all.forEach((jar, i) => (jar.out = fellows.picked.includes(i) && !fellows.solved ? 1 : 0));
+        return;
       }
-      if (!last) return;
-      if (!last.mixing.solved && mixing.solved) audio.play('hover', { position: RACK, gain: 1.2 });
       if (fellows.tries > last.fellows.tries) {
-        const right = fellows.round > last.fellows.round;
-        for (const jar of all) if (jar.round === last.fellows.round) jar[right ? 'cheer' : 'refuse'] = 1;
-        audio.play(right ? 'solved' : 'paper_put', { position: RACK, gain: right ? 0.7 : 0.9 });
-      }
-      const wrong = fellows.sneezes > last.fellows.sneezes;
-      if (wrong || (fellows.solved && !last.fellows.solved)) {
-        // The rules only count sneezes, so a wrong jar is the one last pressed.
-        const it = (wrong && pressed) || salt();
-        it.refuse = wrong ? 1 : 0;
-        it.cheer = wrong ? 0 : 1;
-        burst = { at: it.group.getWorldPosition(vec(0, 0, 0)).add(vec(0.03, 0.14, 0)), since: clock, salt: !wrong };
-        audio.play(wrong ? 'paper_put' : 'solved', { position: RACK, rate: wrong ? 0.55 : 1, gain: 1.2 });
-        if (!wrong) window.setTimeout(() => say('Salt!'), 900);
-      }
+        burst = { since: clock, sneeze: !fellows.solved };
+        for (const i of last.fellows.picked) all[i]![fellows.solved ? 'cheer' : 'refuse'] = 1;
+        if (fellows.solved) for (const jar of all) jar.cheer = 1;
+        audio.play(fellows.solved ? 'solved' : 'paper_put', { position: BOWL, rate: fellows.solved ? 1 : 0.55, gain: 1.2 });
+        if (fellows.solved) window.setTimeout(() => say('Salt and nutmeg!'), 900);
+      } else if (fellows.picked.length !== last.fellows.picked.length || fellows.picked.some((n, i) => n !== last.fellows.picked[i])) audio.play('paper_pick', { position: RACK, rate: 0.8 });
     },
     update(dt: number, now: number) {
       clock = now;
-      for (const jar of all) {
+      all.forEach((jar, i) => {
         calm(jar, dt);
-        const chosen = state?.fellows.solved && jar === salt();
+        jar.out = THREE.MathUtils.damp(jar.out, state?.fellows.picked.includes(i) && !state.fellows.solved ? 1 : 0, 7, dt);
         const { group, lid } = jar;
-        group.rotation.y = THREE.MathUtils.damp(group.rotation.y, turn(jar), 3.2 + jar.index * 0.35, dt);
-        group.rotation.z = Math.sin(now * 9 + jar.index) * 0.11 * Math.min(1, jar.cheer * 2);
+        const cheer = Math.min(1, jar.cheer * 2);
+        group.rotation.z = Math.sin(now * 9 + i) * 0.11 * cheer;
         group.position.copy(jar.home);
-        group.position.y += Math.abs(Math.sin(now * 7 + jar.index * 0.8)) * 0.02 * Math.min(1, jar.cheer * 2);
+        // Taken down: forward to the edge, with the cork off. Easy to see from across the room.
+        group.position.z += jar.out * 0.075;
+        group.position.y += jar.out * 0.012 + Math.abs(Math.sin(now * 7 + i * 0.8)) * 0.02 * cheer;
         group.position.x += Math.sin(now * 26) * 0.007 * jar.refuse;
-        if (chosen) group.position.z += 0.035;
-        const open = Math.max(jar.refuse, chosen ? 1 : 0);
-        lid.position.set(open * 0.012, 0.124 + open * 0.05, 0);
-        lid.rotation.z = -open * 0.5;
-      }
+        lid.position.set(jar.out * 0.05, 0.124 + jar.out * 0.012, 0);
+        lid.rotation.z = -jar.out * 0.55;
+      });
       dust.forEach((s, k) => {
-        const t = (now - burst.since - (k % 9) * (burst.salt ? 0.1 : 0.02)) / (burst.salt ? 1.5 : 1.3);
-        s.visible = burst.since >= 0 && t > 0 && t < 1;
+        const t = (now - burst.since - (k % 9) * (burst.sneeze ? 0.02 : 0.1)) / 1.4;
+        s.visible = t > 0 && t < 1;
         if (!s.visible) return;
         const a = k * 2.4;
         const out = 1 - (1 - t) ** 2;
-        const wide = burst.salt ? 0.07 : 0.22;
-        s.position.copy(burst.at).add(vec(out * wide * (0.7 + (k % 4) * 0.25), burst.salt ? 0.14 * t - 0.42 * t * t : out * 0.1 * Math.sin(a) + 0.04, Math.cos(a) * out * wide));
-        s.scale.setScalar(burst.salt ? 0.014 : 0.05 + out * 0.2);
-        s.material.opacity = (burst.salt ? 0.95 : 0.16) * (1 - t);
+        if (burst.sneeze) s.position.copy(BOWL).add(vec(Math.cos(a) * out * 0.24, 0.05 + out * 0.2, Math.sin(a) * out * 0.2));
+        else s.position.copy(BOWL).add(vec(Math.cos(a) * 0.035, 0.3 - 0.3 * t, Math.sin(a) * 0.035));
+        s.scale.setScalar(burst.sneeze ? 0.06 + out * 0.2 : 0.014);
+        s.material.opacity = (burst.sneeze ? 0.22 : 0.95) * (1 - t);
       });
     },
   };
 }
 
 /** The south wall, in the corner by the window. */
-const CABINET = vec(-2.05, 1.45, 2.42);
-const TILE = 0.128;
+const PICTURE = vec(-2.16, 1.52, 2.49);
 
-function tiles({ puzzle, scene, room, audio, puff, addTarget, addSpot, onIntent }: Deps) {
+function party({ puzzle, scene, room, audio, addTarget, addSpot, reads }: Deps) {
   const oak = oakFrom(room);
-  const brass = warm(0xb08d57, 0.08, 0.32, 0.85);
-  const green = warm(0x2f4238, 0.18, 0.4);
-  const cream = warm(0xe6dcc6, 0.1, 0.8);
-  const W = 0.68;
-  const H = 0.78;
-  const D = 0.13;
-  const cabinet = new THREE.Group();
-  cabinet.position.copy(CABINET);
-  cabinet.rotation.y = Math.PI;
-  scene.add(cabinet);
-  cabinet.updateMatrixWorld(true);
-  cabinet.add(rounded(W, H, 0.012, 0.003, green, 0, 0, -D / 2 + 0.006));
-  for (const y of [-H / 2, H / 2]) cabinet.add(planed(rounded(W + 0.02, 0.018, D, 0.003, oak, 0, y, 0)));
-  for (const x of [-W / 2, W / 2]) cabinet.add(planed(rounded(0.018, H, D, 0.003, oak, x, 0, 0)));
-  const cast = shadow(W, H, 0.03, 0.55);
-  cast.position.set(0.012, -0.02, -D / 2 - 0.013);
-  cabinet.add(cast);
-  const ledge = planed(rounded(W - 0.03, 0.014, 0.075, 0.003, oak, 0, -0.355, -0.012));
-  const rim = box(W - 0.03, 0.003, 0.004, brass, 0, -0.175, -0.05);
-  cabinet.add(ledge, rim);
-
-  const doors = [-1, 1].map((side) => {
-    const door = new THREE.Group();
-    door.position.set((side * W) / 2, 0, D / 2 + 0.002);
-    const w = W / 2 - 0.003;
-    door.add(rounded(w, H - 0.004, 0.016, 0.003, green, (-side * w) / 2, 0, 0.008), rounded(w - 0.07, H - 0.08, 0.005, 0.002, warm(0x3a5145, 0.2, 0.4), (-side * w) / 2, 0, 0.0185));
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.011, 20, 14), brass);
-    knob.position.set(-side * (w - 0.026), 0, 0.03);
-    door.add(knob);
-    if (side < 0) door.add(box(0.018, H - 0.004, 0.004, green, w, 0, 0.002)); // covers the gap
-    cabinet.add(door);
-    return { door, side };
+  const W = 0.78;
+  const H = 0.5;
+  const TW = 1560;
+  const TH = 1000;
+  const map = texture(TW, TH, (c) => {
+    paper(c, TW, TH, '#f1e6ca', 0.25);
+    c.lineJoin = c.lineCap = 'round';
+    const row = TH / 2;
+    const place = TW / 6;
+    // Bunting along the top.
+    c.strokeStyle = INK;
+    c.lineWidth = 4;
+    line(c, `M20 16 Q${TW / 2} 74 ${TW - 20} 16`);
+    for (let i = 1; i < 14; i++) {
+      const x = (i / 14) * TW;
+      const y = 16 + 58 * 2 * (i / 14) * (1 - i / 14);
+      line(c, `M${x - 20} ${y} L${x + 20} ${y} L${x} ${y + 32}Z`, ['#b98a5e', '#6f8f86', '#c0673f'][i % 3]!);
+    }
+    for (const r of [0, 1]) {
+      const table = r * row + row * 0.79;
+      puzzle.seats.slice(r * 6, r * 6 + 6).forEach((jar, i) => {
+        const x = place * (i + 0.5);
+        // A chair behind everyone, so an empty one reads as an empty place.
+        c.strokeStyle = '#7b5a3a';
+        c.lineWidth = 9;
+        const top = table - 210;
+        if (jar === null) {
+          line(c, `M${x - 62} ${table + 20} L${x - 62} ${top + 46} Q${x} ${top - 10} ${x + 62} ${top + 46} L${x + 62} ${table + 20}`);
+          line(c, `M${x - 62} ${top + 92} L${x + 62} ${top + 92} M${x - 24} ${top + 26} L${x - 24} ${top + 92} M${x + 24} ${top + 26} L${x + 24} ${top + 92}`);
+        } else drawFellow(c, puzzle.jars[jar]!, x, table - 96, 286);
+      });
+      // The cloth hides their feet.
+      c.strokeStyle = INK;
+      c.lineWidth = 4;
+      line(c, `M10 ${table} L${TW - 10} ${table} L${TW - 10} ${table + 74} ${Array.from({ length: 13 }, (_, i) => `Q${TW - 10 - (i + 0.5) * (TW - 20) / 13} ${table + 100} ${TW - 10 - (i + 1) * (TW - 20) / 13} ${table + 74}`).join(' ')}Z`, '#fbf7ec');
+      for (let i = 0; i < 6; i++) round(c, place * (i + 0.5), table + 32, 52, 15, '#dfe5e2');
+    }
   });
-  addSpot(cabinet.localToWorld(vec(0, 0, D / 2)), W * 1.05, H * 1.05, 'north');
+  const frame = new THREE.Group();
+  frame.position.copy(PICTURE);
+  frame.rotation.y = Math.PI;
+  frame.add(new THREE.Mesh(new THREE.PlaneGeometry(W, H), lit(map, 0.14)).translateZ(0.012));
+  const edge = 0.028;
+  for (const y of [-1, 1]) frame.add(planed(rounded(W + edge * 2, edge, 0.024, 0.004, oak, 0, (y * (H + edge)) / 2, 0.012)));
+  for (const x of [-1, 1]) frame.add(planed(rounded(edge, H, 0.024, 0.004, oak, (x * (W + edge)) / 2, 0, 0.012)));
+  const cast = shadow(W + edge * 2, H + edge * 2, 0.025, 0.5);
+  cast.position.set(0.01, -0.015, 0.001);
+  frame.add(cast);
+  scene.add(frame);
+  addTarget(PICTURE.clone().setZ(PICTURE.z - 0.02), [W, H, 0.04], 'Look at the party', reads('The party', map));
+  addSpot(PICTURE.clone().setZ(PICTURE.z - 0.02), W * 1.04, H * 1.06, 'north');
 
   let state: GameState | null = null;
-  type Tile = Alive & { group: THREE.Group; round: number; index: number; home: THREE.Vector3; to: THREE.Vector3; hit: THREE.Object3D };
-  const all: Tile[] = [];
-  /** How many tiles lie side by side in each round. */
-  const COLS = [3, 4];
-  const slotX = (n: number, i: number) => (i - (n - 1) / 2) * 0.156;
-  puzzle.rounds.forEach(({ tiles: list }, round) => {
-    const cols = COLS[round]!;
-    list.forEach((fellow, index) => {
-      const home = vec(((index % cols) - (cols - 1) / 2) * 0.156, 0.305 - Math.floor(index / cols) * 0.158, -0.036);
-      const group = new THREE.Group();
-      const face = lit(portrait(fellow, 320, 320, 0.14), 0.15);
-      group.add(box(TILE, TILE, 0.011, [cream, cream, cream, cream, face, cream]));
-      const under = shadow(TILE, TILE, 0.012, 0.5);
-      under.position.set(0.004, -0.006, -0.0095);
-      group.add(under);
-      group.position.copy(home);
-      cabinet.add(group);
-      const hit = addTarget(cabinet.localToWorld(home.clone().setZ(-0.02)), [TILE + 0.014, TILE + 0.014, 0.05], 'Put this one in the tray', () => choose(index));
-      all.push({ group, round, index, home, to: home.clone(), hit, cheer: 0, refuse: 0 });
-    });
-  });
-  const slots = puzzle.rounds.map(({ jars: list }, round) =>
-    list.map((_, slot) => {
-      const x = slotX(list.length, slot);
-      const group = new THREE.Group();
-      group.position.set(x, -0.272, -0.049);
-      const w = TILE + 0.012;
-      for (const [dx, dy, bw, bh] of [[0, w / 2, w, 0.0025], [0, -w / 2, w, 0.0025], [-w / 2, 0, 0.0025, w], [w / 2, 0, 0.0025, w]] as const) group.add(box(bw, bh, 0.002, brass, dx, dy, 0));
-      cabinet.add(group);
-      const hit = addTarget(cabinet.localToWorld(vec(x, -0.272, -0.015)), [w, w, 0.05], 'Take it out', () => {
-        if (state?.fellows.tray[slot] === null) return;
-        audio.play('paper_pick', { position: CABINET });
-        onIntent({ type: 'tray/lay', slot, tile: null });
-      });
-      return { group, hit, round };
-    }),
-  );
-
-  /** The next empty place, left to right. A full tray tries itself. */
-  const choose = (tile: number) => {
-    if (!state) return;
-    const { tray } = state.fellows;
-    const slot = tray.indexOf(null);
-    if (slot < 0) return;
-    audio.play('paper_put', { position: CABINET });
-    const full = tray.filter((t) => t === null).length === 1;
-    onIntent({ type: 'tray/lay', slot, tile });
-    if (full) onIntent({ type: 'tray/try' });
-  };
-
-  // The last round: one drawing, pinned to the back.
-  const sheetMap = texture(560, 640, (c) => paper(c, 560, 640));
-  const sheet = new THREE.Group();
-  sheet.add(box(0.42, 0.48, 0.0015, [cream, cream, cream, cream, lit(sheetMap, 0.16), cream]));
-  const sheetCast = shadow(0.42, 0.48, 0.014, 0.5);
-  sheetCast.position.set(0.005, -0.008, -0.003);
-  const pin = new THREE.Mesh(new THREE.SphereGeometry(0.008, 16, 12), brass);
-  pin.position.set(0, 0.22, 0.004);
-  sheet.add(sheetCast, pin);
-  sheet.position.set(0, 0, -0.045);
-  cabinet.add(sheet);
-  let drawn = -1;
-  let flip = 0;
-  const drawSheet = () => {
-    if (!state) return;
-    const which = target(state.fellows);
-    if (which === drawn) return;
-    drawn = which;
-    const c = (sheetMap.image as HTMLCanvasElement).getContext('2d')!;
-    paper(c, 560, 640);
-    drawFellow(c, puzzle.last.jars[which]!, 280, 330, 500);
-    sheetMap.needsUpdate = true;
-  };
-
-  const sneeze = Array.from({ length: 12 }, () => {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, transparent: true, depthWrite: false, opacity: 0, color: 0xf2ebdc }));
-    s.visible = false;
-    scene.add(s);
-    return s;
-  });
-  let puffed = -1;
-  let clock = 0;
-  let open = 0;
-  const ready = () => state !== null && state.mixing.solved;
-
-  const settle = () => {
-    if (!state) return;
-    const { round, tray } = state.fellows;
-    // The ones who got it right have the cabinet to themselves until they have finished waving.
-    const waving = all.some((tile) => tile.cheer > 0);
-    for (const tile of all) {
-      if (tile.cheer > 0) {
-        tile.hit.layers.set(1);
-        continue;
-      }
-      const now = tile.round === round && !waving;
-      const slot = now ? tray.indexOf(tile.index) : -1;
-      tile.to.copy(tile.home);
-      if (slot >= 0) tile.to.set(slotX(tray.length, slot), -0.272, -0.03);
-      tile.group.visible = now;
-      tile.hit.layers.set(ready() && now && slot < 0 ? 0 : 1);
-    }
-    for (const row of slots) row.forEach(({ group, hit, round: r }, slot) => {
-      group.visible = r === round && !waving;
-      hit.layers.set(ready() && r === round && !waving && tray[slot] !== null ? 0 : 1);
-    });
-    ledge.visible = rim.visible = round < 2 || waving;
-    sheet.visible = round === 2 && !waving;
-  };
-
   return {
     apply(next: GameState, initial: boolean) {
-      const last = initial ? null : state;
+      if (!initial && state && next.fellows.solved && !state.fellows.solved) audio.play('solved', { position: PICTURE });
       state = next;
-      const { fellows } = next;
-      if (last && fellows.tries > last.fellows.tries) {
-        const right = fellows.round > last.fellows.round;
-        // By now the tray already belongs to the next round, so ask the last state who was in it.
-        for (const tile of all) if (tile.round === last.fellows.round && last.fellows.tray.includes(tile.index)) tile[right ? 'cheer' : 'refuse'] = 1;
-        audio.play(right ? 'solved' : 'paper_put', { position: CABINET, gain: 0.9, rate: right ? 1 : 0.7 });
-      }
-      if (last && fellows.sneezes > last.fellows.sneezes) {
-        flip = 1;
-        puffed = clock;
-        audio.play('paper_pick', { position: CABINET, rate: 0.8 });
-      }
-      if (last && fellows.solved && !last.fellows.solved) audio.play('solved', { position: CABINET });
-      if (last && !last.mixing.solved && next.mixing.solved) audio.play('switch_off', { position: CABINET, rate: 0.7 });
-      if (!last) open = next.mixing.solved ? 1 : 0;
-      if (!flip) drawSheet();
-      settle();
-      if (!last) for (const tile of all) tile.group.position.copy(tile.to);
     },
-    update(dt: number, now: number) {
-      clock = now;
-      open = THREE.MathUtils.damp(open, ready() ? 1 : 0, 2.2, dt);
-      for (const { door, side } of doors) door.rotation.y = side * open * 2.35;
-      const cheering = all.some((tile) => tile.cheer > 0);
-      for (const tile of all) {
-        calm(tile, dt);
-        const { group } = tile;
-        group.position.x = THREE.MathUtils.damp(group.position.x, tile.to.x, 10, dt);
-        group.position.y = THREE.MathUtils.damp(group.position.y, tile.to.y, 10, dt);
-        const way = Math.hypot(tile.to.x - group.position.x, tile.to.y - group.position.y);
-        group.position.z = tile.to.z + Math.min(0.03, way * 0.3);
-        group.rotation.z = Math.sin(now * 9 + tile.index) * 0.13 * Math.min(1, tile.cheer * 2) + Math.sin(now * 26) * 0.09 * tile.refuse;
-      }
-      if (cheering && !all.some((tile) => tile.cheer > 0)) settle();
-      if (flip > 0) {
-        const before = flip;
-        flip = Math.max(0, flip - dt * 2.2);
-        // Turned over, and somebody else is on the other side.
-        if (before > 0.5 && flip <= 0.5) drawSheet();
-        sheet.scale.x = Math.max(0.02, Math.abs(flip * 2 - 1));
-      } else sheet.scale.x = 1;
-      sheet.rotation.z = -0.02 + (state?.fellows.solved ? Math.sin(now * 5) * 0.03 : 0);
-      sneeze.forEach((s, k) => {
-        const t = (now - puffed) / 1.2;
-        s.visible = puffed >= 0 && t > 0 && t < 1;
-        if (!s.visible) return;
-        const a = (k / 12) * Math.PI * 2;
-        s.position.copy(CABINET).add(vec(Math.cos(a) * 0.25 * t, Math.sin(a) * 0.2 * t, -0.05 - 0.2 * t));
-        s.scale.setScalar(0.06 + t * 0.2);
-        s.material.opacity = 0.18 * (1 - t);
-      });
-    },
+    update() {},
   };
 }

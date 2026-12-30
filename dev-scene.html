@@ -1,4 +1,4 @@
-<!doctype html><html><body style="margin:0"><div id="s" style="position:fixed;inset:0"></div><script type="module">
+<!doctype html><html><body style="margin:0"><div id="s" class="game" style="position:fixed;inset:0"></div><div id="h" class="hud"></div><script type="module">
 import { createCabinScene } from '/src/scene/cabin.ts';
 import { initialState, reduce, tick } from '/src/core/reduce.ts';
 import * as opening from '/src/puzzles/opening.ts';
@@ -10,8 +10,8 @@ if(n>0)s={...s,breakers:{...s.breakers,solved:true,main:true},card:{...s.card,re
 if(n>1)s={...s,photos:{...s.photos,open:true,desk:true},items:{...s.items,deskKey:'living'}};
 if(n>2)s={...s,cups:{...s.cups,solved:true}};
 if(n>3)s={...s,mixing:{...s.mixing,string:[...s.mixing.puzzle.order],solved:true}};
-if(n>4)s={...s,fellows:{...s.fellows,round:2,tray:[],solved:true}};
-const scene=createCabinScene(document.getElementById('s'),{role,onIntent:(i)=>{window.log.push(i);window.dispatch(role,i)}});
+if(n>4)s={...s,fellows:{...s.fellows,picked:[...s.fellows.puzzle.missing],solved:true}};
+const scene=createCabinScene(document.getElementById('s'),{role,controls:document.getElementById("h"),onIntent:(i)=>{window.log.push(i);window.dispatch(role,i)}});
 window.log=[];window.scene=scene;window.get=()=>s;
 window.dispatch=(r,i)=>{const next=reduce(s,r,i,Date.now());if(next!==s){s=next;scene.applyState(s,{initial:false})}};
 window.set=(f)=>{s=f(s);scene.applyState(s,{initial:false})};

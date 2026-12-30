@@ -1,6 +1,6 @@
 import { CAKES } from '../puzzles/photos';
 import { CUPS, DRY } from '../puzzles/cups';
-import { TRAITS, target } from '../puzzles/fellows';
+import { TRAITS } from '../puzzles/fellows';
 import { MARKS, TIMER_MAX } from '../puzzles/oven';
 import type { Fellow, GameState, Intent, Role } from '../core/types';
 
@@ -50,9 +50,8 @@ export function createDebugLevel(root: HTMLElement, role: Role, onIntent: (inten
       button('pages-try', `Try the order${mixing.tries ? ' (they sneeze)' : ''}`, { type: 'pages/try' });
     }
     if (mixing.solved && !fellows.solved) {
-      const round = fellows.puzzle.rounds[fellows.round];
-      if (round) text('jars', `Jars: ${round.jars.map(looks).join('; ')}`);
-      else fellows.puzzle.last.jars.forEach((jar, index) => button(`jar-${index}`, looks(jar), { type: 'jar/pick', index }));
+      fellows.puzzle.jars.forEach((jar, index) => button(`jar-${index}`, `${fellows.picked.includes(index) ? '[down] ' : ''}${looks(jar)}`, { type: 'jar/pick', index }));
+      button('pinch', `Add a pinch of both${fellows.tries ? ` (tries: ${fellows.tries})` : ''}`, { type: 'jar/pinch' });
     }
     if (fellows.solved && !oven.baking) {
       text('dishes', `Drawings: ${oven.puzzle.dishes.map((d) => `${d.dish} mark ${d.mark} ${d.minutes} minutes`).join('; ')}`);
@@ -69,14 +68,7 @@ export function createDebugLevel(root: HTMLElement, role: Role, onIntent: (inten
       text('scales', `Scales: ${cups.puzzle.scales.map((s) => `${s.left.join(' ')} = ${s.right.join(' ')}`).join('; ')}`);
       text('aprons', `Baking photos: ${mixing.puzzle.photos.map((p) => `${p.stains.join(' ')}${p.carrot ? ' orange' : ''}`).join('; ')}`);
     }
-    const round = fellows.puzzle.rounds[fellows.round];
-    if (mixing.solved && round) {
-      round.tiles.forEach((tile, i) => {
-        const at = fellows.tray.indexOf(i);
-        button(`tile-${i}`, `${at < 0 ? '' : `[${at + 1}] `}${looks(tile)}`, { type: 'tray/lay', slot: at < 0 ? fellows.tray.indexOf(null) : at, tile: at < 0 ? i : null });
-      });
-      button('tray', `Try the tray${fellows.tries ? ` (tries: ${fellows.tries})` : ''}`, { type: 'tray/try' });
-    } else if (mixing.solved && !fellows.solved) text('drawing', `A drawing: ${looks(fellows.puzzle.last.jars[target(fellows)]!)}`);
+    text('party', `The party: ${fellows.puzzle.seats.map((i) => (i === null ? 'empty chair' : looks(fellows.puzzle.jars[i]!))).join('; ')}`);
     if (fellows.solved && !oven.baking) {
       text('guide', `Radio guide: ${oven.puzzle.guide.map((g) => `${g.programme} ${clock(g.at)}`).join('; ')}`);
       button('timer', `Timer: ${oven.timer}`, { type: 'timer/set', minutes: (oven.timer + 5) % (TIMER_MAX + 5) });

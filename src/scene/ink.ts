@@ -170,37 +170,6 @@ export function wrap(c: C, text: string, width: number): string[] {
   return line ? [...lines, line] : lines;
 }
 
-/** A child's wax-crayon creature. Not one of the spice fellows. */
-export const crayonFellow = (c: C, x: number, y: number, size: number) =>
-  inBox(c, x, y, size, () => {
-    c.lineWidth = 4;
-    for (let k = 0; k < 3; k++) {
-      c.save();
-      c.translate(k * 1.4 - 1.4, k * 1.1 - 1);
-      c.globalAlpha = 0.6;
-      c.strokeStyle = '#4b6b3c';
-      shape(c, 'M22 60 Q14 30 44 26 Q82 22 82 54 Q84 82 52 84 Q28 86 22 60Z', null);
-      c.strokeStyle = '#a8321f';
-      shape(c, 'M34 84 L30 95 M66 82 L72 95 M22 58 L4 40 M82 56 L97 74 M38 26 L30 8 M64 24 L72 6', null);
-      c.restore();
-    }
-    c.globalAlpha = 0.45;
-    c.strokeStyle = '#4b6b3c';
-    c.beginPath();
-    for (let k = 0; k < 13; k++) {
-      c.moveTo(26 + k * 4, 78 - k);
-      c.lineTo(32 + k * 4, 34 - k * 0.3);
-    }
-    c.stroke();
-    c.globalAlpha = 1;
-    c.strokeStyle = INK;
-    oval(c, 42, 48, 7, 8, '#f6eedd');
-    oval(c, 62, 46, 7, 8, '#f6eedd');
-    eye(c, 43, 50, 3);
-    eye(c, 60, 48, 3);
-    shape(c, 'M36 66 Q52 78 68 64', null);
-  });
-
 /** Two teacups on a seesaw, one side down. A joke, not a sum. */
 export const seesaw = (c: C, x: number, y: number, size: number) =>
   inBox(c, x, y, size, () => {

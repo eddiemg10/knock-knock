@@ -41,11 +41,10 @@ export type Intent =
   /** Kitchen. Hangs a page at a place on the string, 0 to 6; the others make room. */
   | { type: 'pages/move'; page: Stain; to: number }
   | { type: 'pages/try' }
-  /** Living room. Lays a tile (by its index in this round's tiles) in the tray, or takes one out with null. */
-  | { type: 'tray/lay'; slot: number; tile: number | null }
-  | { type: 'tray/try' }
-  /** Kitchen, last round only. */
+  /** Kitchen. Takes a spice jar down, or puts it back. */
   | { type: 'jar/pick'; index: number }
+  /** Kitchen. A pinch from both jars into the bowl. */
+  | { type: 'jar/pinch' }
   /** Living room. Granny's kitchen timer, in fives. */
   | { type: 'timer/set'; minutes: number }
   /** Kitchen. The oven dial, 1 to 12. */
@@ -228,19 +227,18 @@ export interface Fellow {
   holds: number;
 }
 export interface FellowsPuzzle {
-  /** Two rounds: the kitchen's jars, left to right, and the living room's tiles. */
-  rounds: readonly { jars: readonly Fellow[]; tiles: readonly Fellow[] }[];
-  /** The last round: the kitchen's jars, and the order the living room's drawing goes through them. */
-  last: { jars: readonly Fellow[]; targets: readonly number[] };
+  /** The kitchen's spice rack, left to right and top to bottom. */
+  jars: readonly Fellow[];
+  /** The living room's picture: who sits where, by jar number, or null for an empty chair. */
+  seats: readonly (number | null)[];
+  /** The answer, by jar number. Never show it. */
+  missing: readonly number[];
 }
 export interface FellowsState {
   puzzle: FellowsPuzzle;
-  /** 0 and 1: the tray. 2: the swapped round. */
-  round: number;
-  tray: (number | null)[];
+  /** The jars taken down, at most two, by number. */
+  picked: number[];
   tries: number;
-  /** Wrong jars so far. The living room's drawing is last.jars[last.targets[sneezes % targets.length]]. */
-  sneezes: number;
   solved: boolean;
 }
 
