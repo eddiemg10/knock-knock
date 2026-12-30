@@ -46,7 +46,7 @@ const everywhere = new THREE.Vector3(1e4, 1e4, 1e4);
 export const GLOW = 3;
 
 interface Layer {
-  mesh: THREE.Mesh;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   material: THREE.ShaderMaterial;
   strength: number;
   /** How far the edge stands out, in metres at one metre away. 0 for the wash. */
@@ -63,25 +63,23 @@ const visible = (o: THREE.Object3D | null): boolean => !o || (o.visible && visib
 
 export function createHighlight(scene: THREE.Scene) {
   const lit = new Map<THREE.Mesh, Lit>();
-
-  const layer = (over: THREE.Mesh, strength: number, out: number, clip: THREE.Box3 | null): Layer => {
-    over.geometry.boundingBox ?? over.geometry.computeBoundingBox();
-    const bounds = over.geometry.boundingBox!;
+  /** Layers that have done their work, to use again. A new material each time meant building the shader again each time. */
+  const spare: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[] = [];
+  const blank = () => {
     const material = new THREE.ShaderMaterial({
       vertexShader: vertex,
       fragmentShader: fragment,
       uniforms: {
-        colour: { value: (out ? EDGE : AMBER).clone() },
+        colour: { value: new THREE.Color() },
         level: { value: 0 },
-        rim: { value: out ? 0 : 1.2 },
-        middle: { value: bounds.getCenter(new THREE.Vector3()) },
+        rim: { value: 0 },
+        middle: { value: new THREE.Vector3() },
         grow: { value: new THREE.Vector3(1, 1, 1) },
-        boxAt: { value: clip ? clip.getCenter(new THREE.Vector3()) : new THREE.Vector3() },
-        boxHalf: { value: clip ? clip.getSize(new THREE.Vector3()).multiplyScalar(0.5) : everywhere },
+        boxAt: { value: new THREE.Vector3() },
+        boxHalf: { value: new THREE.Vector3() },
       },
       transparent: true,
       blending: THREE.CustomBlending,
-      blendSrc: out ? THREE.OneFactor : THREE.DstColorFactor,
       blendDst: THREE.OneFactor,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -94,11 +92,36 @@ export function createHighlight(scene: THREE.Scene) {
       stencilFunc: THREE.NotEqualStencilFunc,
       stencilZPass: THREE.ReplaceStencilOp,
     });
-    const mesh = new THREE.Mesh(over.geometry, material);
-    mesh.renderOrder = 900 + out * 1000;
+    const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>(new THREE.BufferGeometry(), material);
     mesh.userData.highlight = true;
     mesh.layers.set(GLOW);
     mesh.raycast = () => undefined;
+    return mesh;
+  };
+  // Never used, only there so that the shader is built with all the others while the room loads, and stays.
+  const first = blank();
+  first.visible = false;
+  scene.add(first);
+
+  const layer = (over: THREE.Mesh, strength: number, out: number, clip: THREE.Box3 | null): Layer => {
+    over.geometry.boundingBox ?? over.geometry.computeBoundingBox();
+    const bounds = over.geometry.boundingBox!;
+    const mesh = spare.pop() ?? blank();
+    const { material } = mesh;
+    const { uniforms } = material;
+    uniforms.colour!.value.copy(out ? EDGE : AMBER);
+    uniforms.level!.value = 0;
+    uniforms.rim!.value = out ? 0 : 1.2;
+    bounds.getCenter(uniforms.middle!.value);
+    uniforms.grow!.value.set(1, 1, 1);
+    uniforms.boxHalf!.value.copy(everywhere);
+    if (clip) {
+      clip.getCenter(uniforms.boxAt!.value);
+      clip.getSize(uniforms.boxHalf!.value).multiplyScalar(0.5);
+    } else uniforms.boxAt!.value.set(0, 0, 0);
+    material.blendSrc = out ? THREE.OneFactor : THREE.DstColorFactor;
+    mesh.geometry = over.geometry;
+    mesh.renderOrder = 900 + out * 1000;
     over.add(mesh);
     return { mesh, material, strength, out, size: bounds.getSize(new THREE.Vector3()) };
   };
@@ -125,9 +148,9 @@ export function createHighlight(scene: THREE.Scene) {
   };
 
   const snuff = (hit: THREE.Mesh, it: Lit) => {
-    for (const { mesh, material } of it.layers) {
+    for (const { mesh } of it.layers) {
       mesh.removeFromParent();
-      material.dispose();
+      spare.push(mesh);
     }
     lit.delete(hit);
   };
@@ -167,6 +190,7 @@ export function createHighlight(scene: THREE.Scene) {
     count: () => [...lit.values()].map((it) => it.layers.length),
     dispose() {
       for (const [hit, it] of lit) snuff(hit, it);
+      for (const { material } of [first, ...spare]) material.dispose();
     },
   };
 }
