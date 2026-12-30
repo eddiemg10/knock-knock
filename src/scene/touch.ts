@@ -45,6 +45,8 @@ interface Actions {
   /** Press what is under the finger if it has to be held. True if it was. */
   hold(x: number, y: number): boolean;
   release(): void;
+  /** The holding finger moved. True if it is moving something about, so that it keeps hold. */
+  drag(dx: number, dy: number): boolean;
   /** A finger came down here and may become a tap. */
   touch(x: number, y: number): void;
   /** It did not, or it is over. */
@@ -108,6 +110,7 @@ export function makeFingers(root: HTMLElement, canvas: HTMLCanvasElement, act: A
     f.y = event.clientY;
     const far = Math.hypot(f.x - f.fromX, f.y - f.fromY);
     // A thumb rolls while it presses, so holding forgives more.
+    if (f.does === 'hold' && act.drag(dx, dy)) return;
     if (f.does === 'hold') {
       if (far < SLOP * 4) return;
       act.release();

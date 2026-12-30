@@ -23,7 +23,7 @@ import { createDesk } from './desk';
 import { createFellows } from './fellows';
 import { createEnding } from './ending';
 import { createLevel } from './level';
-import { createSugar } from './sugar';
+import { createIcing, type Pull } from './icing';
 import { createMixing } from './mixing';
 import { createOven } from './oven';
 import { createOpening, type Facing, type Reads, type Spot } from './opening';
@@ -85,7 +85,7 @@ const vec = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** Exponential approach that behaves the same at any frame rate. */
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
-export const createCabinScene: CreateScene = (container, { role, onIntent, controls, onToggleMute, watching, alone }) => {
+export const createCabinScene: CreateScene = (container, { role, onIntent, onArm, controls, onToggleMute, watching, alone }) => {
   const id = Symbol(role);
   if (active === null && !watching) active = id;
   /** Watching only: a hidden room is not drawn. */
@@ -152,6 +152,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const firstState = new Promise<GameState>((resolve) => (arrived = resolve));
   let opening: ReturnType<typeof createOpening> | null = null;
   let level: ReturnType<typeof createLevel> | null = null;
+  let icing: ReturnType<typeof createIcing> | null = null;
   /** Puzzles that only need the state and the time. */
   const parts: { apply(state: GameState, initial: boolean): void; update(dt: number, now: number): void; view?(): View; setView?(view: View): void }[] = [];
   let lastSeen = { text: '{}', seen: {} as Seen };
@@ -224,6 +225,11 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   };
 
   const walk = (dt: number) => {
+    if (pulling) {
+      const push = (a: string, b: string) => Number(keys.has(a) || keys.has(b));
+      const px = 200 * dt;
+      return pullBy((push('KeyD', 'ArrowRight') - push('KeyA', 'ArrowLeft')) * px, (push('KeyS', 'ArrowDown') - push('KeyW', 'ArrowUp')) * px);
+    }
     const forward = fingers.stick.y + Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
     const side = fingers.stick.x + Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
     if ((!forward && !side) || !sheet.hidden) return;
@@ -354,6 +360,20 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     ring.dataset.shared = 'true'; // your half fills, and your partner's when they hold too
     ring.style.opacity = '1';
   };
+  /** Something the pointer moves around, instead of the camera, for as long as it is held. */
+  let pulling: Pull | null = null;
+  const pull = (handlers: Pull) => {
+    pulling = handlers;
+    letGo = () => {
+      pulling = null;
+      handlers.end();
+    };
+  };
+  /** Pixels, or for the keys a steady push, turned into board radii. */
+  const pullBy = (dx: number, dy: number) => {
+    const px = Math.max(240, renderer.domElement.clientHeight) * 0.34;
+    pulling?.move(dx / px, dy / px);
+  };
   const releaseHold = () => {
     const then = letGo;
     letGo = null;
@@ -414,6 +434,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     turn.yaw = THREE.MathUtils.euclideanModulo(toYaw - yaw + Math.PI, Math.PI * 2) - Math.PI;
     turn.pitch = toPitch - pitch;
   };
+  const leanTo = (to: Spot) => {
+    if (spot !== to) {
+      stand();
+      return inspect(to);
+    }
+    const away = Math.hypot(eyeAt.x - to.at.x, eyeAt.z - to.at.z);
+    face(Math.atan2(eyeAt.x - to.at.x, eyeAt.z - to.at.z), Math.atan2(to.at.y - eyeAt.y, away));
+  };
   const near = () => zoomed || spot !== null;
   const stand = () => {
     zoomed = false;
@@ -459,14 +487,20 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const fingers = makeFingers(root, renderer.domElement, {
     hold(x, y) {
       const it = under(x, y);
-      if (!it || !isHeld(it.prompt())) return false;
+      if (!it || !(isHeld(it.prompt()) || it.hit.userData.pulls)) return false;
       it.press();
+      if (pulling) return true;
       const box = root.getBoundingClientRect();
       ring.style.left = `${x - box.left}px`;
       ring.style.top = `${y - box.top}px`;
       return true;
     },
     release: () => releaseHold(),
+    drag(dx, dy) {
+      if (!pulling) return false;
+      pullBy(dx, dy);
+      return true;
+    },
     touch(x, y) {
       touched = sheet.hidden && !editor ? under(x, y) : null;
     },
@@ -521,7 +555,10 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   let helpTimer = 0;
   const onMove = (event: PointerEvent) => {
     if (event.pointerType !== 'mouse') return;
-    if (locked()) look(event.movementX, event.movementY, 0.0018);
+    if (pulling && (locked() || drag)) {
+      pullBy(event.movementX, event.movementY);
+      if (drag) [drag.x, drag.y] = [event.clientX, event.clientY];
+    } else if (locked()) look(event.movementX, event.movementY, 0.0018);
     else if (drag) {
       drag.moved += Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
       if (holdFrom === null) look(drag.x - event.clientX, drag.y - event.clientY, 0.004);
@@ -1041,12 +1078,13 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     decorate({ role, oven: state.oven.puzzle, scene, room: gltf.scene, addTarget, addSpot, reads, marks: state.photos.puzzle.marks });
     const cupboard = role === 'kitchen' ? createCupboard({ lamplight, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, say }, state) : null;
     const desk = role === 'living' ? createDesk({ scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, hasKey: () => holding() === 'deskKey', block: (rect) => info!.colliders.push(rect) }, state) : null;
-    const ending = createEnding({ role, scene, audio, puff: puff(), time, addTarget, addSpot, onIntent, grab, holding, setDown: () => level?.setDown(), reads, ...(desk ? { frame: desk.lastFrame } : {}) }, state);
+    icing = createIcing({ lamplight, role, scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, onArm: (arm) => void (!watching && onArm?.(arm)), say, pull, lean: leanTo }, state);
+    const ending = createEnding({ cakeTop: icing.top, role, scene, audio, puff: puff(), time, addTarget, addSpot, onIntent, grab, holding, setDown: () => level?.setDown(), reads, ...(desk ? { frame: desk.lastFrame } : {}) }, state);
     level = createLevel({ lamplight, role, cakeReady: ending.ready, scene, camera, audio, puff: puff(), time, addTarget, addSpot, onIntent, reads, say, touch: usingTouch, homes: cupboard ? { deskKey: cupboard.keyHook, candles: ending.candleHome! } : {} }, state);
     for (const part of [cupboard, desk, ending]) if (part) parts.push(part);
     parts.push(
       createMixing({ lamplight, role, puzzle: state.mixing.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
-      createSugar({ lamplight, role, scene, room: gltf.scene, audio, addTarget, addSpot, onIntent, reads, say }, state),
+      icing,
       createOven({ lamplight, role, puzzle: state.oven.puzzle, scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, grab }),
       createFellows({ lamplight, role, puzzle: state.fellows.puzzle, scene, room: gltf.scene, audio, puff: puff(), addTarget, addSpot, onIntent, reads, say }),
     );
@@ -1138,7 +1176,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     if (watching) warmth++;
     time.value += dt;
     const walking = fingers.stick.x || fingers.stick.y || [...keys].some((k) => /^(Key[WASD]|Arrow)/.test(k));
-    if (walking && active === id) stand();
+    if (walking && active === id && !pulling) stand();
     if (active === id && !film) walk(dt);
     if (fingers.stick.x || fingers.stick.y) {
       taught.add('walk');
@@ -1166,7 +1204,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     audio.setListener(camera.position, forward);
 
     const previous = hovered;
-    hovered = !watching && !film && sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
+    if (!pulling) hovered = !watching && !film && sheet.hidden && !editor && (active === id || !drag) ? aim() : null;
     if (hovered !== previous) {
       if (hovered && active === id) audio.play('hover');
       if (!hovered && !fingers.holding()) releaseHold();
@@ -1269,6 +1307,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       root.dataset.solved = String(breakers.solved);
       reflectAt = time.value + 1.1;
     },
+    setArm: (arm) => icing?.setArm(arm),
     setMuted(now) {
       muted = now;
       opening?.setMuted(now);

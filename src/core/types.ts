@@ -266,7 +266,7 @@ export interface OvenState {
   /** The cake is in, for good. */
   baking: boolean;
 }
-export type Drawing = 'house' | 'boat' | 'tree' | 'cat' | 'tulip' | 'teacup';
+export type Drawing = 'house' | 'boat' | 'duck' | 'cat' | 'rabbit' | 'whale' | 'teapot' | 'snail';
 export interface IcingPuzzle {
   /** Grandma's pattern on the cake. Never show it, or name it, in the living room before the ending. */
   picture: Drawing;

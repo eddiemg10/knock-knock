@@ -1,20 +1,13 @@
 <!doctype html><html><body style="margin:0"><div id="s" class="game" style="position:fixed;inset:0"></div><div id="h" class="hud"></div><script type="module">
 import { createCabinScene } from '/src/scene/cabin.ts';
-import { initialState, reduce, tick } from '/src/core/reduce.ts';
+import { reduce, tick } from '/src/core/reduce.ts';
 import * as opening from '/src/puzzles/opening.ts';
 import '/src/ui/style.css';
 const q=new URLSearchParams(location.search), role=q.get('role')??'kitchen', at=q.get('at')??'mixing', seed=Number(q.get('seed')??1);
-let s=initialState(seed); const order=['swap','breakers','photos','cups','mixing','fellows','oven','sugar','ending']; const n=order.indexOf(at);
-s={...s,opening:{...opening.solved(s.opening.puzzle),panelOpen:n>0}};
-if(n>0)s={...s,items:{...s.items,card:'kitchen',key:'living'}};
-if(n>1)s={...s,breakers:{...s.breakers,solved:true,main:true},card:{...s.card,revealed:true}};
-if(n>2)s={...s,photos:{...s.photos,open:true,desk:true},items:{...s.items,deskKey:'living'}};
-if(n>3)s={...s,cups:{...s.cups,solved:true}};
-if(n>4)s={...s,mixing:{...s.mixing,bowl:[...s.mixing.puzzle.order],solved:true}};
-if(n>5)s={...s,fellows:{...s.fellows,picked:[...s.fellows.puzzle.missing],solved:true}};
-if(n>6)s={...s,oven:{...s.oven,baking:true}};
-if(n>7)s={...s,sugar:{...s.sugar,solved:true}};
+// Any step from the list that ?solo jumps with, left the way two players would leave it.
+let s=stateAt(seed,at==='ending'?'candles':at);
 // role=both puts the two rooms side by side, as when one person plays both.
+import { stateAt } from '/src/core/jump.ts';
 const roles=role==='both'?['living','kitchen']:[role];
 document.getElementById('s').remove();
 window.log=[];window.get=()=>s;
@@ -22,10 +15,10 @@ const scenes=roles.map((r,i)=>{
   const box=Object.assign(document.createElement('div'),{className:'game',id:r});
   box.style.cssText=`position:fixed;top:0;bottom:0;left:${i*100/roles.length}%;width:${100/roles.length}%`;
   document.body.prepend(box);
-  return createCabinScene(box,{role:r,alone:roles.length>1,controls:document.getElementById("h"),onIntent:(i)=>{window.log.push(i);window.dispatch(r,i)}});
+  return createCabinScene(box,{role:r,alone:roles.length>1,onArm:(a)=>(window.lastArm=a,window.scenes?.forEach((s)=>s.setArm(a))),controls:document.getElementById("h"),onIntent:(i)=>{window.log.push(i);window.dispatch(r,i)}});
 });
 const all=(options)=>scenes.forEach((scene)=>scene.applyState(s,options));
-window.scene=scenes[0];
+window.scene=scenes[0];window.scenes=scenes;
 window.dispatch=(r,i)=>{const next=reduce(s,r,i,Date.now());if(next!==s){s=next;all({initial:false})}};
 window.set=(f)=>{s=f(s);all({initial:false})};
 all({initial:true});
