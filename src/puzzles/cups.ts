@@ -4,7 +4,7 @@ import type { Cup, CupsPuzzle, CupsState, Dry } from '../core/types';
 /**
  * Puzzle 4, granny's cups. Implements design/level-1/level-1.md, section 4.
  * The living room's scales say how the cups compare. The card gives amounts in
- * rose cups, and the rose cup is broken: each amount is two scoops of the others.
+ * rose cups, and the rose cup is broken: any scoops of the others that add up will do.
  */
 export const CUPS: readonly Cup[] = ['blue', 'striped', 'gold', 'dotted'];
 export const DRY: readonly Dry[] = ['flour', 'sugar', 'milk'];
@@ -12,6 +12,10 @@ export const HINTS = [
   { afterMinutes: 4, text: 'A broken cup can still be a measure.' },
   { afterMinutes: 8, text: 'Begin with the cup that needs no introduction.' },
 ] as const;
+
+/** Room for the largest amount in the smallest cup. */
+export const MAX_SCOOPS = 7;
+export type Scoops = readonly Cup[];
 
 type Piece = Cup | 'rose';
 
@@ -52,7 +56,7 @@ function attempt(random: Random): CupsPuzzle | null {
     scales.push(pick(options));
   }
 
-  // Amounts that only one pair can make, and that need all four cups between them.
+  // Amounts that some pair makes exactly, so two scoops are always enough.
   const sums = PAIRS.map((pair) => worth(pair));
   const only = PAIRS.filter((_, i) => sums.filter((sum) => sum === sums[i]).length === 1);
   const chosen = shuffled(only, random).slice(0, 3);
@@ -73,16 +77,16 @@ const empty = (): CupsState['bowls'] => ({ flour: [], sugar: [], milk: [] });
 export const initial = (puzzle: CupsPuzzle): CupsState => ({ puzzle, bowls: empty(), tries: 0, solved: false });
 
 export function scoop(state: CupsState, into: Dry, cup: Cup): CupsState {
-  if (state.solved || !DRY.includes(into) || !CUPS.includes(cup) || state.bowls[into].length >= 2) return state;
+  if (state.solved || !DRY.includes(into) || !CUPS.includes(cup) || state.bowls[into].length >= MAX_SCOOPS) return state;
   return { ...state, bowls: { ...state.bowls, [into]: [...state.bowls[into], cup] } };
 }
 export const tipOut = (state: CupsState): CupsState =>
   state.solved || DRY.every((dry) => !state.bowls[dry].length) ? state : { ...state, bowls: empty() };
 
-/** Nothing happens until every bowl has its two scoops. A wrong try empties them all. */
+/** Nothing happens until every bowl has something in it. A wrong try empties them all. */
 export function tryAmounts(state: CupsState): CupsState {
   const { bowls, puzzle } = state;
-  if (state.solved || DRY.some((dry) => bowls[dry].length < 2)) return state;
+  if (state.solved || DRY.some((dry) => !bowls[dry].length)) return state;
   const right = DRY.every((dry) => bowls[dry].reduce((sum, cup) => sum + puzzle.holds[cup], 0) === puzzle.amounts[dry]);
   return right ? { ...state, tries: state.tries + 1, solved: true } : { ...state, tries: state.tries + 1, bowls: empty() };
 }

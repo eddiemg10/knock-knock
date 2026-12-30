@@ -38,7 +38,7 @@ export const WRITING = {
 /** Vague on purpose, and true whatever the switches feed. Timed by core/hints.ts from when the cover comes off. */
 export const HINTS = [
   { afterMinutes: 7, text: 'Grandma never wrote a note without a reason.' },
-  { afterMinutes: 11, text: 'Everything that wakes up is hungry.' },
+  { afterMinutes: 11, text: "Everything you switch on pushes the needle, even the things you don't need." },
   { afterMinutes: 15, text: 'Grandma measured things in breakfasts.' },
 ] as const;
 

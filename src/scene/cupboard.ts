@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Cup, CupsState, Dry, GameState, Intent } from '../core/types';
 import { CAKES } from '../puzzles/photos';
-import { CUPS, DRY } from '../puzzles/cups';
+import { CUPS, DRY, MAX_SCOOPS } from '../puzzles/cups';
 import type { CabinAudio } from './audio';
 import { cakeShape, dryGoods, glaze, roseHead, type Crockery } from './ink';
 import { flat } from './level';
@@ -32,6 +32,9 @@ const MIXING = vec(1.4, TOP, -1.5);
 
 const lathe = (points: [number, number][], m: THREE.Material, from = 0, sweep = Math.PI * 2) =>
   new THREE.Mesh(new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 48, from, sweep), m);
+
+/** A bowl looks full after two scoops, and only creeps up after that. */
+const heaped = (scoops: number) => (scoops <= 2 ? scoops : 2 + (scoops - 2) * 0.1);
 
 export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, onIntent }: Deps, first: GameState) {
   const brass = warm(0xb08d57, 0.05, 0.32, 0.85);
@@ -222,7 +225,7 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
     table.add(g);
     g.add(heap, back, tag, flat(shadow(0.09, 0.09, 0.018, 0.55), 0, 0.001, 0));
     const hit = addTarget(BOWL[dry].clone().add(vec(0, 0.045, 0.02)), [0.152, 0.1, 0.17], () => (chosen ? 'Pour it in' : 'Tip them all out'), () => {
-      if (chosen && state.cups.bowls[dry].length < 2) {
+      if (chosen && state.cups.bowls[dry].length < MAX_SCOOPS) {
         onIntent({ type: 'cups/scoop', into: dry, cup: chosen });
         pour = { from: chosen, into: dry, t: 0 };
         chosen = null;
@@ -250,7 +253,7 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
   big.add(spoon, batter);
   table.add(big);
   const bigHit = addTarget(MIXING.clone().add(vec(0, 0.07, 0)), [0.24, 0.16, 0.22], 'Mix them together', () => {
-    if (DRY.every((dry) => state.cups.bowls[dry].length === 2)) onIntent({ type: 'cups/try' });
+    if (DRY.every((dry) => state.cups.bowls[dry].length > 0)) onIntent({ type: 'cups/try' });
     else audio.play('switch_off', { position: MIXING, gain: 0.4, rate: 1.6 });
     stir = 1;
   });
@@ -376,7 +379,7 @@ export function createCupboard({ scene, room, audio, puff, addTarget, addSpot, o
       }
       for (const dry of DRY) {
         const b = bowls[dry];
-        b.level = to(b.level, state.cups.solved ? 0 : state.cups.bowls[dry].length, 4, dt);
+        b.level = to(b.level, state.cups.solved ? 0 : heaped(state.cups.bowls[dry].length), 4, dt);
         b.heap.visible = b.level > 0.03;
         const r = 0.62 + b.level * 0.18;
         b.heap.scale.set(r, dry === 'milk' ? 1 : 0.5 + b.level * 0.4, r);
