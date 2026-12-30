@@ -1,10 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import '@fontsource/caveat/600.css';
 import '@fontsource/caveat/700.css';
 import './cabin.css';
@@ -30,6 +26,9 @@ import { createOpening, type Facing, type Reads, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { glow as light, whisper } from '../ui/glow';
 import { GLOW, createHighlight } from './highlight';
+import { createPicture } from './picture-passes';
+import { createReflections, lighting } from './reflections';
+import { sharpness } from './sharpness';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
 
 const ASSETS = `${import.meta.env.BASE_URL}assets/`;
@@ -76,6 +75,7 @@ interface Room {
 let active: symbol | null = null;
 const listeners = new Set<() => void>();
 const activate = (id: symbol) => {
+  if (id !== active) sharpness.restart();
   active = id;
   for (const listener of listeners) listener();
 };
@@ -127,13 +127,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   const camera = new THREE.PerspectiveCamera(62, 1, 0.06, 40);
   camera.rotation.order = 'YXZ';
   camera.layers.enable(GLOW);
-  const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat) });
+  const picture = createPicture(renderer, scene, camera);
   const highlight = createHighlight(scene);
-  const composer = new EffectComposer(renderer, target);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.1, 0.4, 2);
-  composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
 
   const audio = new CabinAudio(ASSETS);
   audio.setVolume(settings.volume);
@@ -1059,27 +1054,26 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     if (seenEarly) showSeen(seenEarly);
     root.dataset.ready = 'true';
     loading.classList.add('off');
-    reflectAt = 0;
   };
 
   // --- reflections: the room photographs itself whenever its lights have changed ---
-  const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: false });
-  const eye = new THREE.CubeCamera(0.05, 20, cube);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  let environment: THREE.WebGLRenderTarget | null = null;
+  const reflections = createReflections(renderer, scene, role === 'kitchen' ? vec(0.4, 1.5, 0) : vec(0.6, 1.5, -0.6));
   let reflectAt = Infinity;
-  const reflect = () => {
-    eye.position.set(role === 'kitchen' ? 0.4 : 0.6, 1.5, role === 'kitchen' ? 0 : -0.6);
-    const mapping = renderer.toneMapping;
-    renderer.toneMapping = THREE.NoToneMapping;
-    eye.update(renderer, scene);
-    const next = pmrem.fromCubemap(cube.texture);
-    renderer.toneMapping = mapping;
-    scene.environment = next.texture;
-    scene.environmentIntensity = 1.6;
-    environment?.dispose();
-    environment = next;
+  let litBy = '';
+  /** Things that fade in and out. Fully faded they would still cost as much to draw as the rest. */
+  const faders: { it: THREE.Object3D; material: THREE.Material }[] = [];
+  /** The first frame, still behind the loading screen: whatever can be got ready now cannot stutter later. */
+  const prepare = () => {
+    scene.traverse((it) => {
+      const { material } = it as THREE.Mesh;
+      if (material && !Array.isArray(material) && material.transparent && material.opacity === 0 && it.layers.mask === 1) faders.push({ it, material });
+    });
+    reflections.take();
+    renderer.setRenderTarget(picture.target);
+    renderer.compile(scene, camera);
+    renderer.setRenderTarget(null);
   };
+  let prepared = false;
 
   // A phone may take the graphics away while the game is in the background. The room itself is safe.
   renderer.domElement.addEventListener('webglcontextlost', () => {
@@ -1091,16 +1085,14 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   });
 
   // --- frame ----------------------------------------------------------------
-  let quality = Math.min(window.devicePixelRatio || 1, 1.75);
-  let slow = 0;
-  let fast = 0;
+  let quality = 0;
   const resize = () => {
     const w = Math.max(1, root.clientWidth);
     const h = Math.max(1, root.clientHeight);
+    quality = sharpness.value;
     renderer.setPixelRatio(quality);
     renderer.setSize(w, h, false);
-    composer.setPixelRatio(quality);
-    composer.setSize(w, h);
+    picture.setSize(Math.floor(w * quality), Math.floor(h * quality));
     camera.aspect = w / h;
   };
   const observer = new ResizeObserver(resize);
@@ -1125,7 +1117,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     // The half of a shared page nobody is using draws less often.
-    if (watching ? !visible && warmth > WARM_FRAMES : active !== id && ++frame % 3 !== 0) return;
+    if (watching ? !visible && warmth > WARM_FRAMES : active !== id && ++frame % (sharpness.lowered ? 6 : 3) !== 0) return;
     const real = (now - last) / 1000;
     const dt = Math.min(real, 0.1);
     last = now;
@@ -1183,22 +1175,23 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     opening?.update(dt, time.value);
     level?.update(dt, time.value, near());
     for (const part of parts) part.update(dt, time.value);
+    if (!prepared) {
+      prepared = true;
+      prepare();
+    }
     if (time.value >= reflectAt) {
-      reflect();
+      reflections.begin();
       reflectAt = Infinity;
     }
-    composer.render(dt);
+    for (const { it, material } of faders) it.layers.mask = material.opacity > 0.001 ? 1 : 0;
+    reflections.update();
+    if (quality !== sharpness.value) resize();
+    picture.render();
 
     // Trade sharpness for smoothness on slower machines.
     if (active === id ? document.hasFocus() : watching && visible) {
       // Phones saving battery draw 30 frames a second however little there is to do.
-      slow = real > (usingTouch() ? 0.037 : 0.026) ? slow + 1 : Math.max(0, slow - 0.5);
-      fast = real < 0.4 ? fast + 1 : 0;
-      if (slow > 45 && fast > 90 && quality > 0.65) {
-        quality = Math.max(0.65, quality * 0.8);
-        slow = 0;
-        resize();
-      }
+      sharpness.frame(real * 1000, usingTouch() ? 37 : 26);
     }
   });
 
@@ -1258,7 +1251,9 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       room.apply(breakers, initial ? null : shown);
       shown = breakers;
       root.dataset.solved = String(breakers.solved);
-      reflectAt = time.value + 1.1;
+      const now = lighting(state);
+      if (now !== litBy) reflectAt = time.value + 1.1;
+      litBy = now;
     },
     setMuted(now) {
       muted = now;
@@ -1279,7 +1274,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
     },
     show(now) {
       visible = now;
-      slow = fast = 0;
+      sharpness.restart();
       syncActive();
     },
     dispose() {
@@ -1304,11 +1299,8 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
       document.removeEventListener('pointerlockchange', onLock);
       clearTimeout(helpTimer);
       audio.dispose();
-      environment?.dispose();
-      pmrem.dispose();
-      cube.dispose();
-      composer.dispose();
-      target.dispose();
+      reflections.dispose();
+      picture.dispose();
       renderer.dispose();
       renderer.forceContextLoss(); // browsers allow only a few at once, and phones have little memory
       root.remove();
