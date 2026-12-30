@@ -15,10 +15,13 @@ export interface Transport {
   onJoin(handler: (peer: string) => void): void;
   onLeave(handler: (peer: string) => void): void;
   onError(handler: (error: TransportError) => void): void;
-  /** Live audio to one peer. Missing where there is no second person, as in solo play. */
-  sendStream?(stream: MediaStream, peer: string): void;
+  /**
+   * Live audio to one peer. Missing where there is no second person, as in solo play.
+   * `passedOn` tells them that it is somebody else's voice.
+   */
+  sendStream?(stream: MediaStream, peer: string, passedOn?: boolean): void;
   stopStream?(stream: MediaStream, peer: string): void;
-  onStream?(handler: (stream: MediaStream, peer: string) => void): void;
+  onStream?(handler: (stream: MediaStream, peer: string, passedOn: boolean) => void): void;
   /** Resolves once the room can be joined again. */
   close(): void | Promise<void>;
 }
@@ -40,7 +43,7 @@ export function loopbackRoom() {
     quick: ((n: Float32Array, p: string) => void)[];
     join: ((p: string) => void)[];
     leave: ((p: string) => void)[];
-    stream: ((s: MediaStream, p: string) => void)[];
+    stream: ((s: MediaStream, p: string, passedOn: boolean) => void)[];
   };
   const ends = new Map<string, End>();
   /** Runs once both ends have had time to add their handlers, if both are still there. */
@@ -76,7 +79,7 @@ export function loopbackRoom() {
         },
         onLeave: (h) => void me.leave.push(h),
         onError: () => {},
-        sendStream: (stream, peer) => reach(me, peer, (end) => end.stream.forEach((h) => h(stream, id))),
+        sendStream: (stream, peer, passedOn = false) => reach(me, peer, (end) => end.stream.forEach((h) => h(stream, id, passedOn))),
         stopStream() {},
         onStream: (h) => void me.stream.push(h),
         close() {

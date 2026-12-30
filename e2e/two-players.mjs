@@ -1,6 +1,6 @@
 /**
  * Two real browsers, a real WebRTC connection, and a relay on localhost.
- * Run with `npm run e2e`, or one part alone: `npm run e2e -- opening` (with voice), `-- breakers`, `-- level`, `-- watch` or `-- blocked`. Needs Playwright and Chromium installed globally.
+ * Run with `npm run e2e`, or one part alone: `npm run e2e -- opening` (with voice), `-- breakers`, `-- level`, `-- watch`, `-- relay` or `-- blocked`. Needs Playwright and Chromium installed globally.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -683,6 +683,61 @@ async function watch(browser, base) {
 
 const results = [];
 const pageErrors = [];
+/** The second player and the spectator cannot reach each other, though both reach the host. */
+async function relayedVoice(browser, base) {
+  await step('36 a voice that cannot reach the spectator directly comes through the host', async () => {
+    const [a, b, c] = [await newPlayer(browser, 'A9'), await newPlayer(browser, 'B9'), await newPlayer(browser, 'C9')];
+    // B and C throw away the addresses in what the other one offers, known by its ICE name.
+    const mine = { b: new Set(), c: new Set() };
+    for (const [me, other, { context }] of [['b', 'c', b], ['c', 'b', c]]) {
+      await context.exposeFunction('wrote', (name) => void mine[me].add(name));
+      await context.exposeFunction('fromBlocked', (name) => mine[other].has(name));
+      await context.addInitScript(() => {
+        const iceName = (sdp) => /a=ice-ufrag:(.*)\r\n/.exec(sdp)?.[1];
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          async setLocalDescription(d) {
+            await super.setLocalDescription(d);
+            await window.wrote(iceName(this.localDescription.sdp));
+          }
+          async addIceCandidate(candidate) {
+            if (!this.blocked) return super.addIceCandidate(candidate);
+          }
+          async setRemoteDescription(d) {
+            this.blocked = await window.fromBlocked(iceName(d.sdp));
+            return super.setRemoteDescription(this.blocked ? { type: d.type, sdp: d.sdp.replace(/a=candidate:.*\r\n/g, '') } : d);
+          }
+        };
+      });
+    }
+    await a.page.goto(`${base}?text&skip&seed=1`);
+    await a.page.getByRole('button', { name: 'Start in the living room' }).click();
+    await comeIn(a.page, b.page);
+    await Promise.all([playing(a.page), playing(b.page)]);
+    const hears = async () => {
+      const start = performance.now();
+      await c.page.waitForFunction(() => document.querySelectorAll('.view[data-voice="true"]').length === 2);
+      const [links, out] = [await directLinks(c.page), await speakers(c.page)];
+      assert.equal(links, 1, 'the spectator is connected to the host only');
+      assert.equal(out.filter((peak) => peak > 0.01).length, 2, `out of the spectator's speakers comes ${out}`);
+      return Math.round(performance.now() - start);
+    };
+    await arrive(c.page, a.page.url(), { name: 'Kim', watch: true });
+    await a.page.getByText('Kim wants to watch').waitFor();
+    await letIn(a.page);
+    await playing(c.page);
+    const first = await hears();
+    assert.ok((await voicesHeard(b.page)).filter((peak) => peak > 0.01).length === 1, 'the players still hear each other');
+    for (const who of [c, b, a]) {
+      await who.page.reload();
+      await Promise.all([a, b, c].map(({ page }) => playing(page)));
+      await c.page.waitForTimeout(1000); // the old voice is gone by now
+      await hears();
+    }
+    await Promise.all([a, b, c].map(({ context }) => context.close()));
+    return `both voices heard, checked over 3 s, ${first} ms after coming in`;
+  });
+}
+
 async function step(name, run) {
   const start = performance.now();
   let note = '';
@@ -833,6 +888,8 @@ async function main() {
   if (!only || only === 'level') await level(browser, base);
   if (only === 'level') return noErrors();
   if (!only || only === 'watch') await watch(browser, base);
+  if (!only || only === 'watch' || only === 'relay') await relayedVoice(browser, base);
+  if (only === 'relay') return noErrors();
   if (only === 'watch') return noErrors();
   if (only !== 'breakers') await opening(browser, base);
   if (only !== 'breakers') await hints(browser, base);

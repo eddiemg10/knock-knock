@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from 'vitest';
+import { beforeAll, expect, test, vi } from 'vitest';
 import { PROTOCOL, guestSession, hostSession, newHostSave as freshSave, spectatorSession, type HostSave, type Newcomer, type SessionEvents, type SpectatorEvents, type Status, type Visitor } from '../src/core/session';
 import type { ArmPose, GameState, Pose, Role, Seen } from '../src/core/types';
 import { loopbackPair, loopbackRoom, type Transport } from '../src/net/transport';
@@ -91,7 +91,7 @@ test('the host trips an overloaded main after a second, and the guest sees it', 
 });
 
 function spectator() {
-  const seen = { states: [] as GameState[], status: [] as Status[], cast: [] as [Record<Role, boolean>, Partial<Record<Role, string>>][], poses: [] as [Role, Pose][], arms: [] as ArmPose[], sees: {} as Partial<Record<Role, Seen>>, voices: {} as Partial<Record<Role, MediaStream | null>>, said: [] as string[] };
+  const seen = { states: [] as GameState[], status: [] as Status[], cast: [] as [Record<Role, boolean>, Partial<Record<Role, string>>][], poses: [] as [Role, Pose][], arms: [] as ArmPose[], sees: {} as Partial<Record<Role, Seen>>, voices: {} as Partial<Record<Role, MediaStream | null>>, said: [] as string[], lost: [] as string[], silent: false };
   const events: SpectatorEvents = {
     onState: (state) => void seen.states.push(state),
     onStatus: (status) => void seen.status.push(status),
@@ -100,6 +100,8 @@ function spectator() {
     onArm: (arm) => void seen.arms.push(arm),
     onSeen: (role, what) => void (seen.sees[role] = what),
     onVoice: (role, stream) => void (seen.voices[role] = stream),
+    onVoiceLost: (role, lost) => void seen.lost.push(`${role} ${lost}`),
+    isSilent: () => seen.silent,
     onSaid: (role, text) => void seen.said.push(`${role}: ${text}`),
   };
   return { seen, events };
@@ -112,7 +114,8 @@ function tapped(transport: Transport) {
   transport.onStream!((stream) => streams.push(stream));
   return { got, streams };
 }
-const mic = (name: string) => ({ name }) as unknown as MediaStream;
+const mic = (name: string) => ({ name, getAudioTracks: () => [{ readyState: 'live', muted: false }] }) as unknown as MediaStream;
+const named = (stream: MediaStream | null | undefined) => (stream as unknown as { name: string } | null)?.name;
 const pose = (x: number): Pose => ({ position: [x, 1.5, 0], yaw: 1, pitch: 0, fov: 62, aspect: 1.5 });
 
 test('a stranger gets nothing until the host says yes, and is not asked about twice', async () => {
@@ -202,7 +205,7 @@ test('a spectator waits for a yes, then sees and hears both players', async () =
   expect(s.seen.states.at(-1)).toEqual(h.seen.states.at(-1));
   expect(h.seen.watched.at(-1)).toBe('s');
   expect(g.seen.watched.at(-1)).toBe('s');
-  expect(s.seen.voices).toEqual({ living: mic('host'), kitchen: mic('guest') });
+  expect([named(s.seen.voices.living), named(s.seen.voices.kitchen)]).toEqual(['host', 'guest']);
   expect(s.seen.cast.at(-1)).toEqual([{ living: true, kitchen: true }, { kitchen: 'g' }]);
 
   guest.dispatch({ type: 'stove/turn-knob' });
@@ -237,8 +240,8 @@ test('a spectator cannot act, speak, or be heard, and there is only one', async 
   await settle();
   expect(h.seen.states).toHaveLength(before);
   expect([...h.seen.said, ...g.seen.said]).toEqual([]);
-  expect(h.seen.voices).toEqual([mic('guest')]);
-  expect(g.seen.voices).toEqual([mic('host')]);
+  expect(h.seen.voices.map(named)).toEqual(['guest']);
+  expect(g.seen.voices.map(named)).toEqual(['host']);
   const second = spectator();
   spectatorSession(room.join('s2'), stranger('s2'), second.events);
   await settle();
@@ -342,4 +345,92 @@ test('while the host reloads, the second player keeps knowing about the spectato
   expect(g.seen.watched.at(-1)).toBe('s');
   expect(stopped).toBe(0);
   expect(s.seen.status.at(-1)).toBe('playing');
+});
+
+/** A spectator who is let in, while the clock that looks for missing voices is ours. */
+async function listening({ lose = false, passable = true } = {}) {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const room = loopbackRoom();
+  const h = recorder();
+  const s = spectator();
+  const sent: string[] = [];
+  /** Notes every voice sent, and drops the ones that may not arrive. */
+  const through = (id: string, passes: (peer: string, passedOn: boolean) => boolean): Transport => {
+    const end = room.join(id);
+    return {
+      ...end,
+      sendStream(stream, peer, passedOn = false) {
+        sent.push(`${named(stream)} to ${peer}${passedOn ? ' passed on' : ''}`);
+        if (passes(peer, passedOn)) end.sendStream!(stream, peer, passedOn);
+      },
+      stopStream: (stream, peer) => void sent.push(`stop ${named(stream)} to ${peer}`),
+    };
+  };
+  const host = hostSession(through('h', (_, passedOn) => !passedOn || passable), newHostSave('living', 1, true), h.events);
+  const guest = guestSession(through('g', (peer) => peer !== 's' || !lose), known('g'), recorder().events);
+  host.setVoice(mic('host'));
+  guest.setVoice(mic('guest'));
+  const watching = spectatorSession(room.join('s'), stranger('s'), s.events);
+  await settle();
+  host.answer('s', true);
+  await settle();
+  const wait = async (seconds: number) => {
+    vi.advanceTimersByTime(seconds * 1000);
+    await settle();
+  };
+  return { room, h, s, sent, guest, watching, wait };
+}
+
+test('a voice that does not reach the spectator is passed on by the host, until that player leaves', async () => {
+  const { room, s, sent, guest, wait } = await listening({ lose: true });
+  await wait(4);
+  expect(named(s.seen.voices.kitchen)).toBeUndefined();
+  await wait(2);
+  expect(sent.filter((x) => x.endsWith('passed on'))).toEqual(['guest to s passed on']);
+  expect(named(s.seen.voices.kitchen)).toBe('guest');
+  expect(named(s.seen.voices.living)).toBe('host');
+  await wait(30);
+  expect(s.seen.lost).toEqual([]);
+
+  void guest.close();
+  await settle();
+  expect(sent.at(-1)).toBe('stop guest to s');
+  expect(s.seen.voices.kitchen).toBe(null);
+  // The next one is heard directly, so the host does nothing.
+  const back = guestSession(room.join('g2'), known('g'), recorder().events);
+  back.setVoice(mic('back'));
+  await settle();
+  await wait(30);
+  expect(named(s.seen.voices.kitchen)).toBe('back');
+  expect(sent.filter((x) => x.startsWith('back'))).toEqual([]);
+  vi.useRealTimers();
+});
+
+test('the host passes on nothing while voices arrive, and does when one is only silence', async () => {
+  const { s, sent, wait } = await listening();
+  await wait(30);
+  expect(sent.filter((x) => x.endsWith('passed on'))).toEqual([]);
+  s.seen.silent = true;
+  await wait(6);
+  expect(sent.at(-1)).toBe('guest to s passed on');
+  vi.useRealTimers();
+});
+
+test('the spectator is told about a voice that cannot be brought to them, but not about a player without one', async () => {
+  const { s, guest, wait } = await listening({ lose: true, passable: false });
+  await wait(14);
+  expect(s.seen.lost).toEqual(['kitchen true']);
+  void guest.close();
+  await settle();
+  await wait(30);
+  expect(s.seen.lost).toEqual(['kitchen true', 'kitchen false']);
+  vi.useRealTimers();
+});
+
+test('only the spectator can have a voice passed on', async () => {
+  const { room, sent, wait } = await listening();
+  room.join('x').send({ t: 'relay' }, 'h');
+  await wait(1);
+  expect(sent.filter((x) => x.endsWith('passed on'))).toEqual([]);
+  vi.useRealTimers();
 });

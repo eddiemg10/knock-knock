@@ -92,6 +92,12 @@ export function mountSpectator(parent: HTMLElement, onStatus: (status: Status) =
   };
 
   let won = false;
+  let called: Partial<Record<Role, string>> = {};
+  const lost: Partial<Record<Role, boolean>> = {};
+  const label = (role: Role) => {
+    const who = called[role] ? `${ROOM[role]}, ${called[role]}` : ROOM[role];
+    glow(view[role].name, lost[role] ? `${who}. Their voice isn't reaching you. Reloading this page may help.` : who, { keys: false });
+  };
   const events: SpectatorEvents = {
     onStatus(status) {
       onStatus(status);
@@ -112,8 +118,9 @@ export function mountSpectator(parent: HTMLElement, onStatus: (status: Status) =
       won = finished(state);
     },
     onCast(here, names) {
+      called = names;
       for (const role of ROLES) {
-        glow(view[role].name, names[role] ? `${ROOM[role]}, ${names[role]}` : ROOM[role], { keys: false });
+        label(role);
         view[role].empty.hidden = here[role];
       }
     },
@@ -124,6 +131,11 @@ export function mountSpectator(parent: HTMLElement, onStatus: (status: Status) =
       view[role].speaker.setStream(stream);
       view[role].root.dataset.voice = String(stream !== null);
     },
+    onVoiceLost(role, is) {
+      lost[role] = is;
+      label(role);
+    },
+    isSilent: (role) => view[role].speaker.isSilent(),
     onSaid(role, text) {
       const said = glow(el('p', { className: 'shaded' }), text, { keys: false });
       view[role].captions.append(said);

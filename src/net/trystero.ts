@@ -97,10 +97,10 @@ export function trysteroTransport(roomCode: string): Transport {
           details: attempt && `${describe(...attempt)}; relay ${turnConfig ? 'set up' : 'not set up'}`,
         });
       }),
-    sendStream: (stream, peer) =>
-      void room.addStream(stream, { target: peer }).catch((error: unknown) => console.warn('voice failed', error)),
+    sendStream: (stream, peer, passedOn = false) =>
+      void room.addStream(stream, { target: peer, metadata: { passedOn } }).catch((error: unknown) => console.warn('voice failed', error)),
     stopStream: (stream, peer) => room.removeStream(stream, { target: peer }),
-    onStream: (handler) => void room.onPeerStream((stream, { peerId }) => handler(stream, peerId), { replay: true }),
+    onStream: (handler) => void room.onPeerStream((stream, { peerId, metadata }) => handler(stream, peerId, (metadata as { passedOn?: unknown } | undefined)?.passedOn === true), { replay: true }),
     close: () => room.leave(),
   };
 }

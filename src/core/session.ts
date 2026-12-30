@@ -5,7 +5,7 @@ import { initialState, nextTick, reduce, skippedState, tick } from './reduce';
 import { ROLES, otherRole, type ArmPose, type GameState, type Intent, type Pose, type Role, type Seen } from './types';
 
 /** Bump when a message or GameState changes shape, so stale tabs say so instead of misbehaving. */
-export const PROTOCOL = 13;
+export const PROTOCOL = 14;
 
 /** Play, or only watch and listen. */
 export type Part = 'player' | 'spectator';
@@ -35,9 +35,12 @@ type Message =
   | { t: 'watched'; by: Watcher | null }
   /** Host to the spectator. */
   | { t: 'watch'; host: Role; state: GameState }
-  | { t: 'cast'; guest: string | null; name: string }
+  /** `talks`: the host is getting the other player's voice, so the spectator should too. */
+  | { t: 'cast'; guest: string | null; name: string; talks: boolean }
   | { t: 'said'; by: Role; text: string }
-  | { t: 'sees'; by: Role; seen: Seen };
+  | { t: 'sees'; by: Role; seen: Seen }
+  /** Spectator to the host: the other player's voice does not reach me, please pass it on. */
+  | { t: 'relay' };
 
 export type Refusal = 'full' | 'watched' | 'version' | 'declined';
 export type Status = 'waiting' | 'asking' | 'playing' | 'partner-left' | Refusal;
@@ -147,7 +150,8 @@ function voiceLink(transport: Transport, onVoice: (stream: MediaStream | null, p
     sentTo.delete(peer);
     if (streams.delete(peer) && sources.includes(peer)) onVoice(null, peer);
   });
-  transport.onStream?.((stream, peer) => {
+  transport.onStream?.((stream, peer, passedOn) => {
+    if (passedOn) return; // not this peer's own voice
     streams.set(peer, stream);
     if (sources.includes(peer)) onVoice(stream, peer);
   });
@@ -286,7 +290,24 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
   /** Told no. They stay connected, so without this they could ask again and again. */
   const declined = new Set<string>();
   const sees: Record<Role, Seen> = { kitchen: {}, living: {} };
-  const voice = voiceLink(transport, (stream) => events.onVoice?.(stream));
+  let guestVoice: MediaStream | null = null;
+  /** The spectator who asked for the other player's voice, because it does not reach them directly. */
+  let relayTo: string | null = null;
+  let relayed: { stream: MediaStream; peer: string } | null = null;
+  const relay = () => {
+    if (relayTo !== spectator.peer) relayTo = null;
+    if (relayed && relayed.stream === guestVoice && relayed.peer === relayTo) return;
+    if (relayed) transport.stopStream?.(relayed.stream, relayed.peer);
+    relayed = guestVoice && relayTo !== null ? { stream: guestVoice, peer: relayTo } : null;
+    if (relayed) transport.sendStream?.(relayed.stream, relayed.peer, true);
+  };
+  const voice = voiceLink(transport, (stream) => {
+    guestVoice = stream;
+    if (!stream) relayTo = null; // a new voice may well reach the spectator by itself
+    events.onVoice?.(stream);
+    cast();
+    relay();
+  });
 
   const post = (message: Message, peer: string | null) => peer !== null && transport.send(message, peer);
   const persist = () => events.onSave?.({ v: PROTOCOL, role, state, guest: guest.person, spectator: spectator.person, log });
@@ -321,13 +342,15 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
     if (next !== state) commit(next, { by, did: describe(intent, by, next) });
   };
 
+  const cast = () => post({ t: 'cast', guest: guest.peer, name: guest.person?.name ?? '', talks: guestVoice !== null }, spectator.peer);
   /** Tell everyone who is allowed to know who is here. */
   const introduce = () => {
     voice.talkTo(guest.peer, spectator.peer);
     voice.hearFrom(guest.peer);
     const by = spectator.peer !== null ? { peer: spectator.peer, name: spectator.person!.name } : null;
     post({ t: 'watched', by }, guest.peer);
-    post({ t: 'cast', guest: guest.peer, name: guest.person?.name ?? '' }, spectator.peer);
+    cast();
+    relay();
     events.onWatched?.(by && by.name);
   };
   const ask = () => events.onVisitors?.([...visitors].map(([id, { name, as }]) => ({ id, name, as })));
@@ -390,7 +413,10 @@ export function hostSession(transport: Transport, save: HostSave, events: Sessio
       if (message.v !== PROTOCOL) return post({ t: 'refused', reason: 'version' }, peer);
       void answerHello(peer, clean(message.nonce, 64));
     } else if (message?.t === 'in') knock(peer, message);
-    else if (peer !== guest.peer) return; // a spectator has nothing to say
+    else if (message?.t === 'relay' && peer === spectator.peer) {
+      relayTo = peer;
+      relay();
+    } else if (peer !== guest.peer) return; // a spectator has nothing else to say
     else if (message?.t === 'say') {
       const text = cleanSay(message.text);
       if (!text || !canTalk(state.opening)) return;
@@ -628,10 +654,21 @@ export interface SpectatorEvents extends Pick<SessionEvents, 'onState' | 'onStat
   onArm(arm: ArmPose): void;
   onSeen(role: Role, seen: Seen): void;
   onVoice(role: Role, stream: MediaStream | null): void;
+  /** This player is talking, but the voice cannot be brought here, not even through the host. */
+  onVoiceLost(role: Role, lost: boolean): void;
+  /** True if this player's voice is playing here but has been nothing but silence. */
+  isSilent?(role: Role): boolean;
   onSaid(role: Role, text: string): void;
 }
 
-/** Someone who only watches and listens. Sends nothing after asking to come in. */
+/** How long the second player's voice may take before the host is asked for it, and then before we say it is missing. */
+const VOICE_CHECKS = 5;
+const RELAY_CHECKS = 8;
+const CHECK_MS = 1000;
+/** Browsers keep a track muted until the first sound arrives over the network. */
+const arrives = (stream: MediaStream | null | undefined) => !!stream?.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted);
+
+/** Someone who only watches and listens. Sends nothing after coming in, except to ask for a voice that is missing. */
 export function spectatorSession(transport: Transport, me: Newcomer, events: SpectatorEvents): { close(): void | Promise<void> } {
   let hostRole: Role = 'living';
   let guest: string | null = null;
@@ -639,7 +676,48 @@ export function spectatorSession(transport: Transport, me: Newcomer, events: Spe
   const door = findHost(transport, 'spectator', me, events);
   /** Kept after someone leaves, to know whose voice just stopped. */
   const roles = new Map<string, Role>();
-  const voice = voiceLink(transport, (stream, peer) => events.onVoice(roles.get(peer)!, stream));
+  /** The second player's voice, straight from them and by way of the host. Once the host helps, that is the one to play. */
+  let direct: MediaStream | null = null;
+  let passed: MediaStream | null = null;
+  let guestTalks = false;
+  let asked = false;
+  let lost = false;
+  /** Checks in a row without that voice. */
+  let missing = 0;
+  const playGuest = () => events.onVoice(otherRole(hostRole), passed ?? direct);
+  const setLost = (is: boolean) => {
+    if (is !== lost) events.onVoiceLost(otherRole(hostRole), (lost = is));
+  };
+  const voice = voiceLink(transport, (stream, peer) => {
+    const role = roles.get(peer)!;
+    if (role === hostRole) return events.onVoice(role, stream);
+    direct = stream;
+    if (!passed) playGuest();
+  });
+  transport.onStream?.((stream, peer, passedOn) => {
+    if (!passedOn || peer !== door.host || !asked) return;
+    passed = stream;
+    playGuest();
+  });
+  const forgetRelay = () => {
+    asked = false;
+    missing = 0;
+    setLost(false);
+    if (!passed) return;
+    passed = null;
+    playGuest();
+  };
+  const checking = setInterval(() => {
+    if (!guestTalks) return;
+    const fine = asked ? arrives(passed) : arrives(direct) && !events.isSilent?.(otherRole(hostRole));
+    missing = fine ? 0 : missing + 1;
+    if (!asked && missing >= VOICE_CHECKS && door.host !== null) {
+      asked = true;
+      missing = 0;
+      transport.send({ t: 'relay' } satisfies Message, door.host);
+    }
+    if (asked) setLost(missing >= RELAY_CHECKS);
+  }, CHECK_MS);
   const recast = () => {
     const other = otherRole(hostRole);
     if (door.host !== null) roles.set(door.host, hostRole);
@@ -659,6 +737,8 @@ export function spectatorSession(transport: Transport, me: Newcomer, events: Spe
     } else if (peer !== door.host) void door.handle(message, peer);
     else if (message?.t === 'state') events.onState(message.state, false);
     else if (message?.t === 'cast') {
+      if (message.guest !== guest || !message.talks) forgetRelay();
+      guestTalks = message.talks;
       guest = message.guest;
       guestName = cleanName(message.name);
       recast();
@@ -677,12 +757,19 @@ export function spectatorSession(transport: Transport, me: Newcomer, events: Spe
   transport.onLeave((peer) => {
     if (!door.left(peer)) return;
     guest = null;
+    guestTalks = false;
+    forgetRelay();
     recast();
     events.onStatus('partner-left');
   });
 
   events.onStatus('waiting');
-  return { close: () => transport.close() };
+  return {
+    close() {
+      clearInterval(checking);
+      return transport.close();
+    },
+  };
 }
 
 export const newHostSave = (role: Role, seed: number, skipOpening = false): HostSave => ({

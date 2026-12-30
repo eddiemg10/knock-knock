@@ -20,6 +20,8 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
   let loudness: GainNode | null = null;
   let source: MediaStreamAudioSourceNode | null = null;
   let effect: VoiceEffect | null = null;
+  let meter: AnalyserNode | null = null;
+  let heard = false;
   let stream: MediaStream | null = null;
   /** The one being played. A stream keeps its identity when a voice is taken back and sent again, but the track is new. */
   let track: MediaStreamTrack | null = null;
@@ -33,7 +35,8 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
   const unplug = () => {
     source?.disconnect();
     effect?.close();
-    source = effect = null;
+    source = effect = meter = null;
+    heard = false;
   };
   const plug = async (voice: MediaStreamTrack) => {
     try {
@@ -48,6 +51,8 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
       source = ctx.createMediaStreamSource(new MediaStream([voice]));
       effect = makeEffect(ctx, EFFECT, STRENGTH, true, noise);
       source.connect(effect.input);
+      meter = ctx.createAnalyser();
+      source.connect(meter);
       effect.output.connect(loudness!);
     } catch (error) {
       console.warn('No radio effect; playing the plain voice', error);
@@ -81,6 +86,14 @@ export function createSpeaker(volume: number, onEffect: (running: boolean) => vo
     /** Browsers may refuse sound until the player taps, so call this on every tap as well. */
     play,
     setStream,
+    /** True while a voice is playing that has been nothing but silence each time this was asked. */
+    isSilent() {
+      if (heard || !meter || ctx?.state !== 'running') return false;
+      const wave = new Float32Array(meter.fftSize);
+      meter.getFloatTimeDomainData(wave);
+      heard = wave.some((x) => Math.abs(x) > 0.0001);
+      return !heard;
+    },
     setVolume(value: number) {
       volume = value;
       element.volume = value;
