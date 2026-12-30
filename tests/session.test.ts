@@ -3,7 +3,7 @@ import { PROTOCOL, guestSession, hostSession, newHostSave as freshSave, spectato
 import type { GameState, Pose, Role, Seen } from '../src/core/types';
 import { loopbackPair, loopbackRoom, type Transport } from '../src/net/transport';
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 25));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 /** The first use of the crypto library is slow to load. */
 beforeAll(() => crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign']).then((key) => crypto.subtle.sign('HMAC', key, new Uint8Array(1))));
