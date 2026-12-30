@@ -51,7 +51,7 @@ export function createFinale(game: HTMLElement, role: 'kitchen' | 'living', own:
       curtain.hidden = false;
       game.classList.add('filming');
       await wait(DARK_MS);
-      const ready = () => role === 'living' || set.querySelector('.cabin[data-ready]') !== null;
+      const ready = () => role === 'living' || set.querySelector('.cabin[data-ready], .debug-scene') !== null;
       await wait(PATIENCE_MS, ready);
       if (over || !ready()) return;
       if (role === 'kitchen') {

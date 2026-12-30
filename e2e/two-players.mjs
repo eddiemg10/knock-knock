@@ -341,7 +341,8 @@ async function hints(browser, base) {
   await Promise.all([a.context.close(), b.context.close()]);
 }
 
-const lvl = (page, key) => page.locator(`[data-level="${key}"]`);
+/** In the player's own room: once the candles are lit, the kitchen also has the last photo's room ready, out of sight. */
+const lvl = (page, key) => page.locator(`.game > :not(.finale) [data-level="${key}"], .game > [data-level="${key}"]`);
 /** What a line of the text rooms says after its heading, as rows of words. */
 const rows = async (page, key) => (await lvl(page, key).textContent()).replace(/^[^:]*: /, '').split('; ').map((row) => row.split(' '));
 const press = async (page, key, times = 1) => {
@@ -518,9 +519,15 @@ async function level(browser, base) {
     await lvl(living, 'blow').filter({ hasText: 'Stop' }).waitFor();
     assert.ok(await bar(living).isHidden(), 'not over yet');
     await press(kitchen, 'blow');
-    await Promise.all([living, kitchen].map((page) => page.locator('.debug-scene[data-won="true"]').waitFor()));
+    await Promise.all([living, kitchen].map((page) => page.locator('.debug-scene[data-won="true"]').first().waitFor()));
+    // The film of the last photo comes first. The kitchen clicks it away, the living room watches it to the end.
+    await kitchen.locator('.game.rolling').waitFor();
+    await kitchen.waitForTimeout(2000);
+    await kitchen.locator('.finale').click();
+    await says(kitchen, 'Baked together');
+    assert.ok(await living.locator('.game.rolling').isVisible(), 'one skips, the other goes on watching');
+    await living.locator('.status:visible', { hasText: 'Baked together' }).waitFor({ timeout: 30_000 });
     for (const page of [living, kitchen]) {
-      await says(page, 'Baked together');
       await page.getByRole('button', { name: 'Stay in the cabin' }).click();
       await playing(page); // the words take a moment to fade
     }
