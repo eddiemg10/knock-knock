@@ -29,7 +29,7 @@ const fragment = /* glsl */ `
   varying vec3 vView;
   varying vec3 vWorld;
   void main() {
-    float edge = rim * pow(1.0 - abs(dot(normalize(vNormal), normalize(vView))), 2.0);
+    float edge = rim * pow(max(0.0, 1.0 - abs(dot(normalize(vNormal), normalize(vView)))), 2.0);
     vec3 inside = smoothstep(vec3(0.0), max(boxHalf * 0.35, vec3(0.004)), boxHalf - abs(vWorld - boxAt));
     gl_FragColor = vec4(colour * (1.0 + edge) * level * inside.x * inside.y * inside.z, 1.0);
   }`;
@@ -41,6 +41,9 @@ const WASH = 0.42;
 /** Shells around the thing, each wider and fainter: how far out at a metre away, and how bright. */
 const SHELLS = [[0.0013, 0.06], [0.0026, 0.032], [0.0042, 0.016], [0.006, 0.007]] as const;
 const everywhere = new THREE.Vector3(1e4, 1e4, 1e4);
+
+/** Only the player's camera sees this layer. In the picture the room takes of itself for its reflections, a glow would darken everything. */
+export const GLOW = 3;
 
 interface Layer {
   mesh: THREE.Mesh;
@@ -94,6 +97,7 @@ export function createHighlight(scene: THREE.Scene) {
     const mesh = new THREE.Mesh(over.geometry, material);
     mesh.renderOrder = 900 + out * 1000;
     mesh.userData.highlight = true;
+    mesh.layers.set(GLOW);
     mesh.raycast = () => undefined;
     over.add(mesh);
     return { mesh, material, strength, out, size: bounds.getSize(new THREE.Vector3()) };

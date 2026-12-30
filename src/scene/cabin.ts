@@ -29,7 +29,7 @@ import { createOven } from './oven';
 import { createOpening, type Facing, type Reads, type Spot } from './opening';
 import { fullButton, isFull, leaveFull, toggleFull } from './fullscreen';
 import { glow as light, whisper } from '../ui/glow';
-import { createHighlight } from './highlight';
+import { GLOW, createHighlight } from './highlight';
 import { kitchenProps, loadHandwriting, needleAngle, panelProps } from './props';
 
 const ASSETS = `${import.meta.env.BASE_URL}assets/`;
@@ -126,6 +126,7 @@ export const createCabinScene: CreateScene = (container, { role, onIntent, contr
   scene.background = new THREE.Color(0x0b0d14);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.06, 40);
   camera.rotation.order = 'YXZ';
+  camera.layers.enable(GLOW);
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat) });
   const highlight = createHighlight(scene);
   const composer = new EffectComposer(renderer, target);
