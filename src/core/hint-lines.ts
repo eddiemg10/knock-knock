@@ -88,10 +88,15 @@ export const HINTS: Record<HintTopic, TopicHints> = {
     'The first step on the dial is not like the others. Count from one of her drawings.',
     'With the timer and the dial both set, hold them down at the same moment.',
   ]),
-  sugar: topic([4, 7, 10], [
-    '“The bottom sheet first, dear. Always the bottom sheet first.”',
-    'The slice in the kitchen’s picture shows the order, from the cake up.',
-    'The cherry is at the top and the leaf on the right, in both rooms.',
+  'icing/arm': topic([2, 4, 6], [
+    '“He held the handle, dear. I did the looking.”',
+    'The red handle in the living room moves the nozzle over the cake.',
+    'Only the kitchen sees her pattern. Say which way to pull, and when to stop.',
+  ]),
+  'icing/steer': topic([4, 7, 10], [
+    '“Slowly. He never minded being told to stop.”',
+    'Aim for one sugar flower at a time, and stop there before you turn.',
+    'Let go now and then. The icing settles on the line, and a slip only costs the last bit.',
   ]),
   candles: topic([2, 4, 6], [
     '“Candles want a real fire. My stove doesn’t count.”',
@@ -102,7 +107,7 @@ export const HINTS: Record<HintTopic, TopicHints> = {
 
 /** What the pair is stuck on, or null when there is nothing left to do. */
 export function topicOf(state: GameState): HintTopic | null {
-  const { opening, items, breakers, card, photos, cups, mixing, fellows, oven, sugar, ending } = state;
+  const { opening, items, breakers, card, photos, cups, mixing, fellows, oven, icing, ending } = state;
   if (!opening.open.kitchen || !opening.open.living) return 'opening';
   if (!opening.panelOpen) return items.key === 'living' ? 'swap/panel' : 'swap/key';
   if (!breakers.solved) return breakers.trips > 0 ? 'breakers/needle' : 'breakers/start';
@@ -112,6 +117,6 @@ export function topicOf(state: GameState): HintTopic | null {
   if (!mixing.solved) return 'mixing';
   if (!fellows.solved) return 'fellows';
   if (!oven.baking) return oven.timer ? 'oven/dial' : 'oven/time';
-  if (!sugar.solved) return 'sugar';
+  if (!icing.solved) return icing.line || icing.flower ? 'icing/steer' : 'icing/arm';
   return ending.won ? null : 'candles';
 }

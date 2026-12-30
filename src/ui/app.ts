@@ -189,7 +189,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
     onState(state: GameState, initial: boolean) {
       const role = session?.role ?? pendingRole;
       if (!role) return;
-      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute(), controls: hud, alone: roomCode === null });
+      scene ??= createScene(stage, { role, onIntent: (intent) => session?.dispatch(intent), onToggleMute: () => radio.toggleMute(), onArm: (arm) => session?.sendArm(arm), controls: hud, alone: roomCode === null });
       scene.applyState(state, { initial });
       hints.apply(state.hints, role, initial);
       radio.apply(state.opening, role);
@@ -198,6 +198,7 @@ function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (s
     },
     onVoice: (stream) => radio.setVoice(stream),
     onSay: (text) => radio.heard(text),
+    onArm: (arm) => scene?.setArm?.(arm),
     onVisitors: door.set,
     onWatched(name) {
       showWatched(name);

@@ -3,11 +3,11 @@ import * as breakers from '../puzzles/breakers';
 import * as card from '../puzzles/card';
 import * as cups from '../puzzles/cups';
 import * as fellows from '../puzzles/fellows';
+import * as icing from '../puzzles/icing';
 import * as mixing from '../puzzles/mixing';
 import * as opening from '../puzzles/opening';
 import * as oven from '../puzzles/oven';
 import * as photos from '../puzzles/photos';
-import * as sugar from '../puzzles/sugar';
 import * as hints from './hints';
 import type { GameState, Intent, Role } from './types';
 
@@ -24,7 +24,7 @@ export const initialState = (seed: number): GameState => ({
   mixing: mixing.initial(mixing.variantFor(seed)),
   fellows: fellows.initial(fellows.variantFor(seed)),
   oven: oven.initial(oven.variantFor(seed)),
-  sugar: sugar.initial(sugar.variantFor(seed)),
+  icing: icing.initial(icing.variantFor(seed)),
   ending: oven.ending(),
 });
 /** Starts at the breakers, with the opening solved and the card and key already swapped. */
@@ -68,10 +68,8 @@ const ROOM: Record<Intent['type'], Role | 'either'> = {
   'timer/set': 'living',
   'oven/turn': 'kitchen',
   'oven/hold': 'either',
-  'sugar/turn': 'living',
-  'sugar/lay': 'living',
-  'sugar/lift': 'living',
-  'sugar/send': 'living',
+  'icing/reach': 'living',
+  'icing/slip': 'living',
   'candles/light': 'living',
   'candles/blow': 'either',
   'panel/unlock': 'living',
@@ -127,16 +125,12 @@ function step(state: GameState, role: Role, intent: Intent, now: number): Partia
       return { oven: oven.turnDial(state.oven, intent.mark) };
     case 'oven/hold':
       return { oven: oven.hold(state.oven, role, intent.on) };
-    case 'sugar/turn':
-      return { sugar: sugar.turn(state.sugar, intent.sheet) };
-    case 'sugar/lay':
-      return { sugar: sugar.lay(state.sugar, intent.sheet) };
-    case 'sugar/lift':
-      return { sugar: sugar.lift(state.sugar) };
-    case 'sugar/send':
-      return { sugar: sugar.send(state.sugar) };
+    case 'icing/reach':
+      return { icing: icing.reach(state.icing, intent.line, intent.flower, intent.trail) };
+    case 'icing/slip':
+      return { icing: icing.slip(state.icing) };
     case 'candles/light':
-      return { ending: oven.lightCandles(state.ending, state.sugar.solved && state.items.candles === 'living') };
+      return { ending: oven.lightCandles(state.ending, state.icing.solved && state.items.candles === 'living') };
     case 'candles/blow':
       return { ending: oven.blow(state.ending, role, intent.on, state.items.candles === 'kitchen') };
     case 'breaker/toggle':
@@ -162,7 +156,7 @@ const NEEDS: Record<string, (state: GameState) => boolean> = {
   jar: ({ mixing }) => mixing.solved,
   timer: ({ fellows }) => fellows.solved,
   oven: ({ fellows }) => fellows.solved,
-  sugar: ({ oven }) => oven.baking,
+  icing: ({ oven }) => oven.baking,
 };
 
 /**

@@ -118,6 +118,7 @@ export function mountSpectator(parent: HTMLElement, onStatus: (status: Status) =
       }
     },
     onPose: (role, at, pose) => view[role].track.push(at, pose, performance.now()),
+    onArm: (arm) => ROLES.forEach((role) => view[role].scene?.setArm?.(arm)),
     onSeen: (role, seen) => view[role].scene?.setSeen?.(seen),
     onVoice(role, stream) {
       view[role].speaker.setStream(stream);

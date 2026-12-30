@@ -22,7 +22,7 @@ export const CARD_WRITING = {
     'Mix it the way I always did.',
     'And a pinch of whoever isn\'t at the table.',
     'In after the news, out before the play.',
-    'And while it bakes, make it pretty.',
+    'Then make it pretty. I steer, he ices.',
   ],
   /** On the back, in ordinary ink. */
   back: 'Your grandad warmed the last one over the fireplace. That is why nobody has my apple pie recipe. Be gentler with this one.',
@@ -52,13 +52,13 @@ export const initial = (puzzle: CardPuzzle): CardState => ({ puzzle, onStove: fa
 export const startingItems = (): Record<ItemId, Role> => ({ card: 'living', key: 'kitchen', deskKey: 'kitchen', candles: 'kitchen' });
 
 /** Push something under the door. Only what you hold, and not a card that is lying on the stove. */
-export function slide({ items, card, opening, photos, sugar, ending }: GameState, role: Role, item: ItemId): Pick<GameState, 'items'> {
+export function slide({ items, card, opening, photos, icing, ending }: GameState, role: Role, item: ItemId): Pick<GameState, 'items'> {
   const free: Record<ItemId, boolean> = {
     card: !card.onStove,
     key: !opening.panelOpen,
     // Behind the cupboard door until the photos are solved.
     deskKey: photos.open && !photos.desk,
-    candles: sugar.solved && !ending.won,
+    candles: icing.solved && !ending.won,
   };
   if (!Object.hasOwn(items, item) || items[item] !== role || !free[item] || !(opening.open.kitchen && opening.open.living)) return { items };
   return { items: { ...items, [item]: role === 'kitchen' ? 'living' : 'kitchen' } };

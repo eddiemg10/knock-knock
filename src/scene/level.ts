@@ -559,7 +559,7 @@ export function createLevel({ role, scene, camera, audio, puff, lamplight, time,
   let warmth = 0;
   let lines = 0;
   /** The steps on the card, in order, and how far each tick is drawn. */
-  const solved = (s: GameState) => [s.photos.open, s.cups.solved, s.mixing.solved, s.fellows.solved, s.oven.baking, s.sugar.solved];
+  const solved = (s: GameState) => [s.photos.open, s.cups.solved, s.mixing.solved, s.fellows.solved, s.oven.baking, s.icing.solved];
   let ticks: number[] = [];
   let drawn = '';
   const redraw = () => {
