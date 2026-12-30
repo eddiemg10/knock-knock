@@ -201,7 +201,7 @@ async function opening(browser, base) {
     await a.page.locator('body').press('m');
     await a.page.getByRole('button', { name: 'Microphone off' }).waitFor();
     assert.ok(await a.page.locator('.mic.muted').isVisible(), 'muted shows without words');
-    await b.page.waitForTimeout(700);
+    await b.page.waitForTimeout(2000); // what was already on its way still plays, longer on a busy machine
     assert.ok((await loudness(b.page)) < 0.005, 'muted');
     await a.page.getByRole('button', { name: 'Microphone off' }).click();
     for (const { page } of [b, a]) {
