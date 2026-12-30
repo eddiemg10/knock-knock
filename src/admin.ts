@@ -21,3 +21,8 @@ export function tryPassword(text: string) {
 
 /** A testing switch in the address, such as `?skip`. For everyone else it is as if it were not there. */
 export const adminParam = (name: string) => (unlocked ? new URLSearchParams(location.search).get(name) : null);
+
+const RELAY_KEY = 'relay-only';
+/** This tab connects through the TURN relay and nothing else, to test it without a difficult network. */
+export const relayOnly = () => unlocked && store.get<boolean>(RELAY_KEY) === true;
+export const setRelayOnly = (on: boolean) => store.set(RELAY_KEY, on);

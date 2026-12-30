@@ -68,8 +68,9 @@ h1 { font: 400 clamp(3.1rem, 10.5cqmin, 7rem)/1 var(--display); }
 .rooms { display: flex; justify-content: center; gap: clamp(1.8rem, 7cqw, 5rem); margin-top: 6.5cqh; }
 .rooms .act { min-height: 52px; font-size: clamp(1.25rem, 3.4cqmin, 1.7rem); }
 .foot { width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3rem 1.6rem; color: var(--soft); }
-.foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.foot a, .foot div button { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
 .foot a:hover, .foot button:hover { color: #fff; }
+.foot .verdict { flex-basis: 100%; text-align: center; }
 .foot form { position: relative; display: flex; align-items: center; gap: .8rem; }
 .foot div { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.6rem; }
 .line { height: 44px; padding: 0; border: 0; border-radius: 0; border-bottom: 1px solid #fbeeda55; background: none; color: var(--cream); outline: none; transition: border-color .4s; }

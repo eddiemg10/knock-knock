@@ -44,7 +44,8 @@
 .cabin-settings input:active::-webkit-slider-thumb { box-shadow: 0 0 26px 10px #ff9a4ac0; }
 .cabin-settings input::-moz-range-thumb { border: 0; width: 16px; height: 16px; background: #ffe2b5; box-shadow: 0 0 16px 5px #ff9a4aa0; }
 .cabin-settings .keys { max-width: min(34rem, calc(100cqw - 9rem)); margin-top: 1.2rem; color: var(--soft); text-align: center; line-height: 1.9; }
-.touch .cabin-settings .keys { display: none; }
+.cabin-settings .route { margin-top: 0; }
+.touch .cabin-settings .keys:not(.route) { display: none; }
 .corner { display: flex; flex-direction: column; gap: .3rem; transition: opacity .4s, visibility 0s; }
 .corner.off { opacity: 0; visibility: hidden; transition: opacity .4s, visibility 0s .4s; }
 .cabin-full .shrink, .full .cabin-full .grow { display: none; }

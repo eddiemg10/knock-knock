@@ -1,3 +1,5 @@
+import { isAdmin, relayOnly } from '../admin';
+import { routes } from '../net/relay';
 import { glow } from '../ui/glow';
 
 /** Player preferences, shared by every scene on the page and remembered in this browser. */
@@ -77,10 +79,23 @@ export function settingsPanel({ watching = false } = {}) {
   });
   const keys = glow(Object.assign(document.createElement('p'), { className: 'keys' }), watching ? '[1] living room, [2] kitchen, [F] full screen' : '[W][A][S][D] walk, [H] hint, [M] mute, [Enter] type, [F] full screen');
   const back = Object.assign(document.createElement('button'), { type: 'button', className: 'act', textContent: 'Back to the cabin' });
-  panel.append(back, keys);
+  /** For testing: how this page reaches the others. */
+  const route = Object.assign(document.createElement('p'), { className: 'keys route', hidden: true });
+  const showRoute = async () => {
+    const found = await routes();
+    route.hidden = !found.length;
+    route.textContent = `Connection: ${found.join(', ')}${relayOnly() ? ' (relay forced)' : ''}`;
+  };
+  panel.append(back, keys, route);
+  let routeTimer = 0;
   const set = (open: boolean) => {
     if (open === !panel.hidden) return;
+    clearInterval(routeTimer);
     if (open) inputs.forEach(({ key, input }) => show(input, key));
+    if (open && isAdmin()) {
+      void showRoute();
+      routeTimer = window.setInterval(() => (panel.isConnected ? void showRoute() : clearInterval(routeTimer)), 2000); // it can still be settling, or change
+    }
     panel.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
   };

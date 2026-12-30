@@ -835,6 +835,12 @@ async function testingTools(browser, base) {
     await box.fill('spy101');
     assert.deepEqual(await links.allTextContents(), ['Start at the breakers', 'Play both rooms alone', 'Radio voices']);
     assert.equal(await box.inputValue(), '');
+    await page.getByRole('button', { name: 'Force the relay' }).click();
+    await page.getByText('This copy of the game has no relay login.').waitFor();
+    await page.reload();
+    await page.getByRole('button', { name: 'Stop forcing the relay' }).click(); // kept for the tab
+    await page.getByRole('button', { name: 'Force the relay' }).waitFor();
+    assert.ok(await page.locator('.verdict').isHidden());
     await links.last().click();
     await page.getByRole('button', { name: 'Record' }).waitFor();
     await page.goto(base);

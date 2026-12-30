@@ -1,3 +1,5 @@
+import { trackRoute } from './relay';
+
 /**
  * Works out why two browsers that found each other could not connect, from the
  * addresses they offered. Both sides' public addresses pass through here anyway;
@@ -64,6 +66,7 @@ export function watchedPeerConnection(onOffered: (mine: Offered, theirs: Offered
     #theirs = nothingOffered();
     constructor(config?: RTCConfiguration) {
       super(config);
+      trackRoute(this);
       this.addEventListener('icecandidate', ({ candidate }) => candidate && note(this.#mine, candidate.candidate));
     }
     #heard(text: string | undefined) {

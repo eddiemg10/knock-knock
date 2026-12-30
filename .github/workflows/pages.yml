@@ -25,7 +25,7 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          # Optional relay login. It ends up in the public page; see src/net/trystero.ts.
+          # Optional relay login. It ends up in the public page; see src/net/relay.ts.
           VITE_TURN_USERNAME: ${{ secrets.TURN_USERNAME }}
           VITE_TURN_PASSWORD: ${{ secrets.TURN_PASSWORD }}
       - if: github.event_name != 'pull_request'

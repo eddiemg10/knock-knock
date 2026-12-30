@@ -1,4 +1,4 @@
-import { adminParam, isAdmin, tryPassword } from '../admin';
+import { adminParam, isAdmin, relayOnly, setRelayOnly, tryPassword } from '../admin';
 import { POSE_IDLE_MS, POSE_MS } from '../core/pose';
 import { NAME_MAX, PROTOCOL, cleanName, guestSession, hostSession, newHostSave, type HostSave, type Newcomer, type Part, type Session, type SessionEvents, type Status } from '../core/session';
 import type { GameState, Pose, Role, Seen } from '../core/types';
@@ -6,6 +6,7 @@ import { finished, follow } from '../core/hints';
 import { isStep, stateAt, stepOf, type Step } from '../core/jump';
 import { newSeed } from '../core/random';
 import { openMicrophone } from '../net/microphone';
+import { tryRelay, type Verdict } from '../net/relay';
 import { loopbackPair, type Transport, type TransportError } from '../net/transport';
 import { createScene } from '../scene';
 import type { Scene } from '../scene/api';
@@ -56,6 +57,7 @@ function showLobby(app: HTMLElement) {
       skipping() ? el('a', { href: './' }, 'Start from the beginning') : el('a', { href: '?skip' }, 'Start at the breakers'),
       el('a', { href: '?solo' }, 'Play both rooms alone'),
       el('a', { href: 'voices.html' }, 'Radio voices'),
+      ...relaySwitch(),
     );
   if (isAdmin()) showTools();
   input.oninput = () => {
@@ -101,6 +103,32 @@ function showLobby(app: HTMLElement) {
   );
 }
 
+const VERDICTS: Record<Verdict, string> = {
+  works: 'The relay works. This tab connects only through it.',
+  refused: 'The relay answered, but refused the login.',
+  'no answer': 'No answer from the relay.',
+  'not set up': 'This copy of the game has no relay login.',
+};
+
+/** Forces the relay for this tab, and says at once whether the relay works. One player with it on is enough. */
+function relaySwitch() {
+  const verdict = el('p', { className: 'verdict', hidden: true });
+  verdict.setAttribute('role', 'status');
+  let latest = 0;
+  const show = async () => {
+    const mine = ++latest;
+    const on = relayOnly();
+    button.textContent = on ? 'Stop forcing the relay' : 'Force the relay';
+    verdict.hidden = !on;
+    if (!on) return;
+    verdict.textContent = 'Trying the relay';
+    const result = await tryRelay().catch((): Verdict => 'no answer');
+    if (mine === latest) verdict.textContent = VERDICTS[result];
+  };
+  const button = el('button', { type: 'button', onclick: () => (setRelayOnly(!relayOnly()), void show()) });
+  void show();
+  return [button, verdict];
+}
 
 /** One player's screen: a scene, a status bar and the session joining them. */
 function mountPlayer(parent: HTMLElement, roomCode: string | null, onStatus?: (status: Status) => void, onWatchInstead?: () => void) {
@@ -370,6 +398,13 @@ async function playOnline(app: HTMLElement, code: string) {
 
 /** What went wrong and what to do about it, most useful step first. */
 function explainNoRoute({ network, details }: TransportError, retry: (microphone: boolean) => Promise<void>): (Node | string)[] {
+  if (relayOnly())
+    return [
+      words('h2', 'title', "The relay didn't connect you"),
+      'This tab is set to connect only through the relay.',
+      el('div', { className: 'acts' }, act('Try again', () => void retry(false)), act('Stop forcing the relay', () => (setRelayOnly(false), void retry(false)))),
+      el('details', { className: 'small soft' }, el('summary', {}, 'Details for a bug report'), details ?? 'none'),
+    ];
   const button = (text: string, microphone: boolean) =>
     act(text, function () {
       this.disabled = true;
