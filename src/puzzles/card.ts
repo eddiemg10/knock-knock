@@ -22,6 +22,7 @@ export const CARD_WRITING = {
     'Mix it the way I always did.',
     'And a pinch of whoever isn\'t at the table.',
     'In after the news, out before the play.',
+    'And while it bakes, make it pretty.',
   ],
   letter: [
     "My best secrets are in lemon juice. You'll see nothing until the page is warm.",
@@ -30,16 +31,6 @@ export const CARD_WRITING = {
   scrap: 'Apple Pie',
 } as const;
 
-/** Vague on purpose, and true for every seed. Timed from when both tins are open. */
-export const SWAP_HINTS = [
-  { afterMinutes: 3, text: 'Not everything was packed for the right room.' },
-  { afterMinutes: 6, text: 'Even a stuck door has a gap.' },
-] as const;
-/** Timed from when the stove lights. */
-export const HEAT_HINTS = [
-  { afterMinutes: 3, text: 'That letter is more than a letter.' },
-  { afterMinutes: 6, text: 'Small creatures, small appetites.' },
-] as const;
 
 /** Three animals, one of them twice, never the same one twice running. */
 export function variantFor(seed: number): CardPuzzle {
@@ -63,13 +54,13 @@ export const initial = (puzzle: CardPuzzle): CardState => ({ puzzle, onStove: fa
 export const startingItems = (): Record<ItemId, Role> => ({ card: 'living', key: 'kitchen', deskKey: 'kitchen', candles: 'kitchen' });
 
 /** Push something under the door. Only what you hold, and not a card that is lying on the stove. */
-export function slide({ items, card, opening, photos, oven, ending }: GameState, role: Role, item: ItemId): Pick<GameState, 'items'> {
+export function slide({ items, card, opening, photos, sugar, ending }: GameState, role: Role, item: ItemId): Pick<GameState, 'items'> {
   const free: Record<ItemId, boolean> = {
     card: !card.onStove,
     key: !opening.panelOpen,
     // Behind the cupboard door until the photos are solved.
     deskKey: photos.open && !photos.desk,
-    candles: oven.baking && !ending.won,
+    candles: sugar.solved && !ending.won,
   };
   if (!Object.hasOwn(items, item) || items[item] !== role || !free[item] || !(opening.open.kitchen && opening.open.living)) return { items };
   return { items: { ...items, [item]: role === 'kitchen' ? 'living' : 'kitchen' } };

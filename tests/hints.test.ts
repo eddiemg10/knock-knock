@@ -24,8 +24,8 @@ test('in the opening each player asks alone', () => {
 });
 
 test('at the breakers both have to ask, and either can take it back', () => {
-  let state = tick(reduce(skippedState(1), 'living', { type: 'breaker/toggle', index: 0 }, 0), 7 * MIN);
-  expect(state.hints).toMatchObject({ puzzle: 'breakers', unlocked: 1 });
+  let state = tick(reduce(skippedState(1), 'living', { type: 'breaker/toggle', index: 0 }, 0), 4 * MIN);
+  expect(state.hints).toMatchObject({ topic: 'breakers/start', unlocked: 1 });
   state = ask(state, 'living');
   expect(state.hints).toMatchObject({ asking: { living: true, kitchen: false }, given: { living: [], kitchen: [] } });
   expect(ask(state, 'living')).toBe(state); // a second press must not take it back
@@ -35,6 +35,28 @@ test('at the breakers both have to ask, and either can take it back', () => {
   expect(no(refused, 'kitchen')).toBe(refused);
   expect(ask(refused, 'living').hints.declined).toBe(null);
   state = ask(state, 'kitchen');
-  const line = HINTS.breakers.lines[0]!.text;
+  const line = HINTS['breakers/start'].lines[0]!.text;
   expect(state.hints).toMatchObject({ asking: { living: false, kitchen: false }, given: { living: [line], kitchen: [line] } });
+});
+
+test('the hint is about what blocks the pair now, and getting half way never means a longer wait', () => {
+  const base = skippedState(1);
+  let state: GameState = { ...base, breakers: { ...base.breakers, solved: true }, card: { ...base.card, revealed: true }, photos: { ...base.photos, open: true } };
+  const at = (minutes: number) => (state = tick(state, minutes * MIN));
+  state = reduce(state, 'kitchen', { type: 'item/slide', item: 'deskKey' }, 0);
+  expect(state.hints.topic).toBe('cups/key');
+  at(3);
+  state = ask(ask(state, 'living'), 'kitchen');
+  expect(state.hints.given.living).toEqual([HINTS['cups/key'].lines[0]!.text]);
+  state = reduce(state, 'living', { type: 'desk/unlock' }, 3 * MIN);
+  expect(state.hints).toMatchObject({ topic: 'cups/scales', unlocked: 0, given: { living: [], kitchen: [] } });
+  expect(nextTick(state)).toBe(4.5 * MIN); // four minutes on its own clock, less the time already spent
+});
+
+test('no hint is long enough to cover the room', () => {
+  for (const { lines } of Object.values(HINTS)) {
+    expect(lines.length).toBeLessThanOrEqual(3);
+    for (const { text } of lines) expect(text.length).toBeLessThanOrEqual(90);
+    expect(lines.map((line) => line.afterMinutes)).toEqual(lines.map((line) => line.afterMinutes).sort((a, b) => a - b));
+  }
 });

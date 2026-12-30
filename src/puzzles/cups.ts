@@ -8,10 +8,6 @@ import type { Cup, CupsPuzzle, CupsState, Dry } from '../core/types';
  */
 export const CUPS: readonly Cup[] = ['blue', 'striped', 'gold', 'dotted'];
 export const DRY: readonly Dry[] = ['flour', 'sugar', 'milk'];
-export const HINTS = [
-  { afterMinutes: 4, text: 'A broken cup can still be a measure.' },
-  { afterMinutes: 8, text: 'Begin with the cup that needs no introduction.' },
-] as const;
 
 /** Room for the largest amount in the smallest cup. */
 export const MAX_SCOOPS = 7;

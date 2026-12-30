@@ -38,12 +38,6 @@ export const OPENING_WRITING = {
   note: 'One of these for your side of the door, one for mine.',
 } as const;
 
-/** Vague on purpose, and true whatever hangs where. Timed by core/hints.ts from the first thing anyone does. */
-export const HINTS = [
-  { afterMinutes: 4, text: 'Somebody put a lot of thought into the decorations.' },
-  { afterMinutes: 8, text: 'You are not the only one with that drawing.' },
-  { afterMinutes: 12, text: 'A knock can be a question.' },
-] as const;
 
 /** Knocks closer together than this are one slip of the finger. */
 export const KNOCK_GAP_MS = 90;

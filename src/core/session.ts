@@ -176,7 +176,7 @@ function voiceLink(transport: Transport, onVoice: (stream: MediaStream | null, p
   };
 }
 
-function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fellows, mixing, opening, oven, photos }: GameState): string {
+function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fellows, mixing, opening, oven, photos, sugar }: GameState): string {
   switch (intent.type) {
     case 'hint/ask':
       return 'hint yes';
@@ -220,6 +220,13 @@ function describe(intent: Intent, role: Role, { breakers, card, cups, ending, fe
       return `oven mark ${oven.mark}`;
     case 'oven/hold':
       return `oven ${intent.on ? 'hold' : 'let go'}${oven.baking ? ' BAKING' : ''}`;
+    case 'sugar/turn':
+      return `sugar ${intent.sheet + 1} turned ${sugar.turns[intent.sheet]}`;
+    case 'sugar/lay':
+    case 'sugar/lift':
+      return `sugar board ${sugar.stack.map((i) => i + 1).join(' ') || 'empty'}`;
+    case 'sugar/send':
+      return `sugar ${sugar.solved ? 'RIGHT' : 'wrong'}`;
     case 'candles/light':
       return 'light candles';
     case 'candles/blow':

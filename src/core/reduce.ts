@@ -7,6 +7,7 @@ import * as mixing from '../puzzles/mixing';
 import * as opening from '../puzzles/opening';
 import * as oven from '../puzzles/oven';
 import * as photos from '../puzzles/photos';
+import * as sugar from '../puzzles/sugar';
 import * as hints from './hints';
 import type { GameState, Intent, Role } from './types';
 
@@ -23,6 +24,7 @@ export const initialState = (seed: number): GameState => ({
   mixing: mixing.initial(mixing.variantFor(seed)),
   fellows: fellows.initial(fellows.variantFor(seed)),
   oven: oven.initial(oven.variantFor(seed)),
+  sugar: sugar.initial(sugar.variantFor(seed)),
   ending: oven.ending(),
 });
 /** Starts at the breakers, with the opening solved and the card and key already swapped. */
@@ -66,6 +68,10 @@ const ROOM: Record<Intent['type'], Role | 'either'> = {
   'timer/set': 'living',
   'oven/turn': 'kitchen',
   'oven/hold': 'either',
+  'sugar/turn': 'living',
+  'sugar/lay': 'living',
+  'sugar/lift': 'living',
+  'sugar/send': 'living',
   'candles/light': 'living',
   'candles/blow': 'either',
   'panel/unlock': 'living',
@@ -121,8 +127,16 @@ function step(state: GameState, role: Role, intent: Intent, now: number): Partia
       return { oven: oven.turnDial(state.oven, intent.mark) };
     case 'oven/hold':
       return { oven: oven.hold(state.oven, role, intent.on) };
+    case 'sugar/turn':
+      return { sugar: sugar.turn(state.sugar, intent.sheet) };
+    case 'sugar/lay':
+      return { sugar: sugar.lay(state.sugar, intent.sheet) };
+    case 'sugar/lift':
+      return { sugar: sugar.lift(state.sugar) };
+    case 'sugar/send':
+      return { sugar: sugar.send(state.sugar) };
     case 'candles/light':
-      return { ending: oven.lightCandles(state.ending, state.oven.baking && state.items.candles === 'living') };
+      return { ending: oven.lightCandles(state.ending, state.sugar.solved && state.items.candles === 'living') };
     case 'candles/blow':
       return { ending: oven.blow(state.ending, role, intent.on, state.items.candles === 'kitchen') };
     case 'breaker/toggle':
@@ -145,10 +159,10 @@ const NEEDS: Record<string, (state: GameState) => boolean> = {
   cupboard: ({ card }) => card.revealed,
   cups: ({ photos }) => photos.open,
   bowl: ({ cups }) => cups.solved,
-  tray: ({ mixing }) => mixing.solved,
   jar: ({ mixing }) => mixing.solved,
   timer: ({ fellows }) => fellows.solved,
   oven: ({ fellows }) => fellows.solved,
+  sugar: ({ oven }) => oven.baking,
 };
 
 /**

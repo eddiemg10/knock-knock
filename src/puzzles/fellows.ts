@@ -18,10 +18,6 @@ const KEYS = ['body', 'hat', 'eyes', 'holds'] as const;
 export const JARS = 12;
 export const MISSING = 2;
 
-export const HINTS = [
-  { afterMinutes: 4, text: 'Somebody never turned up to my party.' },
-  { afterMinutes: 8, text: 'Everyone on the spice rack was invited. Count the empty chairs.' },
-] as const;
 
 /** In how many ways two fellows differ. */
 export const apart = (a: Fellow, b: Fellow): number => KEYS.filter((key) => a[key] !== b[key]).length;

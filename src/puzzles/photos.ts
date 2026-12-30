@@ -8,11 +8,6 @@ import { ANIMALS } from './card';
  * who, how tall and which year. The cupboard asks for the cakes of four years.
  */
 export const CAKES: readonly Cake[] = ['train', 'crown', 'boat', 'house', 'castle', 'windmill'];
-export const HINTS = [
-  { afterMinutes: 4, text: "Children grow. Paintings don't." },
-  { afterMinutes: 7, text: 'Two children can be the same height, just not on the same day.' },
-  { afterMinutes: 10, text: 'Not every birthday is needed.' },
-] as const;
 
 export function variantFor(seed: number): PhotosPuzzle {
   const random = seeded(seed, 'photos');

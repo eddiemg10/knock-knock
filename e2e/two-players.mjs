@@ -269,17 +269,17 @@ async function hints(browser, base) {
     await none(a.page); // yes means nothing until the question is on screen
     await h(a.page);
     await card(a.page, 'Do you want a hint?').waitFor();
-    assert.equal(await card(a.page, 'decorations').count(), 0, 'not without a yes');
+    assert.equal(await card(a.page, 'to be counted').count(), 0, 'not without a yes');
     await n(a.page);
     await none(a.page);
     await h(a.page);
     await y(a.page);
-    await card(a.page, 'decorations').waitFor();
+    await card(a.page, 'to be counted').waitFor();
     await none(b.page);
     await h(a.page);
     await none(a.page);
     await h(a.page);
-    await card(a.page, 'decorations').waitFor();
+    await card(a.page, 'to be counted').waitFor();
     await h(a.page);
   });
   await step('15 breaker hints: the partner is always asked, can say no, and both get the line', async () => {
@@ -310,14 +310,14 @@ async function hints(browser, base) {
     await b.page.reload();
     await card(b.page, 'The other player wants a hint').waitFor(); // still asked after a reload
     await b.page.getByRole('button', { name: 'Yes' }).click();
-    await Promise.all([a, b].map(({ page }) => card(page, 'Grandma never wrote a note').waitFor()));
+    await Promise.all([a, b].map(({ page }) => card(page, 'never wrote a note without').waitFor()));
   });
   await step('16 the next request shows even while the partner still has the last hint open', async () => {
     await Promise.all([a, b].map(({ page }) => card(page, 'Do you want the next hint?').waitFor()));
     await y(a.page);
     await card(b.page, 'The other player wants a hint').waitFor();
     await y(b.page);
-    await Promise.all([a, b].map(({ page }) => card(page, 'hungry').waitFor()));
+    await Promise.all([a, b].map(({ page }) => card(page, 'Each switch wakes').waitFor()));
   });
   await step('17 the same by touch, on two phones', async () => {
     const touch = { ...phone, hasTouch: true };
@@ -331,11 +331,11 @@ async function hints(browser, base) {
     await icon(c.page).tap();
     await c.page.getByRole('button', { name: 'Yes' }).tap();
     await d.page.getByRole('button', { name: 'Yes' }).tap();
-    await Promise.all([c, d].map(({ page }) => card(page, 'Grandma never wrote a note').waitFor()));
+    await Promise.all([c, d].map(({ page }) => card(page, 'never wrote a note without').waitFor()));
     await icon(d.page).tap();
     await none(d.page);
     await icon(d.page).tap();
-    await card(d.page, 'Grandma never wrote a note').waitFor();
+    await card(d.page, 'never wrote a note without').waitFor();
     await Promise.all([c.context.close(), d.context.close()]);
   });
   await Promise.all([a.context.close(), b.context.close()]);
@@ -485,7 +485,36 @@ async function level(browser, base) {
     await lvl(kitchen, 'cake').waitFor();
     return `${minutes} minutes, mark ${mark}`;
   });
-  await step('26 the candles go to the fire and back, and both blow them out', async () => {
+  await step('26 the sugar on top: a wrong copy says nothing is done, the right one gets the candles out', async () => {
+    const goal = await rows(kitchen, 'goal');
+    const names = ['raspberry', 'pistachio', 'blueberry', 'caramel'];
+    const lay = async (list) => {
+      for (const [name, turn] of list) {
+        const i = names.indexOf(name);
+        for (let k = 0; k < 4 && turn !== undefined && !(await lvl(living, `turn-${i}`).textContent()).endsWith(turn); k++) {
+          const before = await lvl(living, `turn-${i}`).textContent();
+          await press(living, `turn-${i}`);
+          await living.waitForFunction(([key, old]) => document.querySelector(`[data-level="${key}"]`).textContent !== old, [`turn-${i}`, before]);
+        }
+        await press(living, `lay-${i}`);
+        await lvl(living, `lay-${i}`).waitFor({ state: 'detached' });
+      }
+    };
+    assert.equal(await lvl(living, 'goal').count(), 0, 'only the kitchen has the picture');
+    await lay([...goal].reverse().map(([name]) => [name]));
+    await press(living, 'send');
+    await lvl(kitchen, 'copy').waitFor();
+    assert.equal(await kitchen.locator('[data-slide="candles"]:visible').count(), 0, 'no candles yet');
+    for (const [name] of goal) {
+      await press(living, 'lift');
+      await lvl(living, `lay-${names.indexOf(name)}`).waitFor();
+    }
+    await lay(goal);
+    await press(living, 'send');
+    await kitchen.locator('[data-slide="candles"]:visible').waitFor();
+    return goal.map((row) => row.join(' ')).join(', ');
+  });
+  await step('27 the candles go to the fire and back, and both blow them out', async () => {
     await slide(kitchen, living, 'candles');
     await press(living, 'light');
     await slide(living, kitchen, 'candles');

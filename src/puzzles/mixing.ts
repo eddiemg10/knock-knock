@@ -8,10 +8,6 @@ import type { Ingredient, MixingPuzzle, MixingState } from '../core/types';
  * things that went in, so the bottom of one is the top of another.
  */
 export const INGREDIENTS: readonly Ingredient[] = ['flour', 'sugar', 'milk', 'eggs', 'cocoa', 'butter', 'raspberries'];
-export const HINTS = [
-  { afterMinutes: 5, text: 'He took a picture whenever I forgot he was there.' },
-  { afterMinutes: 9, text: 'Two snapshots share an ingredient. One was taken just after the other.' },
-] as const;
 const WHITE: readonly Ingredient[] = ['flour', 'sugar', 'milk'];
 /** How many of the last things show on top. */
 export const VISIBLE = 3;

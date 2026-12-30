@@ -44,7 +44,7 @@ export function createHints(root: HTMLElement, hud: HTMLElement, send: (type: 'h
       mine: state?.asking[role] ?? false,
       theirs: state?.asking[other] ?? false,
       refused: state?.declined === other,
-      together: state?.puzzle ? HINTS[state.puzzle].together : false,
+      together: state?.topic ? HINTS[state.topic].together : false,
     };
   };
 

@@ -7,6 +7,7 @@ import * as fellows from '../src/puzzles/fellows';
 import * as mixing from '../src/puzzles/mixing';
 import * as opening from '../src/puzzles/opening';
 import * as oven from '../src/puzzles/oven';
+import * as sugar from '../src/puzzles/sugar';
 import * as photos from '../src/puzzles/photos';
 import { answer as flames } from '../src/puzzles/card';
 
@@ -145,7 +146,20 @@ test('the whole level can be played from the tins to the candles, for many seeds
     s = act(s, L, { type: 'oven/hold', on: true });
     expect(s.oven.baking).toBe(true);
     expect([finished(s, 'oven'), finished(s, 'ending')]).toEqual([true, false]);
-    expect(currentPuzzle(s)).toBe(null);
+    expect(currentPuzzle(s)).toBe('sugar');
+    expect(act(s, K, { type: 'item/slide', item: 'candles' })).toBe(s); // the cake isn't ready for them
+    const { goal } = s.sugar.puzzle;
+    for (const { sheet } of [...goal].reverse()) s = act(s, L, { type: 'sugar/lay', sheet });
+    s = act(s, L, { type: 'sugar/send' });
+    expect(s.sugar).toMatchObject({ tries: 1, solved: false });
+    s = act(s, L, ...goal.map((): Intent => ({ type: 'sugar/lift' })));
+    for (const { sheet, turn } of goal) {
+      while (s.sugar.turns[sheet] !== turn) s = act(s, L, { type: 'sugar/turn', sheet });
+      s = act(s, L, { type: 'sugar/lay', sheet });
+    }
+    s = act(s, L, { type: 'sugar/send' });
+    expect(s.sugar.solved).toBe(true);
+    expect(currentPuzzle(s)).toBe('candles');
     s = act(s, K, { type: 'item/slide', item: 'candles' });
     s = act(s, L, { type: 'candles/light' }, { type: 'candles/blow', on: true }); // not back on the cake yet
     expect(s.ending).toMatchObject({ lit: true, blowing: { living: false } });
@@ -161,6 +175,19 @@ test('the whole level can be played from the tins to the candles, for many seeds
   }
 });
 
+test('sugar: every sheet shows, and a sheet turned wrong can be told apart from the picture', () => {
+  const goals = new Set<string>();
+  for (const seed of SEEDS.slice(0, 400)) {
+    const { goal } = sugar.variantFor(seed);
+    const tops = sugar.seen(goal);
+    for (let sheet = 0; sheet < 4; sheet++) expect(tops.filter((top) => top === sheet).length).toBeGreaterThan(tops.length * 0.035);
+    goals.add(JSON.stringify(goal));
+    // Two lower sheets the wrong way round may look the same from above, and then they count as right.
+    goal.forEach((_, i) => expect(sugar.alike(goal.map((g, k) => (k === i ? { ...g, turn: (g.turn + 1) % 4 } : g)), goal)).toBe(false));
+  }
+  expect(goals.size).toBeGreaterThan(350);
+});
+
 test('nonsense from the other browser changes nothing', () => {
   const base = skippedState(1);
   const s: GameState = { ...base, card: { ...base.card, revealed: true }, photos: { ...base.photos, open: true }, cups: { ...base.cups, solved: true }, mixing: { ...base.mixing, solved: true }, fellows: { ...base.fellows, solved: false } };
@@ -171,6 +198,7 @@ test('nonsense from the other browser changes nothing', () => {
     [L, { type: 'jar/pick', index: 0 }],
     [K, { type: 'jar/pinch' }], // nothing taken down yet
     [L, { type: 'timer/set', minutes: 5 }],
+    [L, { type: 'sugar/lay', sheet: 0 }], // nothing is baking yet
   ] as unknown as [Role, Intent][];
   for (const [role, intent] of bad) expect(act(s, role, intent)).toBe(s);
 });

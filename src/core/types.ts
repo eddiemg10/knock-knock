@@ -51,6 +51,13 @@ export type Intent =
   | { type: 'oven/turn'; mark: number }
   /** Either room. Send true when they start holding and false when they let go. */
   | { type: 'oven/hold'; on: boolean }
+  /** Living room. A sugar sheet still on its paper: a quarter turn, or onto the cake board. */
+  | { type: 'sugar/turn'; sheet: number }
+  | { type: 'sugar/lay'; sheet: number }
+  /** Living room. Takes the top sheet off the board again. */
+  | { type: 'sugar/lift' }
+  /** Living room. Slides a paper copy of the board under the door. */
+  | { type: 'sugar/send' }
   /** Living room. At the fire, while holding the candles. */
   | { type: 'candles/light' }
   /** Either room. Send true when they start blowing and false when they stop. */
@@ -262,6 +269,29 @@ export interface OvenState {
   /** The cake is in, for good. */
   baking: boolean;
 }
+/** One sheet of sugar: which, and how many quarter turns to the right. */
+export interface SugarSheet {
+  sheet: number;
+  turn: number;
+}
+export interface SugarPuzzle {
+  /** The kitchen's picture, from the bottom sheet up. Never draw it in the living room before it is solved. */
+  goal: readonly SugarSheet[];
+  /** How the sheets lie at first, by sheet number. */
+  start: readonly number[];
+}
+/** The sugar on the cake, laid while it bakes. Rules in puzzles/sugar.ts. */
+export interface SugarState {
+  puzzle: SugarPuzzle;
+  /** Quarter turns, by sheet number. */
+  turns: number[];
+  /** On the board, by sheet number, from the bottom up. */
+  stack: number[];
+  /** The last copy that came under the door. */
+  sent: SugarSheet[] | null;
+  tries: number;
+  solved: boolean;
+}
 export interface EndingState {
   lit: boolean;
   blowing: Record<Role, boolean>;
@@ -269,12 +299,25 @@ export interface EndingState {
   won: boolean;
 }
 
-export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat' | 'photos' | 'cups' | 'mixing' | 'fellows' | 'oven';
+export type PuzzleId = 'opening' | 'swap' | 'breakers' | 'heat' | 'photos' | 'cups' | 'mixing' | 'fellows' | 'oven' | 'sugar' | 'candles';
+/** What the pair is stuck on: a puzzle, or one half of it. */
+export type HintTopic =
+  | 'opening'
+  | `swap/${'key' | 'panel'}`
+  | `breakers/${'start' | 'needle'}`
+  | `heat/${'blank' | 'flames'}`
+  | 'photos'
+  | `cups/${'key' | 'scales'}`
+  | 'mixing'
+  | 'fellows'
+  | `oven/${'time' | 'dial'}`
+  | 'sugar'
+  | 'candles';
 
-/** Hints for the puzzle in play. Rules in core/hints.ts. */
+/** Hints for the topic in play. Rules in core/hints.ts. */
 export interface HintState {
-  puzzle: PuzzleId | null;
-  /** Host's clock when this puzzle started. */
+  topic: HintTopic | null;
+  /** Host's clock when this topic started. */
   since: number | null;
   /** How many hints time has unlocked. */
   unlocked: number;
@@ -299,6 +342,7 @@ export interface GameState {
   mixing: MixingState;
   fellows: FellowsState;
   oven: OvenState;
+  sugar: SugarState;
   ending: EndingState;
 }
 

@@ -1,39 +1,17 @@
-import * as breakers from '../puzzles/breakers';
-import * as card from '../puzzles/card';
-import * as cups from '../puzzles/cups';
-import * as fellows from '../puzzles/fellows';
-import * as mixing from '../puzzles/mixing';
 import * as opening from '../puzzles/opening';
-import * as oven from '../puzzles/oven';
-import * as photos from '../puzzles/photos';
-import { otherRole, type GameState, type HintState, type PuzzleId, type Role } from './types';
+import { HINTS, topicOf } from './hint-lines';
+import { otherRole, type GameState, type HintState, type HintTopic, type PuzzleId, type Role } from './types';
 
 /**
- * Hints, the same for every puzzle. A puzzle only declares its lines and how long
- * each stays locked. Lines are vague on purpose: where to look, never what to do.
+ * Hints, the same for every puzzle: when a line unlocks, who has to agree, and
+ * what is put away when the pair moves on. The lines are in hint-lines.ts.
  */
-export interface PuzzleHints {
-  /** Both players have to ask, and then both see the line. Otherwise each asks alone. */
-  together: boolean;
-  /** Minutes after the puzzle starts, in order. */
-  lines: readonly { afterMinutes: number; text: string }[];
-}
+export { HINTS };
 
 /** A minute, unless a test asks for shorter ones. */
 const MINUTE_MS = Number(import.meta.env.VITE_HINT_MINUTE_MS ?? 60_000);
-
-export const HINTS: Record<PuzzleId, PuzzleHints> = {
-  // Before they can talk, neither could know that the other wants one.
-  opening: { together: false, lines: opening.HINTS },
-  swap: { together: true, lines: card.SWAP_HINTS },
-  breakers: { together: true, lines: breakers.HINTS },
-  heat: { together: true, lines: card.HEAT_HINTS },
-  photos: { together: true, lines: photos.HINTS },
-  cups: { together: true, lines: cups.HINTS },
-  mixing: { together: true, lines: mixing.HINTS },
-  fellows: { together: true, lines: fellows.HINTS },
-  oven: { together: true, lines: oven.HINTS },
-};
+/** After moving on inside one puzzle, the next line is never closer than this. */
+const SOON = 1.5;
 
 /** Where the published game ends: 'ending' is the candles, 'oven' stops when the cake goes in. */
 export const ENDS_AFTER: 'oven' | 'ending' = 'ending';
@@ -50,11 +28,13 @@ export function currentPuzzle(state: GameState): PuzzleId | null {
   if (!state.cups.solved) return 'cups';
   if (!state.mixing.solved) return 'mixing';
   if (!state.fellows.solved) return 'fellows';
-  return state.oven.baking ? null : 'oven';
+  if (!state.oven.baking) return 'oven';
+  if (!state.sugar.solved) return 'sugar';
+  return state.ending.won ? null : 'candles';
 }
 
-const none = (puzzle: PuzzleId | null, since: number | null): HintState => ({
-  puzzle,
+const none = (topic: HintTopic | null, since: number | null): HintState => ({
+  topic,
   since,
   unlocked: 0,
   asking: { kitchen: false, living: false },
@@ -63,14 +43,25 @@ const none = (puzzle: PuzzleId | null, since: number | null): HintState => ({
 });
 export const initial = (): HintState => none(null, null);
 
-/** Call after every change: a new puzzle starts its own clock and puts the old hints away. */
+const puzzleOf = (topic: HintTopic | null) => topic?.split('/')[0];
+
+/**
+ * Call after every change: a new topic puts the old hints away and starts its
+ * own clock. Inside one puzzle the time already spent counts, or getting
+ * somewhere would mean waiting longer.
+ */
 export function follow(state: GameState, now: number): GameState {
-  const puzzle = currentPuzzle(state);
-  return puzzle === state.hints.puzzle ? state : { ...state, hints: none(puzzle, puzzle && now) };
+  const { topic: was, since } = state.hints;
+  const topic = topicOf(state);
+  if (topic === was) return state;
+  if (!topic) return { ...state, hints: none(null, null) };
+  const spent = since !== null && puzzleOf(topic) === puzzleOf(was) ? now - since : 0;
+  const most = Math.max(0, HINTS[topic].lines[0]!.afterMinutes - SOON) * MINUTE_MS;
+  return { ...state, hints: none(topic, now - Math.min(spent, most)) };
 }
 
 export function nextDue({ hints }: GameState): number | null {
-  const line = hints.puzzle && HINTS[hints.puzzle].lines[hints.unlocked];
+  const line = hints.topic && HINTS[hints.topic].lines[hints.unlocked];
   return line && hints.since !== null ? hints.since + line.afterMinutes * MINUTE_MS : null;
 }
 
@@ -87,8 +78,8 @@ export const canAsk = ({ hints }: Pick<GameState, 'hints'>, role: Role): boolean
 /** Say yes to the next line. */
 export function ask(state: GameState, role: Role): GameState {
   const { hints } = state;
-  if (!hints.puzzle || hints.asking[role] || !canAsk(state, role)) return state;
-  const { together, lines } = HINTS[hints.puzzle];
+  if (!hints.topic || hints.asking[role] || !canAsk(state, role)) return state;
+  const { together, lines } = HINTS[hints.topic];
   const give = (roles: Role[]): GameState => {
     const given = { ...hints.given };
     for (const r of roles) given[r] = [...given[r], lines[given[r].length]!.text];
